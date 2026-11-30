@@ -13,20 +13,17 @@ Asked: a page whose **top-level origin is public** reaching a **local address** 
 - a subresource (image, script, stylesheet, font, media),
 - `fetch`, `XMLHttpRequest`, `sendBeacon` or `EventSource`,
 - a WebSocket,
-- an iframe,
-- a top-level navigation the page's script started (`location = …`, `a.click()` from a timer, a form submitted by script).
+- an iframe.
 
 Never asked:
 
 - A local page reaching a local address. A dev page at `localhost:3000` calling `localhost:8080`, `myapp.test` calling `api.localhost`, or a router's page calling the router are left alone. The guard isn't even attached to a local page.
-- A top-level navigation the person started: typed in the field, opened from the command bar or a bookmark, a link clicked, a submit button pressed. WebKit marks clicks and presses as user initiated (`_isUserInitiated`). Broadway's own loads are recognised another way: the tab's web view keeps the `WKNavigation` its last load returned, and a navigation whose `_mainFrameNavigation` is that one is Broadway's.
-- A server redirect at the top level (`302 Location: http://localhost:8085/callback`). This is how command-line sign-ins such as `gh auth login` and OAuth loopback callbacks come back.
-- Back, forward and reload.
+- A top-level navigation, whoever started it: typed in the field, a link clicked, a server redirect (`302 Location: http://localhost:8085/callback`), or the page's own script (`location = …` after an `await`). This is how command-line sign-ins such as `gh auth login` and OAuth loopback callbacks come back. Safari gates no top-level navigation, and Chrome's local network access check covers requests and frames, not top-level navigations. A site answered Don't Allow can still send its page to `localhost`.
 - A site with Developer Mode on, which can be turned on for any site from the tab menu.
 
 ### What counts as local
 
-One classifier, `LocalNetwork.reach`, answers `loopback`, `lan` or `internet`. Everything else derives from it: whether a page is public, whether a navigation's target is local, and the content rule list's URL filters. A unit test runs one table of hosts through both the classifier and the compiled filters and checks they agree.
+One classifier, `LocalNetwork.reach`, answers `loopback`, `lan` or `internet`. Everything else derives from it: whether a page is public and the content rule list's URL filters. A unit test runs one table of hosts through both the classifier and the compiled filters and checks they agree.
 
 | Kind | Hosts |
 | --- | --- |
@@ -45,12 +42,12 @@ Four mechanisms were weighed:
 
 | Mechanism | Catches | Misses |
 | --- | --- | --- |
-| A content rule list | every load WebKit makes for the page: subresources, fetch and XHR, beacons, EventSource, WebSockets, iframes. It is enforced inside WebKit before the request leaves, and the page can't get around it | top-level navigations, because a rule can't tell typed from script. Anything decided by DNS |
+| A content rule list | every load WebKit makes for the page: subresources, fetch and XHR, beacons, EventSource, WebSockets, iframes. It is enforced inside WebKit before the request leaves, and the page can't get around it | anything decided by DNS |
 | A script shim wrapping `fetch`, `XMLHttpRequest` and `WebSocket` | calls from the page's script | it must run in the page's world, so the page can grab the originals first. It misses `<img>`, `<script>`, `<iframe>`, CSS, workers and beacons |
 | The navigation delegate | top-level and frame navigations, with who started them | every subresource, fetch and WebSocket |
 | A network extension or proxy | everything, including DNS answers | it needs a system extension, an entitlement and an install prompt |
 
-Broadway uses **a content rule list for everything below the top level, and the navigation delegate for the top level.** A script shim would add a layer a page can get around over a list that already catches the same calls.
+Broadway uses **a content rule list for everything below the top level, and leaves the top level alone.** A script shim would add a layer a page can get around over a list that already catches the same calls.
 
 ### The rule list
 
@@ -77,16 +74,9 @@ WebKit tells the navigation delegate whenever a content rule list acted, through
 
 The list blocks first and tells second, so **the first request fails**. If the person allows, the list comes off and the page reloads. That is the cost of enforcement inside WebKit: a subresource can't be held while a question is up. A page that only probes the network in the background gets nothing until someone says yes.
 
-### Top-level navigation from script
+### Top-level navigation
 
-A main-frame navigation is held and asked about when all of these hold:
-
-- the page it comes from is public,
-- the target is local,
-- it isn't user initiated or one of Broadway's own loads,
-- it isn't a server redirect, back, forward or reload.
-
-Allow lets the same navigation go on, with nothing to reload. Don't Allow cancels it.
+A main-frame navigation is never held, whoever started it and whether it goes to this Mac or the local network. Through 0.8.2 a script-started one from a public page was asked about, and that broke command-line sign-ins, whose page sets `location` to a `localhost` callback after an `await` with no click behind it.
 
 ## The question
 
@@ -108,7 +98,7 @@ The same card that camera, location and notifications use, over the page that as
 - **Names Broadway doesn't know.** `.lan`, `.home`, `.corp` and other private suffixes a router hands out are not on the list. Single-label names are.
 - **The first request fails.** Allow reloads the page.
 - **WebSockets are not reported.** They are blocked, but no question is asked.
-- **Top-level server redirects** to local addresses go through on purpose, for sign-in callbacks.
+- **Top-level navigations** to local addresses go through on purpose, for sign-in callbacks. A public page can send itself to a local address, by a link or by a form its script submits, so it can make one GET or POST there. The person then sees what came back, and the public page can't read it.
 - **Pages without an http or https origin.** `about:blank` and `data:` windows a public page writes into, and `blob:` documents, have no public host of their own, so the list isn't attached and their requests go through.
 - **Workers.** Service worker and shared worker requests follow whatever WebKit does for content rule lists there. This is not verified.
 - **WebRTC** connections to local addresses aren't covered. WebKit already hides local ICE candidates behind mDNS names.
@@ -118,5 +108,5 @@ The same card that camera, location and notifications use, over the page that as
 
 ## Tests
 
-- `Tests/SearchTests/LocalNetworkTests.swift`: the classifier over a table of hosts, the filters against the same table (through `NSRegularExpression`, and compiled by WebKit's own store), that everything `LocalServer.isLocal` calls local is local here too, the attach decision and the navigation decision.
-- `Tests/local_network.py`, a probe in a hidden test world. A test-only variable, `SEARCH_PUBLIC_HOSTS`, read only on a test run, makes `127.0.0.1` count as public, and the page on it reaches a second server at `localhost`. It checks blocked, asked, Don't Allow kept, forgotten, then Allow, reload and reached. It checks fetch, XHR, image, iframe and WebSocket are blocked, a script navigation is held, asked and let through, a load Broadway starts and a server redirect are never asked about, a private tab's answer is kept only by the tab, a local page reaching another local server is never asked about, a Developer Mode site is never asked about, and nothing happens with the guard off.
+- `Tests/SearchTests/LocalNetworkTests.swift`: the classifier over a table of hosts, the filters against the same table (through `NSRegularExpression`, and compiled by WebKit's own store), that everything `LocalServer.isLocal` calls local is local here too, and the attach decision.
+- `Tests/local_network.py`, a probe in a hidden test world. A test-only variable, `SEARCH_PUBLIC_HOSTS`, read only on a test run, makes `127.0.0.1` count as public, and the page on it reaches a second server at `localhost`. It checks blocked, asked, Don't Allow kept, forgotten, then Allow, reload and reached. It checks fetch, XHR, image, iframe and WebSocket are blocked, a script navigation to `localhost`, `127.0.0.1` or `[::1]`, after an `await` too, lands without a question, also from a site answered Don't Allow, a load Broadway starts and a server redirect are never asked about, a private tab's answer is kept only by the tab, a local page reaching another local server is never asked about, a Developer Mode site is never asked about, and nothing happens with the guard off.

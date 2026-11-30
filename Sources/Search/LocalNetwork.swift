@@ -7,10 +7,6 @@ enum LocalNetwork {
         case loopback, lan, internet
     }
 
-    enum Step: Equatable {
-        case go, ask, stop
-    }
-
     static let kind = "localnetwork"
     static let identifier = "broadway-local-network"
     static let settingKey = "localnetwork.ask"
@@ -58,12 +54,6 @@ enum LocalNetwork {
         return "\(scheme)://\(shown)" + (url.port.flatMap { standard ? nil : ":\($0)" } ?? "")
     }
 
-    static func origin(_ frame: WKSecurityOrigin) -> URL? {
-        guard !frame.protocol.isEmpty, !frame.host.isEmpty else { return nil }
-        let host = frame.host.contains(":") && !frame.host.hasPrefix("[") ? "[\(frame.host)]" : frame.host
-        return URL(string: "\(frame.protocol)://\(host)" + (frame.port == 0 ? "" : ":\(frame.port)"))
-    }
-
     static func key(_ origin: String) -> String { "capture.\(origin)|\(kind)" }
 
     static func shown(_ url: URL) -> String {
@@ -74,17 +64,6 @@ enum LocalNetwork {
 
     static func guards(page: URL?, on: Bool, answer: Bool?, developer: Bool) -> Bool {
         on && isPublicPage(page) && answer != true && !developer
-    }
-
-    static func step(source: URL?, target: URL?, userInitiated: Bool, redirect: Bool, type: WKNavigationType,
-                     on: Bool, answer: Bool?, developer: Bool) -> Step {
-        guard on, !userInitiated, !redirect, type != .backForward, type != .reload,
-              isPublicPage(source), isLocal(target), !developer else { return .go }
-        switch answer {
-        case true?: return .go
-        case false?: return .stop
-        case nil: return .ask
-        }
     }
 
     private static func ipv4(_ host: String) -> [Int]? {

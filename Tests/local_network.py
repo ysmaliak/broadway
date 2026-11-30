@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """A public page reaching this Mac asks first; local pages never do.
 
+A top-level navigation is never asked about, whoever started it. A page's
+script sending it to http://localhost:PORT/callback after an await, the way a
+command-line sign-in comes back, lands at once, even on a site answered no.
+
 Build first (`./build.sh`), then `python3 Tests/local_network.py`. It runs
 hidden in a world of its own (local-network-tests), with split_view.py's
 harness, and removes everything afterwards.
@@ -95,6 +99,10 @@ class Public(BaseHTTPRequestHandler):
             "/frame": f"var f = document.createElement('iframe'); f.src = '{to}/hit?k=frame'; document.body.appendChild(f); r.frame = 'added';",
             "/ws": f"var w = new WebSocket('ws://localhost:{LOCAL}/ws'); w.onopen = () => r.ws = 'open'; w.onerror = () => r.ws = 'error';",
             "/nav": f"setTimeout(() => location.href = '{to}/landed', 300);",
+            "/await": f"(async () => {{ await new Promise(go => setTimeout(go, 300)); await fetch('/pic.svg'); location.href = '{to}/callback?code=await'; }})();",
+            "/await-ip": f"(async () => {{ await fetch('/pic.svg'); location.href = 'http://127.0.0.1:{LOCAL}/callback?code=await-ip'; }})();",
+            "/await-six": f"(async () => {{ await fetch('/pic.svg'); location.href = 'http://[::1]:{SIX}/callback?code=await-six'; }})();",
+            "/refused": f"setTimeout(() => location.href = '{to}/callback?code=refused', 300);",
             "/zero": f"fetch('http://0.0.0.0:{LOCAL}/hit?k=zero').then(x => x.text()).then(t => r.zero = t, e => r.zero = 'error');",
             "/six": f"fetch('http://[::1]:{SIX}/hit?k=six').then(x => x.text()).then(t => r.six = t, e => r.six = 'error');",
             "/still": "",
@@ -127,9 +135,10 @@ local_server = serve(Local)
 LOCAL = local_server.server_port
 second_server = serve(Local)
 SECOND = second_server.server_port
-publics = [serve(Public) for _ in range(6)]
+publics = [serve(Public) for _ in range(7)]
 SITE = [f"http://127.0.0.1:{s.server_port}" for s in publics]
 DEVELOPER = 5
+REFUSED = 6
 
 
 def launch(public=True):
@@ -228,12 +237,37 @@ try:
         sv.cmd({"do": "close", "id": b})
     if state()["asking"]: answer("no"); time.sleep(0.3)
 
+    def lands(name, id, mark, url):
+        t.ok(f"{name}: lands", until(lambda: seen(mark)), hits)
+        t.ok(f"{name}: the tab is at the http address", until(lambda: sv.ev(id, "location.href") == url), sv.ev(id, "location.href"))
+        st = state()
+        t.ok(f"{name}: never asked", st["asking"] == "", st)
+        return st
+
     c = opened(f"{SITE[2]}/nav")
-    asking = until(lambda: state()["asking"])
-    t.ok("script navigation: asked before it goes", asking == f"127.0.0.1 localnetwork localhost:{LOCAL}", state())
-    t.ok("script navigation: held on the public page", not seen("landed") and sv.ev(c, "location.href").startswith(SITE[2]), hits)
-    answer("always")
-    t.ok("script navigation: allowed, it goes on", until(lambda: seen("landed")), hits)
+    st = lands("script navigation", c, "landed", f"http://localhost:{LOCAL}/landed")
+    t.ok("script navigation: no answer needed or kept", all(x["site"] != SITE[2] for x in st["sites"]), st["sites"])
+    sv.cmd({"do": "close", "id": c})
+
+    c = opened(f"{SITE[2]}/await")
+    lands("script navigation after an await", c, "code=await", f"http://localhost:{LOCAL}/callback?code=await")
+    sv.cmd({"do": "close", "id": c})
+    c = opened(f"{SITE[2]}/await-ip")
+    lands("script navigation to 127.0.0.1", c, "code=await-ip", f"http://127.0.0.1:{LOCAL}/callback?code=await-ip")
+    sv.cmd({"do": "close", "id": c})
+    c = opened(f"{SITE[2]}/await-six")
+    lands("script navigation to [::1]", c, "code=await-six", f"http://[::1]:{SIX}/callback?code=await-six")
+    sv.cmd({"do": "close", "id": c})
+
+    c = opened(f"{SITE[REFUSED]}/fetch")
+    t.ok("refused site: asked about its fetch", until(lambda: state()["asking"]).startswith("127.0.0.1 localnetwork"), state())
+    answer("no"); time.sleep(0.3)
+    t.ok("refused site: no is kept", {"site": SITE[REFUSED], "allowed": False} in state()["sites"], state()["sites"])
+    sv.cmd({"do": "close", "id": c})
+    c = opened(f"{SITE[REFUSED]}/refused")
+    st = lands("refused site: script navigation", c, "code=refused", f"http://localhost:{LOCAL}/callback?code=refused")
+    t.ok("refused site: no is still kept", {"site": SITE[REFUSED], "allowed": False} in st["sites"], st["sites"])
+    sv.cmd({"do": "close", "id": c})
 
     d = opened(f"{SITE[3]}/still")
     sv.cmd({"do": "go", "id": d, "url": f"http://localhost:{LOCAL}/typed"})

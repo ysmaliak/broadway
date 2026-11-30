@@ -112,34 +112,6 @@ struct LocalNetworkTests {
         #expect(!filePage)
     }
 
-    @Test @MainActor func scriptNavigationToLocalAsks() {
-        let page = URL(string: "https://example.com")
-        let target = URL(string: "http://localhost:8085/callback")
-        func step(from source: URL? = page, to url: URL? = target, user: Bool = false, redirect: Bool = false,
-                  type: WKNavigationType = .other, on: Bool = true, answer: Bool? = nil, developer: Bool = false) -> LocalNetwork.Step {
-            LocalNetwork.step(source: source, target: url, userInitiated: user, redirect: redirect, type: type,
-                              on: on, answer: answer, developer: developer)
-        }
-
-        let script = step()
-        let refused = step(answer: false)
-        let allowed = step(answer: true)
-        let clicked = step(user: true, type: .linkActivated)
-        let redirected = step(redirect: true)
-        let back = step(type: .backForward)
-        let reload = step(type: .reload)
-        let typed = step(from: nil)
-        let off = step(on: false)
-        let developer = step(developer: true)
-        let fromLocal = step(from: URL(string: "http://localhost:3000"))
-        let toPublic = step(to: URL(string: "https://example.org/"))
-
-        #expect(script == .ask)
-        #expect(refused == .stop)
-        #expect(allowed == .go)
-        #expect([clicked, redirected, back, reload, typed, off, developer, fromLocal, toPublic] == Array(repeating: .go, count: 9))
-    }
-
     @Test @MainActor func originsMatchTheOtherPermissions() {
         let urls = ["https://Example.com/a?b", "http://example.com:80/", "https://example.com:8443/", "http://[::1]:3000/"]
 

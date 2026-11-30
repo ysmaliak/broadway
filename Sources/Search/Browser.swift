@@ -7264,15 +7264,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                     ? spawn : nil
             }
             if let spawn = held?.spawn ?? fresh {
-                let hold = HeldTabUnder(spawn: spawn, url: held?.url ?? url, navigation: held?.navigation ?? action.navigationType)
-                if case .go = localNetworkStep(action, to: url, in: webView) {
-                    opener.heldTabUnder = hold
-                    DownloadTrace.note("window", ["verdict": "tab-under-held", "url": url.absoluteString], private: tracesPrivately(webView))
-                    decisionHandler(.allow)
-                } else {
-                    decisionHandler(.cancel)
-                    refuseTabUnder(hold, opener: opener)
-                }
+                opener.heldTabUnder = HeldTabUnder(spawn: spawn, url: held?.url ?? url, navigation: held?.navigation ?? action.navigationType)
+                DownloadTrace.note("window", ["verdict": "tab-under-held", "url": url.absoluteString], private: tracesPrivately(webView))
+                decisionHandler(.allow)
                 return
             }
         }
@@ -7377,21 +7371,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
 
-        if action.targetFrame?.isMainFrame == true, let tab = popupTab(for: webView) {
-            switch localNetworkStep(action, to: url, in: webView) {
-            case .go:
-                break
-            case .stop:
-                decisionHandler(.cancel)
-                return
-            case .ask:
-                askLocalNetwork(from: webView, tab: tab, page: LocalNetwork.origin(action.sourceFrame.securityOrigin), target: url) { [weak self, weak webView] allowed in
-                    guard allowed, let self, let webView else { return decisionHandler(.cancel) }
-                    self.letThrough(action, to: url, scheme: scheme, in: webView, decisionHandler: decisionHandler)
-                }
-                return
-            }
-        }
         letThrough(action, to: url, scheme: scheme, in: webView, decisionHandler: decisionHandler)
     }
 
@@ -8224,23 +8203,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 asking = CaptureAsk(host: origin.host, wants: "notifications")
             }, drop: { decisionHandler(false) })
         }
-    }
-
-    func localNetworkStep(_ action: WKNavigationAction, to url: URL, in webView: WKWebView) -> LocalNetwork.Step {
-        let source: WKFrameInfo? = action.sourceFrame
-        guard let source, let page = LocalNetwork.origin(source.securityOrigin) else { return .go }
-        let tab = popupTab(for: webView)
-        let shy = tab?.shy == true || !webView.configuration.websiteDataStore.isPersistent
-        let answer = LocalNetwork.origin(page).flatMap { LocalNetworkGuard.shared.answer(for: $0, tab: tab?.id, shy: shy) }
-        let flag: (String) -> Bool = { key in
-            action.responds(to: NSSelectorFromString(key)) && (action.value(forKey: key) as? Bool) == true
-        }
-        let own = (webView as? PageView)?.started.map { started in
-            action.responds(to: NSSelectorFromString("_mainFrameNavigation")) && (action.value(forKey: "_mainFrameNavigation") as AnyObject?) === started
-        } ?? false
-        return LocalNetwork.step(source: page, target: url, userInitiated: own || flag("_isUserInitiated"), redirect: flag("_isRedirect"),
-                                 type: action.navigationType, on: true, answer: answer,
-                                 developer: Developer.shared.isOn(page))
     }
 
     @objc(_webView:contentRuleListWithIdentifier:performedAction:forURL:)
