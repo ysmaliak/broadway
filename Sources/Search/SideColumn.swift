@@ -210,8 +210,9 @@ final class SideColumnView: NSView {
         grip.kitSetFrame(NSRect(x: onRight ? 0 : width - ColumnEdgeGrip.width, y: 0, width: ColumnEdgeGrip.width, height: height))
 
         let titleShown = self.titleShown
-        if let titled, titled != titleShown, window != nil { layer?.kitTransition(Motion.kitFade) }
-        titled = titleShown
+        let named = browser.showsSpaceTitle
+        if let titled, titled != named, window != nil { layer?.kitTransition(Motion.kitFade) }
+        titled = named
         titles.isHidden = !titleShown
         placeStacked(stacked)
 
@@ -283,7 +284,8 @@ final class SideColumnView: NSView {
         let list: NSView = stackedView ?? ride
         var out: [String: Any] = ["title": !titles.isHiddenOrHasHiddenAncestor, "address": box(address), "list": box(list),
                                   "lookFrom": titles.lookFrom, "look": KitPopup.current(in: window)?.content is SpaceLookEditorView,
-                                  "room": Double(SpaceTitleSize.room)]
+                                  "room": Double(SpaceTitleSize.room), "space": browser.space.name,
+                                  "picker": KitPopup.current(in: window)?.content is IconPickerCardView, "pickerFrom": IconPickerView.anchoredTo]
         if !titles.isHiddenOrHasHiddenAncestor { out["titleBox"] = box(titles) }
         return out
     }

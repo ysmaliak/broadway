@@ -130,6 +130,25 @@ def main():
         time.sleep(0.8)
         t.ok("and it closes", top()["look"] is False and sv.cmd({"do": "probe"})["editingLook"] is False)
 
+        print("the space's icon picker hangs from the foot too")
+        sv.cmd({"do": "ui", "pickicon": True})
+        time.sleep(1.2)
+        picked = top()
+        t.ok("the icon picker is open, from the space's foot icon", picked["picker"] is True and picked["pickerFrom"] == "SpaceSpotView", picked)
+        sv.cmd({"do": "ui", "pickicon": False})
+        time.sleep(0.8)
+        t.ok("and it closes", top()["picker"] is False)
+
+        print("going to another space keeps the title away")
+        sv.cmd({"do": "space", "action": "go", "index": 2})
+        time.sleep(1.5)
+        work = top()
+        t.ok("the other space is shown, with no title and the address field where it was",
+             work["space"] == "Work" and work["title"] is False and work["address"] == off["address"], work)
+        sv.cmd({"do": "space", "action": "go", "index": 1})
+        time.sleep(1.5)
+        t.ok("and back", top()["space"] == "Personal")
+
         print("a private window keeps its Private line")
         private = sv.sp("private")["window"]
         time.sleep(1.5)

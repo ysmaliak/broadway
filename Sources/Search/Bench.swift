@@ -4559,6 +4559,7 @@ final class Bench {
                 return
             }
             if request["pickicon"] as? Bool == true { browser.iconPicker.pick(.space(browser.spaceID)) }
+            if request["pickicon"] as? Bool == false { browser.iconPicker.close() }
             if Store.testing, request["popup"] as? String == "close" { KitPopup.closeAll(in: browser.window) }
             // A peek at a link (Peek.swift): its two buttons.
             if let what = request["peeklink"] as? String {

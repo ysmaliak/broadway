@@ -201,7 +201,7 @@ final class SpaceTitlesView: NSView {
     fileprivate var hereView: SpaceTitleLineView { lane.here }
 
     private var lookAnchor: (view: NSView, from: String) {
-        guard isHiddenOrHasHiddenAncestor, let foot, !foot.isHiddenOrHasHiddenAncestor else { return (hereView, "title") }
+        guard !browser.showsSpaceTitle, let foot, !foot.isHiddenOrHasHiddenAncestor else { return (hereView, "title") }
         if let spot = foot.hereSpot { return (spot, "spot") }
         return (foot, "foot")
     }

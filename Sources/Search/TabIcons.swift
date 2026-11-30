@@ -160,6 +160,7 @@ extension Browser {
 
 
 final class IconPickerView: NSView {
+    @MainActor static var anchoredTo = ""
     let browser: Browser
     private let card: IconPickerCardView
     private var popup: KitPopup?
@@ -199,7 +200,9 @@ final class IconPickerView: NSView {
         if let row = Self.anchor(for: target, in: content) {
             anchor = row
             spot = row.bounds
+            if Store.testing { Self.anchoredTo = "\(type(of: row))" }
         } else {
+            if Store.testing { Self.anchoredTo = "window" }
             anchor = content
             let x = ((content.bounds.width - size.width) / 2).rounded()
             let top = ((content.bounds.height - size.height) / 2).rounded()
@@ -224,7 +227,7 @@ final class IconPickerView: NSView {
             return root.kitSubviews(of: GroupHeadingView.self).first { $0.group?.id == id && shown($0) }
         case .space:
             return root.kitSubviews(of: SpaceTitlesView.self).first(where: shown)
-                ?? root.kitSubviews(of: SpaceFootView.self).compactMap(\.hereSpot).first(where: shown)
+                ?? root.kitSubviews(of: SpaceFootView.self).filter { !$0.browser.showsSpaceTitle }.compactMap(\.hereSpot).first(where: shown)
         case .draft:
             return root.kitSubviews(of: NewSpaceIconFace.self).first(where: shown)
         }
