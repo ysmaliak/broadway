@@ -607,8 +607,13 @@ final class Extensions: NSObject {
             do { try controller.load(context) }
             catch { undoRecovery(); throw error }
             watch(context)
-            if contexts[item.id] == nil, loadsThisRun.contains(item.id) { loadedBefore.insert(item.id) }
-            loadsThisRun.insert(item.id)
+            let reason = ExtensionInstalled.decide(item.id, version: found.version ?? item.version)
+            if found.hasBackgroundContent, let reason {
+                ExtensionInstalled.hold(reason, for: item.id)
+                context.loadBackgroundContent { _ in }
+            } else {
+                ExtensionInstalled.hold(nil, for: item.id)
+            }
             contexts[item.id] = context
             openAside(in: context)
             // Keys you gave its commands in Settings › Shortcuts (#189).
@@ -818,6 +823,7 @@ final class Extensions: NSObject {
                 save()
             }
             guard let item = installed.first(where: { $0.id == id }), item.enabled else { return }
+            ExtensionInstalled.reloaded.insert(id)
             browser?.announce(await load(item) ? "\(item.name) reloaded" : "\(item.name) couldn't start. See Settings › Extensions.")
         }
     }
@@ -846,10 +852,6 @@ final class Extensions: NSObject {
         ExtensionShims.panelOnClick.remove(id)
     }
 
-    /// Loaded at least once since the browser started, and loaded again.
-    private var loadsThisRun: Set<String> = []
-    private(set) var loadedBefore: Set<String> = []
-
     @discardableResult
     func revive(_ id: String, because reason: String, clearingWorkers: Bool = false) -> Bool {
         guard let item = installed.first(where: { $0.id == id }), item.enabled,
@@ -865,7 +867,6 @@ final class Extensions: NSObject {
         // strands fresh connects in those pages. Match WebKit's own reload:
         // unload and load the same instance, keeping its prepared resources.
         do {
-            loadedBefore.insert(id)
             try controller.load(context)
             contexts[id] = context
             openAside(in: context)
@@ -970,6 +971,7 @@ final class Extensions: NSObject {
         installed.removeAll { $0.id == id }
         installed.append(item)
         save()
+        ExtensionInstalled.fresh.insert(id)
         if await load(item) {
             browser?.announce("\(name) is installed")
         } else {
@@ -985,8 +987,7 @@ final class Extensions: NSObject {
         Store.settings.removeObject(forKey: "extensions.granted.\(id)")
         ExtensionGrants.forget(id)
         forgetMemory(of: id)
-        loadsThisRun.remove(id)
-        loadedBefore.remove(id)
+        ExtensionInstalled.forget(id)
         Store.settings.removeObject(forKey: "extensions.newtab.\(id)")
         Store.settings.removeObject(forKey: "extensions.private.\(id)")
         installed.removeAll { $0.id == id }

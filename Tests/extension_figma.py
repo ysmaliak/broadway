@@ -93,9 +93,10 @@ def holds(page):
 
 def sign_in(t, ext):
     base = ext["base"]
-    every = sv.cmd({"do": "titles"})["tabs"]
-    print(f"       after install: {[(x['url'][:70], x['title']) for x in every]}")
-    sv.cmd({"do": "ext-press", "id": FIGMA})
+    welcome = wait(lambda: (lambda x: x if x and "reason=onboarding" in x["url"] else None)(options_tab(base)), 20)
+    t.ok("installing it opens its options page, as in Chrome", welcome is not None, [(x["url"][:90], x["title"]) for x in tabs()])
+    if not welcome:
+        sv.cmd({"do": "ext-press", "id": FIGMA})
     tab = shows(base, "Log in with Figma", 30)
     t.ok("signed out, its options page offers Log in with Figma", tab is not None, options_tab(base) and text(options_tab(base))[:200])
     if not tab:

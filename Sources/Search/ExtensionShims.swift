@@ -3111,27 +3111,18 @@ enum ExtensionShims {
         }
       }
 
-      // WebKit says "install" again when an extension is taken up afresh in
-      // the same session — after a Reload, or a worker brought back — where
-      // Chrome says "update"; extensions open their welcome page on
-      // "install". The first one of a session is marked, and any later one
-      // told as the update it is.
       if (background && runtime.onInstalled && typeof runtime.onInstalled.addListener === "function") {
-        let decided = null;
-        const seenBefore = () => decided || (decided = native("background.loadedBefore", []).then((v) => !!v, () => false));
-        const add = runtime.onInstalled.addListener.bind(runtime.onInstalled);
-        const remove = runtime.onInstalled.removeListener.bind(runtime.onInstalled);
-        const wrapped = new Map();
-        put(runtime.onInstalled, "addListener", (listener) => {
-          const w = (details) => {
-            if (!details || details.reason !== "install") return listener(details);
-            seenBefore().then((seen) => listener(seen ? { ...details, reason: "update", previousVersion: runtime.getManifest().version } : details));
-          };
-          wrapped.set(listener, w);
-          return add(w);
-        });
-        put(runtime.onInstalled, "removeListener", (listener) => { const w = wrapped.get(listener); wrapped.delete(listener); return remove(w || listener); });
-        put(runtime.onInstalled, "hasListener", (listener) => wrapped.has(listener));
+        const listeners = new Set();
+        put(runtime.onInstalled, "addListener", (listener) => { if (typeof listener === "function") listeners.add(listener); });
+        put(runtime.onInstalled, "removeListener", (listener) => { listeners.delete(listener); });
+        put(runtime.onInstalled, "hasListener", (listener) => listeners.has(listener));
+        put(runtime.onInstalled, "hasListeners", () => listeners.size > 0);
+        setTimeout(() => native("runtime.installed", []).then((details) => {
+          if (!details || !details.reason) return;
+          for (const listener of [...listeners]) {
+            try { listener({ ...details }); } catch (e) { setTimeout(() => { throw e; }); }
+          }
+        }, () => {}), 0);
       }
 
       // A worker may add listeners only while it starts; WebKit throws for
@@ -4413,8 +4404,8 @@ enum ExtensionShims {
             return nil
         // Whether this extension was loaded before in this run of the
         // browser — an "install" then is really a restart (see the shim).
-        case "background.loadedBefore":
-            return owner.loadedBefore.contains(id)
+        case "runtime.installed":
+            return ExtensionInstalled.take(id)
         // A page found the worker gone though WebKit believes it runs (see
         // the shim's ping).
         case "background.revive":
