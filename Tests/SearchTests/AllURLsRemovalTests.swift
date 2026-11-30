@@ -15,6 +15,7 @@ struct AllURLsRemovalTests {
         let manifest: [String: Any] = [
             "manifest_version": 3, "name": "All URLs", "version": "1",
             "host_permissions": ["https://www.figma.com/*"],
+            "optional_permissions": ["scripting", "clipboardWrite", "pageCapture"],
             "optional_host_permissions": ["<all_urls>"],
         ]
         try JSONSerialization.data(withJSONObject: manifest).write(to: folder.appendingPathComponent("manifest.json"))
@@ -46,5 +47,29 @@ struct AllURLsRemovalTests {
         #expect(!left.contains("<all_urls>"), "\(left)")
         #expect(!context.hasAccess(to: site), "given back: no website but those named")
         #expect(context.hasAccess(to: URL(string: "https://www.figma.com/file/x")!), "a named host stays: \(left)")
+    }
+
+    @Test func everyWebsiteAskedForOnceFencedIsHeld() async throws {
+        let (folder, ext) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = WKWebExtensionContext(for: ext)
+        Extensions.grantSites(context)
+        Extensions.fence(context)
+        let browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
+        defer { browser.closeAll() }
+        let previousAnswer = Extensions.shared.answerForTests
+        Extensions.shared.answerForTests = true
+        defer { Extensions.shared.answerForTests = previousAnswer }
+        let reply = try await ExtensionShims.answer([
+            "api": "permissions.ask", "args": [[], ["scripting", "clipboardWrite"], ["<all_urls>"], true],
+        ], from: context, owner: Extensions.shared) as? [String: Any]
+        #expect((reply?["value"] as? Bool) == true, "\(String(describing: reply))")
+        let held = Set(context.grantedPermissionMatchPatterns.keys.map(\.string))
+        #expect(held.contains("*://*/*"), "\(held)")
+        #expect(context.hasAccess(to: URL(string: "https://example.com/")!), "\(held)")
+        #expect(context.permissionStatus(for: .scripting) == .grantedExplicitly)
+        #expect(context.permissionStatus(for: .clipboardWrite) == .grantedExplicitly)
+        #expect(!context.hasAccess(to: URL(string: "\(Extensions.scheme)://abcdefghijklmnopabcdefghijklmnop/page.html")!))
     }
 }

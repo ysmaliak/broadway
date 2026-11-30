@@ -83,7 +83,7 @@ enum ExtensionRequest {
     private static func reached(_ pattern: WKWebExtension.MatchPattern, in context: WKWebExtensionContext) -> Bool {
         let site = (try? WKWebExtension.MatchPattern(string: ExtensionGrants.site(pattern.string))) ?? pattern
         let status = context.permissionStatus(for: site)
-        if held(status) { return true }
+        if status == .grantedExplicitly { return true }
         if status == .deniedExplicitly || status == .deniedImplicitly { return false }
         if context.deniedPermissionMatchPatterns.keys.contains(where: { !$0.matchesAllHosts && $0.matches(site) }) { return false }
         return context.currentPermissionMatchPatterns.contains { granted in

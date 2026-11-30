@@ -5429,7 +5429,7 @@ final class Bench {
             case "no": extensions.answerForTests = false
             default: extensions.answerForTests = nil
             }
-            answer(["answer": request["answer"] as? String ?? "ask", "asked": extensions.asked])
+            answer(["answer": request["answer"] as? String ?? "ask", "asked": extensions.asked, "details": extensions.askedDetails])
         case "ext-shot":
             // A picture of the extension's popup, while it is open.
             guard let id = request["id"] as? String, ExtensionPopup.shared.extensionID == id,
