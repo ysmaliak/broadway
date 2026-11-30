@@ -292,7 +292,7 @@ final class SidePanelPages: NSObject {
         // The same page already up: left as it is.
         if let page = pages[key], page.web.url == url { return true }
         drop(in: browser)
-        guard let configuration = context.webViewConfiguration else { return false }
+        guard let configuration = context.webViewConfiguration.map({ ExtensionOpener.page($0, of: context) }) else { return false }
         // No window opens from the panel without a click.
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 380, height: 600), configuration: configuration)

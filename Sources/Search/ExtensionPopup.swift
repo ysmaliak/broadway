@@ -61,7 +61,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func show(_ url: URL, for context: WKWebExtensionContext, from anchor: NSView?) {
         close()
-        guard let configuration = context.webViewConfiguration else { return }
+        guard let configuration = context.webViewConfiguration.map({ ExtensionOpener.page($0, of: context) }) else { return }
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 25, height: 25), configuration: configuration)
         web.uiDelegate = self
         web.navigationDelegate = self

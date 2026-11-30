@@ -5430,7 +5430,8 @@ extension Browser {
     static func extensionConfiguration(for url: URL) -> WKWebViewConfiguration? {
         let url = Extensions.current(url)
         guard url.scheme == Extensions.scheme else { return nil }
-        return Extensions.shared.controller.extensionContext(for: url)?.webViewConfiguration
+        guard let context = Extensions.shared.controller.extensionContext(for: url) else { return nil }
+        return context.webViewConfiguration.map { ExtensionOpener.page($0, of: context) }
     }
 
     @discardableResult

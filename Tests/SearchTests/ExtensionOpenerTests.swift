@@ -60,4 +60,25 @@ struct ExtensionOpenerTests {
         ExtensionOpener.release(configuration, toward: URL(string: "https://example.com/"))
         #expect(required(configuration) == nil)
     }
+
+    @Test func aManifestWithNoPolicyIsStrict() {
+        #expect(ExtensionOpener.strict(["manifest_version": 3]))
+        #expect(ExtensionOpener.strict(["manifest_version": 2]))
+        #expect(ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": ["sandbox": "sandbox allow-scripts; script-src 'self' 'unsafe-eval'"]]))
+    }
+
+    @Test func chromesOwnLimitsAreStrict() {
+        #expect(ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": ["extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; img-src https://shop.example"]]))
+        #expect(ExtensionOpener.strict(["manifest_version": 2, "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'"]))
+    }
+
+    @Test func aPolicyThatLoosensScriptsIsNot() {
+        #expect(!ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": ["extension_pages": "script-src 'self' 'unsafe-eval'; object-src 'self'"]]))
+        #expect(!ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": ["extension_pages": "script-src 'self' https://shop.example"]]))
+        #expect(!ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": ["extension_pages": "default-src 'self' 'unsafe-inline'"]]))
+        #expect(!ExtensionOpener.strict(["manifest_version": 2, "content_security_policy": "script-src 'self' https://shop.example; object-src 'self'"]))
+        #expect(!ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": "script-src 'self'"]))
+        #expect(!ExtensionOpener.strict(["manifest_version": 3, "content_security_policy": ["extension_pages": "img-src *"]]))
+        #expect(!ExtensionOpener.strict(["manifest_version": 2, "content_security_policy": "object-src 'self'"]))
+    }
 }

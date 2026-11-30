@@ -12,7 +12,7 @@ final class ExtensionOffscreen: NSObject, WKNavigationDelegate, WKUIDelegate, WK
             throw ExtensionShims.Unsupported(what: "Only a single offscreen document may be created.")
         }
         guard let url = ExtensionShims.page(path, in: context), url.user == nil, url.password == nil,
-              let configuration = context.webViewConfiguration,
+              let configuration = context.webViewConfiguration.map({ ExtensionOpener.page($0, of: context) }),
               let preferences = configuration.preferences.copy() as? WKPreferences
         else { throw ExtensionShims.Unsupported(what: "The offscreen document must belong to this extension.") }
 
