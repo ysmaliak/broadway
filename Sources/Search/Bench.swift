@@ -4845,7 +4845,7 @@ final class Bench {
             guard Store.testing else { answer(["error": "knowing only works on a --test run"]); return }
             knowing(request, browser: browser, answer)
 
-        case "extensions", "ext-add", "ext-folder", "ext-press", "ext-remove", "ext-reload", "ext-page", "ext-popup", "ext-menu", "ext-pin", "ext-shot", "ext-answer", "ext-enable", "ext-private", "capture", "capture-stop":
+        case "extensions", "ext-add", "ext-folder", "ext-press", "ext-remove", "ext-reload", "ext-page", "ext-popup", "ext-menu", "ext-pin", "ext-shot", "ext-answer", "ext-enable", "ext-private", "ext-tap", "ext-sheet", "capture", "capture-stop":
             extensionCommand(verb, request, browser: browser, answer)
 
         default:
@@ -5399,8 +5399,12 @@ final class Bench {
             answer(["started": true])
         case "ext-press":
             guard let id = request["id"] as? String else { answer(["error": "ext-press needs an id"]); return }
+            if Store.testing, request["activate"] as? Bool == true {
+                NSApp.activate(ignoringOtherApps: true)
+                browser.window?.makeKeyAndOrderFront(nil)
+            }
             extensions.press(id)
-            answer(["pressed": true])
+            answer(["pressed": true, "active": NSApp.isActive])
         case "ext-enable":
             guard let id = request["id"] as? String else { answer(["error": "ext-enable needs an id"]); return }
             extensions.setEnabled(id, request["on"] as? Bool ?? true)
@@ -5464,6 +5468,74 @@ final class Bench {
                 MainActor.assumeIsolated {
                     if let error { answer(["error": error.localizedDescription]); return }
                     answer(["value": Bench.plain(value)])
+                }
+            }
+        case "ext-sheet":
+            guard Store.testing else { answer(["error": "only in a test run"]); return }
+            func controls(_ view: NSView?) -> [NSView] { (view?.subviews ?? []).flatMap { [$0] + controls($0) } }
+            let sheets = NSApp.windows.compactMap { owner in owner.attachedSheet.map { (owner, $0) } }
+            var pressed = false
+            if let wanted = request["press"] as? String,
+               let button = sheets.flatMap({ controls($0.1.contentView) }).compactMap({ $0 as? NSButton }).first(where: { $0.title == wanted }) {
+                button.performClick(nil)
+                pressed = true
+            }
+            answer(["pressed": pressed, "sheets": sheets.map { owner, sheet in
+                let views = controls(sheet.contentView)
+                return [
+                    "main": owner.isMainWindow, "key": owner.isKeyWindow, "visible": owner.isVisible,
+                    "buttons": views.compactMap { ($0 as? NSButton)?.title }.filter { !$0.isEmpty },
+                    "text": views.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty },
+                ] as [String: Any]
+            }])
+        case "ext-tap":
+            guard Store.testing else { answer(["error": "only in a test run"]); return }
+            let given = (request["x"] as? Double).flatMap { x in (request["y"] as? Double).map { [x, $0] } }
+            guard let selector = request["selector"] as? String ?? (given != nil ? "" : nil) else {
+                answer(["error": "ext-tap needs a selector, or x and y"]); return
+            }
+            let named = (request["tab"] as? String)?.lowercased()
+            let tab = named.flatMap { ref in Browsers.all.lazy.flatMap(\.tabs).first { $0.id.uuidString.lowercased().hasPrefix(ref) } }
+            if let named, tab == nil { answer(missing(["id": named])); return }
+            let panel = request["panel"] as? Bool == true
+            guard let view = tab?.web ?? (panel ? SidePanelPages.shared.web(in: browser) : ExtensionPopup.shared.view) else {
+                answer(["error": panel ? "no side panel page" : "no popup open and no tab named"]); return
+            }
+            if let tab { house(tab) }
+            let direct = request["how"] as? String == "direct"
+            view.evaluateJavaScript(given != nil ? "null" : Bench.locate(selector)) { value, error in
+                MainActor.assumeIsolated {
+                    guard let point = given ?? value as? [Double], point.count == 2, let window = view.window else {
+                        answer(["error": error?.localizedDescription ?? "nothing matches \(selector)"])
+                        return
+                    }
+                    let keyBefore = window.isKeyWindow
+                    if tab == nil, !direct { window.makeKey() }
+                    let local = NSPoint(x: point[0], y: view.isFlipped ? point[1] : view.bounds.height - point[1])
+                    let spot = view.convert(local, to: nil)
+                    let root = window.contentView?.superview ?? window.contentView
+                    let hit = root.flatMap { $0.hitTest($0.convert(spot, from: nil)) }
+                    let lands = hit.map { $0 === view || $0.isDescendant(of: view) } ?? false
+                    let owner = view.url.flatMap { Extensions.schemes.contains($0.scheme?.lowercased() ?? "") ? $0.host() : nil }
+                    let touchedBefore = owner.flatMap { Extensions.touched[$0] }
+                    let number = Int.random(in: 1...Int(Int32.max))
+                    for (index, type) in [NSEvent.EventType.leftMouseDown, .leftMouseUp].enumerated() {
+                        guard let event = NSEvent.mouseEvent(
+                            with: type, location: spot, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil, eventNumber: number,
+                            clickCount: 1, pressure: index == 0 ? 1 : 0
+                        ) else { continue }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(index)) {
+                            guard direct else { NSApp.sendEvent(event); return }
+                            if type == .leftMouseDown { hit?.mouseDown(with: event) } else { hit?.mouseUp(with: event) }
+                        }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        let touchedAfter = owner.flatMap { Extensions.touched[$0] }
+                        answer(["ok": true, "at": point.map { Int($0) }, "lands": lands, "how": direct ? "direct" : "routed",
+                                "keyBefore": keyBefore, "key": window.isKeyWindow, "active": NSApp.isActive,
+                                "touched": touchedAfter != nil && touchedAfter != touchedBefore])
+                    }
                 }
             }
         case "ext-page":
