@@ -535,7 +535,21 @@ enum ExtensionShims {
         for (const sub of ["local", "sync", "session", "managed"]) { try { if (ns[sub] && typeof ns[sub] === "object") kept.add(ns[sub]); } catch (e) {} }
       }
       const withLastError = (error, callback) => {
-        put(runtime, "lastError", { message: String(error && error.message || error) });
+        const message = String(error && error.message || error);
+        const say = runtime && runtime.sendNativeMessage;
+        if (typeof say === "function" && !embedded) {
+          try {
+            say.call(runtime, "search", { lastError: message }, () => {
+              try {
+                const said = runtime.lastError;
+                if (said && said.message !== message) Object.defineProperty(said, "message", { value: message, configurable: true, writable: true, enumerable: true });
+              } catch (e) {}
+              callback();
+            });
+            return;
+          } catch (e) {}
+        }
+        put(runtime, "lastError", { message });
         try { callback(); } finally { try { delete runtime.lastError; } catch (e) {} }
       };
       const native = (api, args) =>
@@ -1509,10 +1523,9 @@ enum ExtensionShims {
               own(name, (...args) => {
                 const port = { name: (args.find((a) => a && typeof a === "object") || {}).name || "", sender: undefined,
                   postMessage: () => {}, disconnect: () => {}, onMessage: event(), onDisconnect: event() };
-                setTimeout(() => {
-                  put(runtime, "lastError", { message: "Could not establish connection. Receiving end does not exist." });
-                  try { for (const f of [...port.onDisconnect.listeners]) f(port); } finally { try { delete runtime.lastError; } catch (e) {} }
-                });
+                setTimeout(() => withLastError(new Error("Could not establish connection. Receiving end does not exist."), () => {
+                  for (const f of [...port.onDisconnect.listeners]) f(port);
+                }));
                 return port;
               });
               continue;
@@ -3769,7 +3782,20 @@ enum ExtensionShims {
         const chrome = root.chrome || root.browser;
         const lastError = (e, callback) => {
           const runtime = chrome && chrome.runtime;
-          try { Object.defineProperty(runtime, "lastError", { value: { message: String(e && e.message || e) }, configurable: true }); } catch (x) {}
+          const message = String(e && e.message || e);
+          if (runtime && typeof runtime.sendNativeMessage === "function" && (typeof window === "undefined" || window.top === window)) {
+            try {
+              runtime.sendNativeMessage("search", { lastError: message }, () => {
+                try {
+                  const said = runtime.lastError;
+                  if (said && said.message !== message) Object.defineProperty(said, "message", { value: message, configurable: true, writable: true, enumerable: true });
+                } catch (x) {}
+                callback();
+              });
+              return;
+            } catch (x) {}
+          }
+          try { Object.defineProperty(runtime, "lastError", { value: { message }, configurable: true }); } catch (x) {}
           try { callback(); } finally { try { delete runtime.lastError; } catch (x) {} }
         };
         const held = [];

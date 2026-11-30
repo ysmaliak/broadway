@@ -1895,6 +1895,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
     /// messaging host installed on this Mac, spoken to the way Chrome would.
     func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
         if applicationIdentifier == nil || applicationIdentifier == ExtensionShims.application {
+            if let said = (message as? [String: Any])?["lastError"] as? String { throw ExtensionNative.Refused(why: said) }
             return try await ExtensionShims.answer(message, from: extensionContext, owner: self)
         }
         let id = extensionContext.uniqueIdentifier, host = applicationIdentifier!
