@@ -131,7 +131,7 @@ def main():
         t.ok("and it closes", top()["look"] is False and sv.cmd({"do": "probe"})["editingLook"] is False)
 
         print("a private window keeps its Private line")
-        private = sv.cmd({"do": "private"})["window"]
+        private = sv.sp("private")["window"]
         time.sleep(1.5)
         shy = top(private)
         t.ok("the private window shows its title with the setting off", shy["title"] is True, shy)
