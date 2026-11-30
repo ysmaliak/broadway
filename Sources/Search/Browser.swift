@@ -7303,6 +7303,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
 
+        if ["http", "https"].contains(scheme), action.targetFrame == nil, action.navigationType == .linkActivated,
+           webView.url?.scheme == Extensions.scheme, let tab = tab(for: webView) {
+            decisionHandler(.cancel)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let home = self.isPopup ? Extensions.shared.tabHome : self
+                home.open(url, foreground: true, from: home === self ? tab : nil, link: home === self)
+                if home !== self { home.window?.makeKeyAndOrderFront(nil) }
+            }
+            return
+        }
+
         // An extension's page sending its own tab to a website (see
         // replace(_:going:)).
         if ["http", "https"].contains(scheme),
@@ -7580,6 +7592,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // The opener's copy is what its view was made with, maybe before
         // Settings › Videos wait for a click last moved.
         configuration.mediaTypesRequiringUserActionForPlayback = Web.playback
+        ExtensionOpener.release(configuration, toward: action.request.url)
         if opener.agent {
             guard let tab = agentPopup(configuration, opener: opener, url: action.request.url, sized: popup) else { return nil }
             if !parkAgentPopup(tab, beside: opener) { tabs.append(tab) }
@@ -7606,7 +7619,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             opener.popupGesture.opened(peek.id, sized: popup)
             return peek.web
         }
-        if !isPrivate, Browser.routesNewWindow(clicked: clicked, navigation: action.navigationType, popup: popup, beside: beside,
+        if !isPrivate, !isPopup, Browser.routesNewWindow(clicked: clicked, navigation: action.navigationType, popup: popup, beside: beside,
                                                shy: opener.shy, url: action.request.url, page: opener.committed ?? webView.url, menu: behind),
            let url = action.request.url, case .yes = routeClicked(url, foreground: !behind, from: opener) {
             tracePopup(opener, action, "routed", clicked: clicked, sized: popup)
@@ -7648,6 +7661,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Returning the view is what makes it the target. WebKit loads the
         // request into it itself when the action carries one.
         if let url = action.request.url { tab.setAddressOptimistically(url, link: opener.linkWords(for: url)) }
+        if isPopup, !popup, !behind, !beside {
+            let home = Extensions.shared.tabHome
+            if home !== self { DispatchQueue.main.async { [weak self] in self?.moveToWindow(tab, home) } }
+        }
         return tab.web
     }
 

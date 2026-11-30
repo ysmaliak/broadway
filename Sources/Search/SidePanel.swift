@@ -529,6 +529,12 @@ private final class PanelDelegate: NSObject, WKNavigationDelegate, WKUIDelegate 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if navigationAction.shouldPerformDownload { return decisionHandler(.cancel) }
+        if navigationAction.targetFrame == nil, navigationAction.navigationType == .linkActivated,
+           let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            decisionHandler(.cancel)
+            if handed() { openInTab(url) }
+            return
+        }
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url else {
             return decisionHandler(.allow)
         }
@@ -543,12 +549,16 @@ private final class PanelDelegate: NSObject, WKNavigationDelegate, WKUIDelegate 
         // real click or key in the panel this last second (a script's own
         // element.click() counts as a link too). A page setting `location`
         // over and over by itself would otherwise fill the window with tabs.
-        guard [.linkActivated, .formSubmitted].contains(navigationAction.navigationType),
-              let touch = base.host.flatMap({ Extensions.touched[$0] }),
-              Date().timeIntervalSince(touch) < 1, touch != usedTouch
-        else { return }
-        usedTouch = touch
+        guard [.linkActivated, .formSubmitted].contains(navigationAction.navigationType), handed() else { return }
         openInTab(url)
+    }
+
+    private func handed() -> Bool {
+        guard let touch = base.host.flatMap({ Extensions.touched[$0] }),
+              Date().timeIntervalSince(touch) < 1, touch != usedTouch
+        else { return false }
+        usedTouch = touch
+        return true
     }
 }
 

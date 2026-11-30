@@ -300,6 +300,16 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate {
 
     func webViewDidClose(_ webView: WKWebView) { close() }
 
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard navigationAction.targetFrame == nil, navigationAction.navigationType == .linkActivated,
+              let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        else { return decisionHandler(.allow) }
+        decisionHandler(.cancel)
+        Extensions.shared.tabHome.open(url, foreground: true)
+        close()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { follow() }
 
     /// A link that asks for a new window becomes a tab, and the popup goes —
@@ -307,7 +317,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         // The same rule as tabs.create: never a file on this Mac, never javascript:.
         if let url = action.request.url, (try? Extensions.mayOpen(url)) != nil {
-            Extensions.shared.browser?.open(url, foreground: true)
+            Extensions.shared.tabHome.open(url, foreground: true)
         }
         close()
         return nil

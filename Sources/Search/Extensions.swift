@@ -84,6 +84,11 @@ final class Extensions: NSObject {
     /// The browser to act in when an extension opens something or is told
     /// something: the window in front's (see Windows.swift).
     var browser: Browser? { Browsers.front ?? Browsers.primary }
+
+    var tabHome: Browser {
+        if let front = Browsers.front, front.isOpen, !front.isPopup { return front }
+        return Browsers.all.last { $0.isOpen && !$0.isPopup && !$0.isPrivate } ?? Browsers.newWindow()
+    }
     private var adapters: [Tab.ID: ExtensionTab] = [:]
     /// Each window's row as WebKit last heard it, by browser.
     private var orders: [ObjectIdentifier: [Tab.ID]] = [:]
@@ -1720,7 +1725,8 @@ extension Extensions: WKWebExtensionControllerDelegate {
 
     func webExtensionController(_ controller: WKWebExtensionController, openNewTabUsing configuration: WKWebExtension.TabConfiguration, for extensionContext: WKWebExtensionContext) async throws -> (any WKWebExtensionTab)? {
         // In the window asked for, or the one in front.
-        guard let browser = (configuration.window as? ExtensionWindow)?.browser ?? browser else { return nil }
+        let asked = (configuration.window as? ExtensionWindow)?.browser
+        let browser = asked.flatMap { $0.isPopup ? nil : $0 } ?? tabHome
         let url = configuration.url ?? URL(string: "about:blank")!
         try Extensions.mayOpen(url)
         let tab = browser.open(url, foreground: configuration.shouldBeActive, atEnd: true)
@@ -1828,7 +1834,9 @@ extension Extensions: WKWebExtensionControllerDelegate {
 
     func webExtensionController(_ controller: WKWebExtensionController, openOptionsPageFor extensionContext: WKWebExtensionContext) async throws {
         guard let url = extensionContext.optionsPageURL else { return }
-        browser?.open(url, foreground: true)
+        let home = tabHome
+        home.open(url, foreground: true)
+        if home !== Browsers.front { home.window?.makeKeyAndOrderFront(nil) }
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissions permissions: Set<WKWebExtension.Permission>, in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext) async -> (Set<WKWebExtension.Permission>, Date?) {

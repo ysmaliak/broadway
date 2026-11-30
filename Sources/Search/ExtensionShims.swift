@@ -4747,7 +4747,7 @@ enum ExtensionShims {
                                                        abortOnLoad: spec["abortOnLoadForNonInteractive"] as? Bool ?? true,
                                                        timeout: wait).absoluteString
             }
-            return try await ExtensionAuth.run(url, extension: id, browser: browser).absoluteString
+            return try await ExtensionAuth.run(url, extension: id, browser: owner.tabHome).absoluteString
         case "identity.getProfileUserInfo":
             return ["email": "", "id": ""]
         case "identity.removeCachedAuthToken", "identity.clearAllCachedAuthTokens":
