@@ -224,6 +224,7 @@ final class IconPickerView: NSView {
             return root.kitSubviews(of: GroupHeadingView.self).first { $0.group?.id == id && shown($0) }
         case .space:
             return root.kitSubviews(of: SpaceTitlesView.self).first(where: shown)
+                ?? root.kitSubviews(of: SpaceFootView.self).compactMap(\.hereSpot).first(where: shown)
         case .draft:
             return root.kitSubviews(of: NewSpaceIconFace.self).first(where: shown)
         }

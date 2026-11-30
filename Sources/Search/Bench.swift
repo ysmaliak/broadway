@@ -958,6 +958,7 @@ final class Bench {
                 ]
             }
             out["keysQuieted"] = PageView.quieted
+            if let column = browser.window?.contentView?.kitSubviews(of: SideColumnView.self).first { out["sideTop"] = column.benchTop }
             // Settings › General › Web Inspector, as each page's WebKit has it.
             let asked = NSSelectorFromString("_developerExtrasEnabled")
             out["inspector"] = browser.tabs.compactMap { tab -> Bool? in

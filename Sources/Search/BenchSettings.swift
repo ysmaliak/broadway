@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 enum BenchSettings {
     static let shown = ["tabs.layout", "spaces.stacked", "downloads.ask", "passwords.fill", "calendars", "newtab.floating",
-                        "sidebar.button", "sidebar.selected", Preferences.hintsKey, "video.quality", "video.speed", LiveEvery.key,
+                        "sidebar.button", "sidebar.spaceTitle", "sidebar.selected", Preferences.hintsKey, "video.quality", "video.speed", LiveEvery.key,
                         Preferences.miniKey, Preferences.miniSkipKey, Preferences.miniSpokenKey, Preferences.miniSpeedKey, PullRefresh.key]
 
     static func values(_ prefs: Preferences) -> [String: Any] {

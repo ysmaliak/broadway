@@ -27,6 +27,8 @@ final class SideColumnView: NSView {
     private let mini: MiniPlayerView
     private let update: UpdateCardView
     private var updateWatch: AnyCancellable?
+    private var titleWatch: AnyCancellable?
+    private var titled: Bool?
     private let helm: HelmView
     private let fetch: FetchDoorView
     private var stackedView: StackedColumnView?
@@ -74,6 +76,7 @@ final class SideColumnView: NSView {
         pages.column = self
         address.ground = { [weak self] index in self?.ground(for: index) ?? RowGround() }
         spaceFoot.fetch = fetch
+        titles.foot = spaceFoot
         update.onInstall = { [weak self] in Updates.shared.install(over: self?.window) }
         followMini()
         registerForDraggedTypes(SidePageView.dropped)
@@ -112,9 +115,14 @@ final class SideColumnView: NSView {
         updateWatch = kitObserve(initial: false, distinct: true, { [weak self] in self?.updateHeight ?? 0 }) { [weak self] _ in
             self?.changed()
         }
+        titleWatch = kitObserve(initial: false, distinct: true, { [weak self] in self?.titleShown ?? true }) { [weak self] _ in
+            self?.changed()
+        }
     }
 
     private var agentsHeight: CGFloat { agents.room }
+
+    var titleShown: Bool { !browser.stacked && browser.showsSpaceTitle }
 
     private func changed() {
         needsLayout = true
@@ -201,7 +209,10 @@ final class SideColumnView: NSView {
         grip.onFrame = onFrame
         grip.kitSetFrame(NSRect(x: onRight ? 0 : width - ColumnEdgeGrip.width, y: 0, width: ColumnEdgeGrip.width, height: height))
 
-        titles.isHidden = stacked
+        let titleShown = self.titleShown
+        if let titled, titled != titleShown, window != nil { layer?.kitTransition(Motion.kitFade) }
+        titled = titleShown
+        titles.isHidden = !titleShown
         placeStacked(stacked)
 
         agents.column = columnHeight
@@ -223,7 +234,7 @@ final class SideColumnView: NSView {
         helm.frame = NSRect(x: width - inset - helmWidth, y: 0, width: helmWidth, height: strip)
         fetch.ink = ground.ink
         var y = strip
-        if !stacked {
+        if titleShown {
             titles.ink = ground.ink
             titles.frame = NSRect(x: inset, y: y - SpaceTitleSize.lift, width: width - 2 * inset, height: SpaceTitleSize.height)
             y += SpaceTitleSize.room
@@ -262,6 +273,19 @@ final class SideColumnView: NSView {
         update.shown(updateHeight != 0)
         spaceFoot.ground = ground
         spaceFoot.frame = NSRect(x: 0, y: height - spotsHeight, width: width, height: spotsHeight)
+    }
+
+    var benchTop: [String: Any] {
+        func box(_ view: NSView) -> [Double] {
+            let rect = view.convert(view.bounds, to: self)
+            return [rect.minX, rect.minY, rect.width, rect.height].map(Double.init)
+        }
+        let list: NSView = stackedView ?? ride
+        var out: [String: Any] = ["title": !titles.isHiddenOrHasHiddenAncestor, "address": box(address), "list": box(list),
+                                  "lookFrom": titles.lookFrom, "look": KitPopup.current(in: window)?.content is SpaceLookEditorView,
+                                  "room": Double(SpaceTitleSize.room)]
+        if !titles.isHiddenOrHasHiddenAncestor { out["titleBox"] = box(titles) }
+        return out
     }
 
     var benchPages: [String: Any] {

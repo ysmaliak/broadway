@@ -43,6 +43,6 @@ struct SelectedShortcutSettingTests {
     @Test func itSitsUnderTheSidebarButton() {
         let ids = SettingsIndex.items(in: "sidebar").map(\.id)
 
-        #expect(ids == ["sidebar.button", "sidebar.selected"])
+        #expect(ids == ["sidebar.button", "sidebar.spaceTitle", "sidebar.selected"])
     }
 }

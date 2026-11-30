@@ -250,6 +250,7 @@ enum PersonSettings {
         "shield": flag(\.shielded, .turningOff),
         "shortcuts": row("broadway shortcuts list"),
         "sidebar.button": flag(\.sideButton),
+        "sidebar.spaceTitle": flag(\.spaceTitle),
         "sidebar.selected": flag(\.selectedShortcut),
         "sites.keep": onOff(.turningOff, read: { !$0.keepsSignIns }, apply: { $0.keepsSignIns = !$1 }),
         "space.look": row("broadway spaces colour SPACE COLOUR"),

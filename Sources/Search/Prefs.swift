@@ -117,6 +117,9 @@ final class Preferences {
     var sideButton: Bool {
         didSet { store.set(sideButton, forKey: "sidebar.button") }
     }
+    var spaceTitle: Bool {
+        didSet { store.set(spaceTitle, forKey: "sidebar.spaceTitle") }
+    }
     var selectedShortcut: Bool {
         didSet { store.set(selectedShortcut, forKey: "sidebar.selected") }
     }
@@ -518,6 +521,7 @@ final class Preferences {
                                  Preferences.sidePanelWidths.lowerBound), Preferences.sidePanelWidths.upperBound)
         sidePosition = store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init) ?? .left
         sideButton = store.object(forKey: "sidebar.button") as? Bool ?? true
+        spaceTitle = store.object(forKey: "sidebar.spaceTitle") as? Bool ?? true
         selectedShortcut = store.object(forKey: "sidebar.selected") as? Bool ?? false
         hints = store.object(forKey: Preferences.hintsKey) as? Bool ?? true
         let width = store.object(forKey: "sidebar.width") as? Double ?? Double(Metrics.side)

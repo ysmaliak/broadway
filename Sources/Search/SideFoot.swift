@@ -141,6 +141,12 @@ final class SpaceFootView: NSView, SpaceFollowing {
 
     var pans: Bool { row.many && !isHiddenOrHasHiddenAncestor }
 
+    var hereSpot: SpaceSpotView? {
+        guard let spot = spots[.space(browser.spaceID)], !spot.isHiddenOrHasHiddenAncestor, spot.alphaValue > 0.01,
+              strip.bounds.intersects(spot.frame) else { return nil }
+        return spot
+    }
+
     func follow(_ motion: SpaceMotion) {
         guard window != nil else { return }
         place()

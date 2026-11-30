@@ -145,8 +145,14 @@ final class SpaceTitleLineView: KitHoverView {
     }
 }
 
+extension Browser {
+    var showsSpaceTitle: Bool { isPrivate || prefs.spaceTitle }
+}
+
 final class SpaceTitlesView: NSView {
     let browser: Browser
+    weak var foot: SpaceFootView?
+    private(set) var lookFrom = ""
     var ink: KitInk = .flat { didSet { if ink != oldValue { needsLayout = true } } }
     private let lane = SpaceTitlesLane()
     private let ride: RideView
@@ -194,12 +200,20 @@ final class SpaceTitlesView: NSView {
 
     fileprivate var hereView: SpaceTitleLineView { lane.here }
 
+    private var lookAnchor: (view: NSView, from: String) {
+        guard isHiddenOrHasHiddenAncestor, let foot, !foot.isHiddenOrHasHiddenAncestor else { return (hereView, "title") }
+        if let spot = foot.hereSpot { return (spot, "spot") }
+        return (foot, "foot")
+    }
+
     private func editLook() {
         if browser.editingLook, popup == nil, window != nil {
             let editor = SpaceLookEditorView(browser: browser)
             editor.settle = { change in KitChange.eased(change) }
             editor.refresh()
-            popup = KitPopup.show(editor, size: editor.size, from: hereView.bounds, of: hereView, edge: .page,
+            let anchor = lookAnchor
+            lookFrom = anchor.from
+            popup = KitPopup.show(editor, size: editor.size, from: anchor.view.bounds, of: anchor.view, edge: .page,
                                   focus: NSApp.isFullKeyboardAccessEnabled, bleeds: true) { [weak self] in
                 guard let self, self.popup != nil else { return }
                 self.popup = nil

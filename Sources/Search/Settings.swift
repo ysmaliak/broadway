@@ -582,6 +582,7 @@ extension SettingsPageView {
         }
         section("Sidebar") {
             settingRow("sidebar.button")
+            settingRow("sidebar.spaceTitle")
             settingRow("sidebar.selected")
         }
     }
