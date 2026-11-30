@@ -35,6 +35,7 @@ def write_extension(version):
     }))
     (SOURCE / "sw.js").write_text(WORKER)
     (SOURCE / "welcome.html").write_text("<!doctype html><title>Welcome</title><p>welcome")
+    (SOURCE / "probe.html").write_text("<!doctype html><title>Probe</title><p>probe")
 
 
 def probe_copy():
@@ -91,18 +92,29 @@ def welcome_tabs(ext):
 
 
 def events(ext):
-    page = sv.cmd({"do": "ext-page", "id": ext["id"], "path": "welcome.html?probe"})["id"]
+    page = sv.cmd({"do": "ext-page", "id": ext["id"], "path": "probe.html"})["id"]
     try:
         wait(lambda: sv.ev(page, "document.readyState === 'complete' && typeof chrome.storage === 'object'"), 10)
-        sv.ev(page, "window.__e = null; chrome.storage.local.get('events').then((v) => window.__e = JSON.stringify(v.events || [])); 1")
-        got = wait(lambda: sv.ev(page, "window.__e"), 5)
-        return json.loads(got) if isinstance(got, str) else None
+        script = ("window.__e = null; try { chrome.storage.local.get('events').then((v) => window.__e = JSON.stringify(v.events || []),"
+                  " (e) => window.__e = 'error ' + e.message); } catch (e) { window.__e = 'error ' + e.message; } 1")
+        got = None
+        for _ in range(20):
+            try:
+                sv.ev(page, script)
+                got = wait(lambda: sv.ev(page, "window.__e"), 5)
+            except RuntimeError as e:
+                got = "error " + str(e)
+            if isinstance(got, str) and not got.startswith("error"):
+                return json.loads(got)
+            time.sleep(0.5)
+        print(f"       events unread: {got}")
+        return None
     finally:
         sv.cmd({"do": "close", "id": page})
 
 
 def ping(ext):
-    page = sv.cmd({"do": "ext-page", "id": ext["id"], "path": "welcome.html?ping"})["id"]
+    page = sv.cmd({"do": "ext-page", "id": ext["id"], "path": "probe.html"})["id"]
     try:
         wait(lambda: sv.ev(page, "document.readyState === 'complete' && typeof chrome.runtime === 'object'"), 10)
         sv.ev(page, "window.__p = null; chrome.runtime.sendMessage('ping').then((v) => window.__p = String(v), (e) => window.__p = 'error ' + e.message); 1")
