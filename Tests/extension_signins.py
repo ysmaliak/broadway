@@ -26,7 +26,7 @@ STORE = {
     "Google Translate": "aapbdbdomjkkjkaonfhkkikfgjllcleb",
 }
 
-AT = {"Todoist": (180, 300)}
+AT = {"Todoist": (208, 203)}
 PICK = {"Google Translate": "LEARN MORE"}
 WAIT = {"Todoist": 25}
 PAGE = []
@@ -64,6 +64,22 @@ def launch():
         time.sleep(0.1)
     time.sleep(2)
     sv.started.update(sv.running() - before)
+
+
+FRAME_TEXT = """
+setInterval(() => {
+  if (window.top === window || !document.body) return;
+  window.webkit.messageHandlers.benchFrames.postMessage((document.body.innerText || "").trim().replace(/\\s+/g, " ").slice(0, 200));
+}, 1000);
+"""
+
+
+def landed(urls):
+    out = []
+    for w in sv.cmd({"do": "windows"})["windows"]:
+        for tab in sv.cmd({"do": "tabs", "window": w["n"]})["tabs"]:
+            if tab["url"] in urls: out.append({"url": tab["url"], "title": tab["title"], "window": w["n"]})
+    return out
 
 
 def everywhere():
@@ -123,6 +139,7 @@ def one(name, store_id, record):
     time.sleep(6)
     row["errors"] = ext.get("errors")
     row["installTabs"] = [u for u in everywhere() if u not in before]
+    installed = everywhere()
     sv.cmd({"do": "ext-pin", "id": store_id, "on": True})
     time.sleep(0.5)
     row["press"] = sv.cmd({"do": "ext-press", "id": store_id, "activate": True})
@@ -132,7 +149,8 @@ def one(name, store_id, record):
     if look:
         try: sv.cmd({"do": "ext-shot", "id": store_id, "path": str(OUT / f"{store_id}-popup.png")})
         except RuntimeError as e: row["shotError"] = str(e)
-    row["afterPress"] = [u for u in everywhere() if u not in before]
+    row["afterPress"] = [u for u in everywhere() if u not in installed]
+    row["pressLanded"] = landed(row["afterPress"])
     controls = (row["popup"] or {}).get("controls", [])
     choice = PICK.get(name) if PICK.get(name) in controls else next((c for c in controls if WANTED.match(c)), None)
     at = AT.get(name)
@@ -150,18 +168,19 @@ def one(name, store_id, record):
         row["afterTap"] = [u for u in everywhere() if u not in seen]
         later = popup(store_id, LOOK)
         row["popupAfterTap"] = json.loads(later) if later else None
-        for w in sv.cmd({"do": "windows"})["windows"]:
-            for tab in sv.cmd({"do": "tabs", "window": w["n"]})["tabs"]:
-                if tab["url"] in row["afterTap"]:
-                    row.setdefault("landed", []).append({"url": tab["url"], "title": tab["title"], "window": w["n"]})
+        row["landed"] = landed(row["afterTap"])
     else:
         row["exercised"] = False
     if name == "Todoist":
-        plain = sv.sp("open", url="https://app.todoist.com/?mini=1&wrapper=ChromeExtension")["resultID"]
+        sv.cmd({"do": "frame-read", "clear": True})
+        page = sv.cmd({"do": "ext-page", "id": store_id, "path": "popup.html"})["id"]
+        sv.cmd({"do": "frame-watch", "tab": page, "js": FRAME_TEXT})
+        sv.cmd({"do": "eval", "id": page, "js": "location.reload(); 1"})
         time.sleep(20)
-        try: sv.cmd({"do": "shot", "id": plain, "path": str(OUT / f"{store_id}-plain-tab.png")})
-        except RuntimeError as e: row["plainShotError"] = str(e)
-        row["plainTab"] = sv.cmd({"do": "text", "id": plain}).get("text", "")[:300]
+        said = [l for l in sv.cmd({"do": "frame-read", "clear": True})["lines"] if "todoist.com" in l["frame"] and not l["main"]]
+        row["frameText"] = said[-1]["body"] if said else None
+        try: sv.cmd({"do": "shot", "id": page, "path": str(OUT / f"{store_id}-popup-page.png")})
+        except RuntimeError as e: row["pageShotError"] = str(e)
     row["windows"] = windows()
     popup(store_id, "window.close()")
     time.sleep(0.5)

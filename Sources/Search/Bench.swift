@@ -4845,7 +4845,7 @@ final class Bench {
             guard Store.testing else { answer(["error": "knowing only works on a --test run"]); return }
             knowing(request, browser: browser, answer)
 
-        case "extensions", "ext-add", "ext-folder", "ext-press", "ext-remove", "ext-reload", "ext-page", "ext-popup", "ext-menu", "ext-pin", "ext-shot", "ext-answer", "ext-enable", "ext-private", "ext-tap", "ext-sheet", "capture", "capture-stop":
+        case "extensions", "ext-add", "ext-folder", "ext-press", "ext-remove", "ext-reload", "ext-page", "ext-popup", "ext-menu", "ext-pin", "ext-shot", "ext-answer", "ext-enable", "ext-private", "ext-tap", "ext-sheet", "frame-watch", "frame-read", "frame-eval", "capture", "capture-stop":
             extensionCommand(verb, request, browser: browser, answer)
 
         default:
@@ -5488,6 +5488,36 @@ final class Bench {
                     "text": views.compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty },
                 ] as [String: Any]
             }])
+        case "frame-watch", "frame-read", "frame-eval":
+            guard Store.testing else { answer(["error": "only in a test run"]); return }
+            let named = (request["tab"] as? String)?.lowercased()
+            let tab = named.flatMap { ref in Browsers.all.lazy.flatMap(\.tabs).first { $0.id.uuidString.lowercased().hasPrefix(ref) } }
+            let found = tab?.web ?? ExtensionPopup.shared.view
+            if verb != "frame-read", found == nil { answer(["error": "no popup open and no tab named"]); return }
+            switch verb {
+            case "frame-watch":
+                guard let view = found, let js = request["js"] as? String else { answer(["error": "frame-watch needs js"]); return }
+                let controller = view.configuration.userContentController
+                controller.removeScriptMessageHandler(forName: BenchFrames.name, contentWorld: .page)
+                controller.add(BenchFrames.shared, contentWorld: .page, name: BenchFrames.name)
+                let script = WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+                BenchFrames.script = script
+                controller.addUserScript(script)
+                answer(["ok": true])
+            case "frame-read":
+                answer(["lines": BenchFrames.shared.lines, "frames": Array(BenchFrames.shared.frames.keys)])
+                if request["clear"] as? Bool == true { BenchFrames.shared.lines = [] }
+            default:
+                guard let view = found, let js = request["js"] as? String, let part = request["frame"] as? String,
+                      let frame = BenchFrames.shared.frames.first(where: { $0.key.contains(part) })?.value
+                else { answer(["error": "frame-eval needs js and a frame seen by frame-watch"]); return }
+                view.callAsyncJavaScript(js, arguments: [:], in: frame, in: .page) { result in
+                    switch result {
+                    case .success(let value): answer(["value": Bench.plain(value)])
+                    case .failure(let error): answer(["error": error.localizedDescription])
+                    }
+                }
+            }
         case "ext-tap":
             guard Store.testing else { answer(["error": "only in a test run"]); return }
             let given = (request["x"] as? Double).flatMap { x in (request["y"] as? Double).map { [x, $0] } }
@@ -5843,7 +5873,7 @@ final class Bench {
     // MARK: - page-side helpers
 
     /// A JavaScript value the way JSON can carry it.
-    private static func plain(_ value: Any?) -> Any {
+    static func plain(_ value: Any?) -> Any {
         guard let value else { return NSNull() }
         if JSONSerialization.isValidJSONObject(["v": value]) { return value }
         return String(describing: value)
@@ -6014,4 +6044,20 @@ final class StandInLink: AppleLink {
     func start() throws { starts += 1 }
     func send(_ message: [String: Any]) throws {}
     func stop() {}
+}
+
+@MainActor
+final class BenchFrames: NSObject, WKScriptMessageHandler {
+    static let shared = BenchFrames()
+    static let name = "benchFrames"
+    static var script: WKUserScript?
+    var lines: [[String: Any]] = []
+    var frames: [String: WKFrameInfo] = [:]
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let url = message.frameInfo.request.url?.absoluteString ?? ""
+        frames[url] = message.frameInfo
+        lines.append(["frame": url, "main": message.frameInfo.isMainFrame, "body": Bench.plain(message.body)])
+        if lines.count > 4000 { lines.removeFirst(lines.count - 4000) }
+    }
 }

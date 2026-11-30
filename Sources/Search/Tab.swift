@@ -1234,6 +1234,7 @@ final class Tab: Identifiable {
         guard let built else { return }
         let controller = built.configuration.userContentController
         controller.removeAllUserScripts()
+        if let script = BenchFrames.script { controller.addUserScript(script) }
         if let script = PreferredLanguages.script(for: languages) { controller.addUserScript(script) }
         controller.addUserScript(FileInputCapture.script)
         controller.addUserScript(PopupGestureRelay.userScript)
