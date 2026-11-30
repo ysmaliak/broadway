@@ -3117,12 +3117,14 @@ enum ExtensionShims {
         put(runtime.onInstalled, "removeListener", (listener) => { listeners.delete(listener); });
         put(runtime.onInstalled, "hasListener", (listener) => listeners.has(listener));
         put(runtime.onInstalled, "hasListeners", () => listeners.size > 0);
-        setTimeout(() => native("runtime.installed", []).then((details) => {
+        const loaded = typeof document !== "undefined" && document.readyState !== "complete"
+          ? new Promise((done) => addEventListener("load", done, { once: true })) : Promise.resolve();
+        loaded.then(() => setTimeout(() => native("runtime.installed", []).then((details) => {
           if (!details || !details.reason) return;
           for (const listener of [...listeners]) {
             try { listener({ ...details }); } catch (e) { setTimeout(() => { throw e; }); }
           }
-        }, () => {}), 0);
+        }, () => {}), 0));
       }
 
       // A worker may add listeners only while it starts; WebKit throws for

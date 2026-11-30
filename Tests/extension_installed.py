@@ -24,7 +24,25 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === 'install') chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') });
 });
 chrome.runtime.onMessage.addListener((message, sender, reply) => { if (message === 'ping') reply('pong'); });
+chrome.storage.local.set({ same: typeof browser === 'undefined' || browser.runtime.onInstalled === chrome.runtime.onInstalled });
 """
+
+LATE = """
+chrome.runtime.onInstalled.addListener((details) => chrome.storage.local.get('events').then(({ events = [] }) => {
+  events.push(details);
+  return chrome.storage.local.set({ events });
+}));
+"""
+
+
+def write_other(name, manifest, files):
+    folder = work / name
+    folder.mkdir(exist_ok=True)
+    (folder / "manifest.json").write_text(json.dumps({"name": name, "version": "1", "description": "Hears onInstalled", **manifest}))
+    (folder / "probe.html").write_text("<!doctype html><title>Probe</title><p>probe")
+    for file, body in files.items():
+        (folder / file).write_text(body)
+    return folder
 
 
 def write_extension(version):
@@ -83,12 +101,23 @@ def wait(check, within=20, every=0.25):
     return got
 
 
-def loaded():
-    return wait(lambda: next((x for x in sv.cmd({"do": "extensions"})["extensions"] if x["name"] == "Welcome" and x["loaded"]), None), 30, 0.5)
+def loaded(name="Welcome"):
+    return wait(lambda: next((x for x in sv.cmd({"do": "extensions"})["extensions"] if x["name"] == name and x["loaded"]), None), 30, 0.5)
 
 
 def welcome_tabs(ext):
     return [x for x in sv.cmd({"do": "titles"})["tabs"] if x["url"].startswith(ext["base"] + "welcome.html")]
+
+
+def stored(ext, key):
+    page = sv.cmd({"do": "ext-page", "id": ext["id"], "path": "probe.html"})["id"]
+    try:
+        wait(lambda: sv.ev(page, "document.readyState === 'complete' && typeof chrome === 'object'"), 10)
+        sv.ev(page, f"window.__v = null; chrome.storage.local.get('{key}').then((v) => window.__v = JSON.stringify(v['{key}'] ?? null)); 1")
+        got = wait(lambda: sv.ev(page, "window.__v"), 5)
+        return json.loads(got) if isinstance(got, str) else None
+    finally:
+        sv.cmd({"do": "close", "id": page})
 
 
 def events(ext):
@@ -149,6 +178,24 @@ def main():
         t.ok("installing it opens its welcome page", bool(tab), sv.cmd({"do": "titles"})["tabs"])
         said = events(ext)
         t.ok("… told install, once", said == [{"reason": "install"}], said)
+        t.ok("browser.runtime.onInstalled is the same event as chrome's", stored(ext, "same") is True, stored(ext, "same"))
+
+        others = {
+            "Module": write_other("Module", {"manifest_version": 3, "permissions": ["storage"],
+                                             "background": {"service_worker": "sw.js", "type": "module"}},
+                                  {"sw.js": "import './late.js';\n", "late.js": LATE}),
+            "Pages": write_other("Pages", {"manifest_version": 2, "permissions": ["storage"],
+                                           "background": {"scripts": ["first.js", "late.js"], "persistent": False}},
+                                 {"first.js": "self.first = true;\n", "late.js": LATE}),
+        }
+        for name, folder in others.items():
+            sv.cmd({"do": "ext-folder", "path": str(folder), "yes": True})
+            other = loaded(name)
+            if not other:
+                t.ok(f"{name}: loads", False, [(x["name"], x["loaded"], x["errors"]) for x in sv.cmd({"do": "extensions"})["extensions"]])
+                continue
+            got = wait(lambda: stored(other, "events"), 15, 1)
+            t.ok(f"{name}: a listener its later code adds hears install", got == [{"reason": "install"}], got)
 
         relaunch()
         ext = loaded()
