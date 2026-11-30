@@ -22,7 +22,7 @@ FIRST = "00000000-0000-0000-0000-000000000001"
 pid = number = None
 
 
-def shoot(name):
+def shoot(name, tall=240):
     raw = TMP / f"{name}-raw.png"
     for attempt in range(4):
         try:
@@ -36,7 +36,7 @@ def shoot(name):
     k = rl.scale_of(raw)
     out = OUT / f"{name}.png"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-vf",
-                    f"crop={int((WIDTH + 14) * k)}:{int(240 * k)}:0:0", str(out)], check=True, stdin=subprocess.DEVNULL)
+                    f"crop={int((WIDTH + 14) * k)}:{int(tall * k)}:0:0", str(out)], check=True, stdin=subprocess.DEVNULL)
     print("  pictured", out)
     return out
 
@@ -125,7 +125,7 @@ def main():
         state = sv.cmd({"do": "probe"})
         t.ok("Edit Look is open", state["editingLook"] is True and looked["look"] is True, (state["editingLook"], looked))
         t.ok("it hangs from the space's foot icon", looked["lookFrom"] == "spot", looked["lookFrom"])
-        shoot("off-look")
+        shoot("off-look", 640)
         sv.cmd({"do": "ui", "editlook": False})
         time.sleep(0.8)
         t.ok("and it closes", top()["look"] is False and sv.cmd({"do": "probe"})["editingLook"] is False)
