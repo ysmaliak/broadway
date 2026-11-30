@@ -76,6 +76,11 @@ enum ExtensionRequest {
         return last.allowed
     }
 
+    private static func covers(_ granted: WKWebExtension.MatchPattern, _ site: WKWebExtension.MatchPattern) -> Bool {
+        let scheme = granted.scheme == site.scheme || (granted.scheme == "*" && ["http", "https"].contains(site.scheme?.lowercased() ?? ""))
+        return scheme && (granted.path == site.path || granted.path == "/*")
+    }
+
     private static func held(_ status: WKWebExtensionContext.PermissionStatus) -> Bool {
         status == .grantedExplicitly || status == .grantedImplicitly
     }
@@ -87,7 +92,7 @@ enum ExtensionRequest {
         if status == .deniedExplicitly || status == .deniedImplicitly { return false }
         if context.deniedPermissionMatchPatterns.keys.contains(where: { !$0.matchesAllHosts && $0.matches(site) }) { return false }
         return context.currentPermissionMatchPatterns.contains { granted in
-            granted.scheme == site.scheme && granted.path == site.path && granted.matches(site)
+            covers(granted, site) && granted.matches(site)
         }
     }
 }

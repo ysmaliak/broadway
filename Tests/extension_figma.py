@@ -113,8 +113,8 @@ def sign_in(t, ext):
     sv.ev(figma["id"], f"location.href = 'https://{FIGMA}.chromiumapp.org/?error=access_denied&error_description=probe'; 1")
     gone = wait(lambda: all(x["id"] != figma["id"] for x in tabs()), 10)
     t.ok("Figma's answer reaches the extension: it closes the sign-in tab", gone is True)
-    back = wait(lambda: (lambda x: x if x and "Log in with Figma" not in text(x) or "wrong" in text(x) else None)(options_tab(base)), 10)
-    print(f"       options page after the answer: {options_tab(base) and text(options_tab(base))[:160]!r}")
+    back = shows(base, "connect", 10)
+    t.ok("… and says the sign-in didn't go through, as Figma's page sent it", back is not None and "Couldn’t connect" in text(back), options_tab(base) and text(options_tab(base))[:160])
 
 
 def permissions(t, ext, allow):

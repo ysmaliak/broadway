@@ -72,4 +72,51 @@ struct AllURLsRemovalTests {
         #expect(context.permissionStatus(for: .clipboardWrite) == .grantedExplicitly)
         #expect(!context.hasAccess(to: URL(string: "\(Extensions.scheme)://abcdefghijklmnopabcdefghijklmnop/page.html")!))
     }
+
+    @Test func oneSiteAskedForUnderEveryWebsiteIsAlreadyHeld() async throws {
+        let (folder, ext) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = WKWebExtensionContext(for: ext)
+        Extensions.grantSites(context)
+        context.setPermissionStatus(.grantedExplicitly, for: try WKWebExtension.MatchPattern(string: "<all_urls>"))
+        Extensions.fence(context)
+        let browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
+        defer { browser.closeAll() }
+        let previousAnswer = Extensions.shared.answerForTests
+        Extensions.shared.answerForTests = false
+        defer { Extensions.shared.answerForTests = previousAnswer }
+        let before = Extensions.shared.asked.count
+        for site in ["https://example.com/*", "*://*.example.com/*", "https://example.com/docs/*", "<all_urls>"] {
+            let reply = try await ExtensionShims.answer([
+                "api": "permissions.ask", "args": [[], [], [site], false],
+            ], from: context, owner: Extensions.shared) as? [String: Any]
+            #expect((reply?["value"] as? Bool) == true, "\(site): \(String(describing: reply))")
+        }
+        #expect(Extensions.shared.asked.count == before)
+    }
+
+    @Test func sitesAskedForWithThePermissionsAlreadyHeldAskOnce() async throws {
+        let (folder, ext) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = WKWebExtensionContext(for: ext)
+        Extensions.grantSites(context)
+        Extensions.fence(context)
+        context.setPermissionStatus(.grantedExplicitly, for: .scripting)
+        context.setPermissionStatus(.grantedExplicitly, for: .clipboardWrite)
+        let browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
+        defer { browser.closeAll() }
+        let previousAnswer = Extensions.shared.answerForTests
+        Extensions.shared.answerForTests = true
+        defer { Extensions.shared.answerForTests = previousAnswer }
+        let before = Extensions.shared.asked.count
+        let reply = try await ExtensionShims.answer([
+            "api": "permissions.ask", "args": [[], ["scripting", "clipboardWrite"], ["<all_urls>"], true],
+        ], from: context, owner: Extensions.shared) as? [String: Any]
+        #expect((reply?["value"] as? Bool) == true, "\(String(describing: reply))")
+        #expect(Extensions.shared.asked.count == before + 1)
+        #expect(context.grantedPermissionMatchPatterns.keys.contains { $0.string == "*://*/*" })
+        #expect(context.hasAccess(to: URL(string: "https://example.com/")!))
+    }
 }
