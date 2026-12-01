@@ -9,13 +9,22 @@ enum MergedForm: String {
 enum MergedCrowd {
     static let gap: CFTimeInterval = 0.35
     private static var last: CFTimeInterval = -.infinity
+    private static var playing: Set<String> = []
 
-    static func first(now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
+    static func first(_ one: String? = nil, now: CFTimeInterval = CACurrentMediaTime()) -> Bool {
         defer { last = now }
-        return now - last > gap
+        guard now - last <= gap else {
+            playing = Set([one].compactMap { $0 })
+            return true
+        }
+        guard let one else { return false }
+        return playing.contains(one)
     }
 
-    static func forget() { last = -.infinity }
+    static func forget() {
+        last = -.infinity
+        playing = []
+    }
 }
 
 final class MergedCanvas: NSView {
@@ -113,47 +122,35 @@ struct MergedScene {
     var tint: NSColor { ink.color }
     var strength: Double { MergedWash.strength(under: under, side: side, ink: ink, pill: pill, dark: dark) }
     var ground: ChecksTint.RGB { MergedInk.mix(under, ChecksTint.rgb(ink), strength) }
-    var peak: Double { MergedWash.peak(strength) }
-    var crest: ChecksTint.RGB { MergedInk.mix(under, ChecksTint.rgb(ink), peak) }
-    var glyph: Oklch { MergedInk.fit(ink, on: [ground, under, crest], dark: dark) }
+    var glyph: Oklch { MergedInk.fit(ink, on: [ground, under], dark: dark) }
 }
 
 @MainActor
 final class MergedWash {
-    static let sweep: CFTimeInterval = 1.2
-    static let settle: CFTimeInterval = 0.25
+    static let sweep: CFTimeInterval = 1.6
     static let spare: CFTimeInterval = 0.15
     static let fade: CFTimeInterval = 0.2
-    static let reach: CGFloat = 28
-    static var curve: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.3, 0, 0.7, 1) }
+    static let quiet: CFTimeInterval = 0.22
+    static var curve: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.25, 0.6, 0.4, 1) }
 
     private let canvas = MergedCanvas()
     private let fill = CALayer()
-    private let band = CAGradientLayer()
     private(set) var fading = false
     private(set) var began: CFTimeInterval?
     private(set) var lasts: CFTimeInterval = 0
 
-    var layers: [CALayer] { canvas.superview == nil ? [] : [fill, band] }
+    var layers: [CALayer] { canvas.superview == nil ? [] : [fill] }
     var frame: NSRect { canvas.frame }
 
     nonisolated static let most = 0.6
-    nonisolated static let lift = 1.8
-
-    nonisolated static func peak(_ strength: Double) -> Double { max(strength, min(most, strength * lift)) }
-
-    nonisolated static func rise(_ strength: Double) -> Double {
-        let top = peak(strength)
-        return top > strength ? (top - strength) / (1 - strength) : 0
-    }
 
     nonisolated static func lasts(elapsed: CFTimeInterval, hold: CFTimeInterval) -> CFTimeInterval {
         max(0, min(sweep, hold - spare - elapsed))
     }
 
-    nonisolated static func plain(dark: Bool) -> Double { dark ? 0.22 : 0.14 }
+    nonisolated static func plain(dark: Bool) -> Double { dark ? 0.32 : 0.22 }
 
-    nonisolated static func lit(dark: Bool) -> Double { dark ? 0.36 : 0.27 }
+    nonisolated static func lit(dark: Bool) -> Double { dark ? 0.42 : 0.32 }
 
     nonisolated static func strength(under: ChecksTint.RGB, side: ChecksTint.RGB, ink: Oklch, pill: ChecksTint.Pill, dark: Bool) -> Double {
         guard pill != .none, pill != .hover else { return plain(dark: dark) }
@@ -173,15 +170,9 @@ final class MergedWash {
         canvas.layer?.masksToBounds = true
         canvas.layer?.cornerCurve = .continuous
         canvas.layer?.actions = MergedMotion.still
-        band.startPoint = CGPoint(x: 0, y: 0.5)
-        band.endPoint = CGPoint(x: 1, y: 0.5)
-        band.anchorPoint = CGPoint(x: 1, y: 0.5)
-        band.opacity = 0
         fill.anchorPoint = CGPoint(x: 0, y: 0.5)
-        for layer in [fill, band] {
-            layer.actions = MergedMotion.still
-            canvas.layer?.addSublayer(layer)
-        }
+        fill.actions = MergedMotion.still
+        canvas.layer?.addSublayer(fill)
         fit(scene)
         switch form {
         case .full, .follow:
@@ -198,23 +189,8 @@ final class MergedWash {
             grow.fillMode = .backwards
             grow.timingFunction = Self.curve
             MergedMotion.add(grow, to: fill, "grow")
-            let ride = CABasicAnimation(keyPath: "position.x")
-            ride.fromValue = 0
-            ride.toValue = width
-            ride.duration = lasts
-            ride.timingFunction = Self.curve
-            let show = CAKeyframeAnimation(keyPath: "opacity")
-            show.values = [1, 1, 0]
-            show.keyTimes = [0, NSNumber(value: lasts / (lasts + Self.settle)), 1]
-            show.duration = lasts + Self.settle
-            let pass = CAAnimationGroup()
-            pass.animations = [ride, show]
-            pass.duration = lasts + Self.settle
-            pass.beginTime = band.convertTime(now, from: nil)
-            pass.fillMode = .backwards
-            MergedMotion.add(pass, to: band, "band")
         case .quiet:
-            if let layer = canvas.layer { MergedMotion.play(layer, "opacity", from: 0, to: 1, lasts: 0.22) }
+            if let layer = canvas.layer { MergedMotion.play(layer, "opacity", from: 0, to: 1, lasts: Self.quiet) }
         case .still:
             break
         }
@@ -230,10 +206,6 @@ final class MergedWash {
         fill.bounds = box
         fill.position = CGPoint(x: 0, y: box.midY)
         fill.backgroundColor = scene.tint.withAlphaComponent(scene.strength).cgColor
-        band.bounds = CGRect(x: 0, y: 0, width: Self.reach, height: box.height)
-        band.position = CGPoint(x: box.width, y: box.midY)
-        let rise = CGFloat(Self.rise(scene.strength))
-        band.colors = [scene.tint.withAlphaComponent(0).cgColor, scene.tint.withAlphaComponent(rise).cgColor]
         CATransaction.commit()
     }
 
@@ -245,7 +217,7 @@ final class MergedWash {
         }
         fading = true
         let from = (layer.presentation() ?? layer).opacity
-        for part in [fill, band, layer] { MergedMotion.stop(part) }
+        for part in [fill, layer] { MergedMotion.stop(part) }
         canvas.alphaValue = 0
         let fading = CABasicAnimation(keyPath: "opacity")
         fading.fromValue = from
@@ -274,9 +246,8 @@ final class MergedWash {
 
     func end() {
         fading = false
-        for layer in [fill, band, canvas.layer] { MergedMotion.stop(layer) }
+        for layer in [fill, canvas.layer] { MergedMotion.stop(layer) }
         fill.removeFromSuperlayer()
-        band.removeFromSuperlayer()
         canvas.removeFromSuperview()
     }
 }

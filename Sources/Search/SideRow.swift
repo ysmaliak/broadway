@@ -1197,13 +1197,15 @@ final class TabRowView: KitHoverView {
         place()
         if let wash, let scene {
             if mergedForm == nil {
-                let form: MergedForm = Motion.reduced || window == nil ? .still
-                    : leading && MergedCrowd.first() ? .full : leading ? .quiet : arrived ? .follow : .still
+                let one = tab.liveKey.map(LiveIdentity.of)
+                var form: MergedForm = Motion.reduced || window == nil ? .still
+                    : leading && MergedCrowd.first(one) ? .full : leading ? .quiet : arrived ? .follow : .still
+                let since = form == .follow ? tab.liveKey.flatMap(LiveFolders.shared.followed) : nil
+                let lasts = since.map { MergedWash.lasts(elapsed: CACurrentMediaTime() - $0, hold: LiveFolders.shared.mergedHold) } ?? MergedWash.sweep
+                if form == .follow, lasts <= 0 { form = .quiet }
                 mergedForm = form
                 wornAt = CACurrentMediaTime()
                 if form == .full { plays += 1 }
-                let since = form == .follow ? tab.liveKey.flatMap(LiveFolders.shared.followed) : nil
-                let lasts = since.map { MergedWash.lasts(elapsed: CACurrentMediaTime() - $0, hold: LiveFolders.shared.mergedHold) } ?? MergedWash.sweep
                 wash.wear(scene, in: face, below: content, form: form, lasts: lasts)
             } else {
                 wash.fit(scene)
