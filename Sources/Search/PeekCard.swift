@@ -59,6 +59,7 @@ final class PeekCardView: NSView, PeekSliding {
             placed = true
             self.out = out
             host.alphaValue = out ? 1 : 0
+            host.isHidden = !out
             return nil
         }
         guard out != self.out else { return nil }
@@ -103,6 +104,7 @@ final class PeekCardView: NSView, PeekSliding {
             }
         }
         host.alphaValue = 1
+        host.isHidden = false
         layer.add(spring, forKey: Self.key)
         CATransaction.commit()
         return spring
@@ -112,6 +114,7 @@ final class PeekCardView: NSView, PeekSliding {
         swing = nil
         host.layer?.removeAnimation(forKey: Self.key)
         host.alphaValue = out ? 1 : 0
+        host.isHidden = !out
     }
 }
 

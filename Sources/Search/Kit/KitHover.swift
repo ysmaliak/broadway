@@ -1,5 +1,10 @@
 import AppKit
 
+@MainActor
+protocol KitHoverHush: NSView {
+    var hushesHover: Bool { get }
+}
+
 class KitHoverView: NSView {
     var onHover: ((Bool) -> Void)?
     private(set) var hovering = false {
@@ -18,7 +23,7 @@ class KitHoverView: NSView {
         super.updateTrackingAreas()
         if let area { removeTrackingArea(area) }
         area = nil
-        guard !inert else {
+        guard !inert, !hushed else {
             hovering = false
             return
         }
@@ -35,8 +40,21 @@ class KitHoverView: NSView {
         return window.mouseLocationOutsideOfEventStream
     }
 
+    static func settle(in root: NSView) {
+        for view in root.subviews {
+            if let hover = view as? KitHoverView { hover.updateTrackingAreas() }
+            settle(in: view)
+        }
+    }
+
+    private var hushed: Bool {
+        if isHiddenOrHasHiddenAncestor { return true }
+        return sequence(first: superview, next: { $0?.superview }).contains { ($0 as? KitHoverHush)?.hushesHover == true }
+    }
+
     func settleHover() {
         guard let window, !inert else { return }
+        guard !hushed else { return hovering = false }
         let inside = pointerInside(window)
         if inside != hovering { hovering = inside }
     }
@@ -51,18 +69,23 @@ class KitHoverView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        guard followsPointer, let window else { return hovering = !inert }
-        hovering = !inert && pointerInside(window)
+        guard followsPointer, let window else { return hovering = !inert && !hushed }
+        hovering = !inert && !hushed && pointerInside(window)
     }
 
     override func mouseExited(with event: NSEvent) {
         guard followsPointer, let window else { return hovering = false }
-        hovering = !inert && pointerInside(window)
+        hovering = !inert && !hushed && pointerInside(window)
     }
 
     override func viewDidHide() {
         super.viewDidHide()
-        hovering = false
+        updateTrackingAreas()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        updateTrackingAreas()
     }
 
     func hoverChanged() {}

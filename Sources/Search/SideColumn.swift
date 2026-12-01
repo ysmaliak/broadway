@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import QuartzCore
 
-final class SideColumnView: NSView {
+final class SideColumnView: NSView, KitHoverHush {
     static var measured: [String: CGFloat] = [:]
     let browser: Browser
     var onFrame = false { didSet { if onFrame != oldValue { changed() } } }
@@ -11,6 +11,14 @@ final class SideColumnView: NSView {
     var baseDark = false { didSet { if baseDark != oldValue { needsLayout = true } } }
     var inksItself = false { didSet { if inksItself != oldValue { followInk() } } }
     var facesShown = true { didSet { agents.facesShown = facesShown } }
+    var away = false {
+        didSet {
+            guard away != oldValue else { return }
+            if away { browser.hoverCards.quiet() }
+            KitHoverView.settle(in: self)
+        }
+    }
+    var hushesHover: Bool { away }
 
     private let back = KitPlate()
     private let hairline = KitPlate()

@@ -31,6 +31,7 @@ final class FoldColumnCardView: NSView {
         column.floating = true
         column.inksItself = true
         column.facesShown = self.peek.out
+        column.away = !self.peek.out
         for view in [backdrop, ground, column] as [NSView] { clip.addSubview(view) }
         for view in [shade, clip, edge] as [NSView] { addSubview(view) }
         let watched = self.peek
@@ -54,6 +55,7 @@ final class FoldColumnCardView: NSView {
 
     private func followPeek() {
         column.facesShown = peek.out
+        column.away = !peek.out
     }
 
     override func viewDidChangeEffectiveAppearance() {

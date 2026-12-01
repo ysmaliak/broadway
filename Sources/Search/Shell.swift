@@ -377,6 +377,7 @@ final class ContentView: NSView {
         let width = browser.prefs.columnWidth
         let frame = NSRect(x: now.right ? now.size.width - width : 0, y: 0, width: width, height: now.size.height)
         let away: CGFloat = now.folded ? (now.right ? width : -width) : 0
+        column.away = now.folded
         let from = column.frame.minX
         let crossed = was.map { $0.right != now.right } ?? false
         if column.frame != frame { column.frame = frame }
