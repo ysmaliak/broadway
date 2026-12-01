@@ -238,6 +238,8 @@ final class PullPageStateTests {
 
     @Test func theBylineTheBadgeAndTheStackChipShowTheNewState() throws {
         let made = folder([pull(1, label: "Draft", draft: true, stack: LiveStack(position: 1, count: 2))])
+        LiveFolders.shared.setGroupsByStatus(made.id, false)
+        browser.syncLive()
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 258, height: 600), styleMask: .borderless,
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
