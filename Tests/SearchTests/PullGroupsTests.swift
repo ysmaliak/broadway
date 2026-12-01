@@ -34,9 +34,12 @@ struct PullGroupsTests {
         let browser = Browser(record: WindowRecord())
         browser.leaveFiles()
         defer { browser.closeAll() }
-        browser.newTab()
-        let tabs = Array(browser.tabs.suffix(2))
-        for (number, tab) in tabs.enumerated() { tab.liveItem = row(number, .created) }
+        for number in 0..<2 {
+            if number > 0 { browser.newTab() }
+            browser.tabs.last?.restore(url: URL(string: "https://github.com/garden/shed/pull/\(number)")!, title: "Pull \(number)")
+            browser.tabs.last?.liveItem = row(number, .created)
+        }
+        let tabs = browser.tabs
 
         let sections = PullGroups.sections(tabs)
 
