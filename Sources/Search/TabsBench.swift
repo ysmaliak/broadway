@@ -193,11 +193,52 @@ enum TabsBench {
                 "peek": browser.peekTab?.address?.absoluteString ?? ""].merging(extra) { $1 })
     }
 
+    static let groupedRows: [LiveItem] = {
+        func row(_ number: Int, _ title: String, _ author: String, _ list: PullList, label: String? = nil, checks: LiveChecks? = nil,
+                 draft: Bool = false, stack: Int? = nil) -> LiveItem {
+            var item = LiveItem(key: "https://github.com/garden/shed/pull/\(number)", title: title, label: label ?? list.label, author: author,
+                                checks: checks, list: list)
+            item.on = [list]
+            item.draft = draft ? true : nil
+            if let stack {
+                item.stack = LiveStack(position: stack, count: 3)
+                item.branch = LiveBranch(repository: "garden/shed", base: "b\(stack - 1)", head: "b\(stack)")
+            }
+            return item
+        }
+        return [
+            row(31, "Speed up tab restore", "dana", .reviewRequests, checks: .pending),
+            row(32, "Cache icons per space", "sam", .created, label: PullState.approved, checks: .passing),
+            row(33, "Try a lighter history index", "sam", .drafts, checks: .pending, draft: true),
+            row(34, "Remember zoom per site", "lee", .changed, checks: .passing),
+            row(35, "Trim history on quit", "sam", .needsAction, checks: .failing),
+            row(36, "Shed - Show the shelf beside the list", "sam", .created, label: "Waiting", checks: .pending, stack: 3),
+            row(37, "Shed - Keep shelves in the store", "sam", .created, label: "Waiting", checks: .passing, stack: 2),
+            row(38, "Shed - Add the model", "sam", .created, label: PullState.approved, checks: .passing, stack: 1),
+            row(39, "Keep focus after a split closes", "dana", .teamReviews, checks: .failing),
+            row(40, "Sketch reader settings", "sam", .created, label: PullState.draft, draft: true),
+        ]
+    }()
+
     private static func live(_ args: [String], browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
         let live = LiveFolders.shared
         func stacks(_ id: UUID) -> [[String: Any]] {
             guard let group = browser.tabGroups.first(where: { $0.id == id }) else { return [] }
             return browser.stackTops(in: group).map { ["id": String($0.key.uuidString.prefix(8)).lowercased(), "folded": $0.value] }
+        }
+        func heads(_ id: UUID) -> [[String: Any]] {
+            let views = browser.window?.contentView?.kitSubviews(of: StateHeadingView.self) ?? []
+            return views.filter { $0.folder == id && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+                .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }.map(\.benchFrame)
+        }
+        func groups(_ id: UUID) -> [String: Any] {
+            guard let group = browser.tabGroups.first(where: { $0.id == id }) else { return [:] }
+            let of = PullGroups.groups(browser.drawnTabs(in: group))
+            return ["on": Browser.groupsByStatus(group), "folded": group.foldedStates, "heads": heads(id),
+                    "visible": browser.visibleTabs(in: group).map(Bench.short),
+                    "shown": browser.shownTabs.filter { $0.groupID == id }.map(Bench.short),
+                    "numbered": browser.tabShortcutTargets.filter { $0.tab.groupID == id }.map { Bench.short($0.tab) },
+                    "states": browser.tabs(in: id).map { of[$0.id]?.rawValue ?? "" }]
         }
         func state() -> [String: Any] {
             LiveQuietClock.shared.sync()
@@ -224,6 +265,7 @@ enum TabsBench {
                  "good": folder.good.map { $0.timeIntervalSince1970 } ?? 0, "lost": live.lost,
                  "order": folder.order ?? [],
                  "stacks": stacks(folder.id),
+                 "groups": groups(folder.id),
                  "tabs": browser.tabs(in: folder.id).map { ["id": Bench.short($0), "label": $0.label, "key": $0.liveKey ?? "", "badge": $0.liveItem?.label ?? "", "asleep": $0.asleep, "fresh": $0.liveItem?.fresh == true,
                                                           "unanswered": $0.liveItem?.unanswered ?? 0] as [String: Any] }] as [String: Any]
             }, "now": IntegrationNow.rows(from: live.folders).map { [$0.title, $0.detail, $0.id] },
@@ -266,6 +308,16 @@ enum TabsBench {
             }
             let lists = args[2].split(separator: ",").compactMap { PullList.named(String($0)) }
             live.setLists(folder.id, lists)
+        case "groups":
+            guard args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }), args[2] == "on" || args[2] == "off" else {
+                answer(["error": "live groups NAME on|off"]); return
+            }
+            live.setGroupsByStatus(folder.id, args[2] == "on")
+        case "state":
+            guard args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }), let state = PullGroup(rawValue: args[2]) else {
+                answer(["error": "live state NAME review|open|draft"]); return
+            }
+            browser.toggleState(state, in: folder.id)
         case "drafts":
             guard args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }), args[2] == "hide" || args[2] == "show" else {
                 answer(["error": "live drafts NAME hide|show"]); return
@@ -299,7 +351,9 @@ enum TabsBench {
                 live.apply(.items(rows.map { number, title, author in
                     LiveItem(key: "https://github.com/acme/rocket/pull/\(number)", title: title, author: author, list: .created)
                 }, nil), to: folder.id)
-            default: answer(["error": "live force NAME waiting|fine|signIn|failed|offline|limited|unread|old|more|rows"]); return
+            case "grouped":
+                live.apply(.items(Self.groupedRows, nil), to: folder.id)
+            default: answer(["error": "live force NAME waiting|fine|signIn|failed|offline|limited|unread|old|more|rows|grouped"]); return
             }
             browser.syncLive()
         case "unfold":
