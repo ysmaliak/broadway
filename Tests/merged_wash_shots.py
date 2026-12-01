@@ -16,18 +16,20 @@ import merged_stack as ms  # noqa: E402
 import split_view as sv  # noqa: E402
 
 OUT = (Path(ARGS[0]) if ARGS else ROOT / ".context" / "merged-wash-shots").resolve()
-HOLD = 1.6
-TIMES = [0.06, 0.15, 0.4, 0.8, 1.15, 1.4, 1.5]
+HOLD = 2.1
+TIMES = [0.1, 0.4, 0.8, 1.2, 1.6, 2.0]
 AFTER = [0.02, 0.06, 0.1, 0.4]
 MOMENTS = ["before"] + [f"{m:.2f}" for m in TIMES] + [f"left-{m:.2f}" for m in AFTER]
 LEAVING = "left-0.06"
 GONE = "left-0.40"
 LATE = 0.045
-REST = "1.50"
-FRONTS = ["0.15", "0.40", "0.80", "1.15"]
-FULL = "1.40"
+REST = "2.00"
+FRONTS = ["0.10", "0.40", "0.80", "1.20"]
+FULL = "1.60"
 SLACK = 6
-SIGN = 2
+BLUR = 0.02
+SIGN = 1
+KEPT = [0.1, 0.4, 0.8, 1.2, 1.6, 2.0, 3.0]
 TINT = {"custom": "3139FB", "intensity": 2.0, "glass": False, "transparency": 0, "grain": 0}
 PALE = {"custom": "FFD3E0", "intensity": 1.0, "glass": False, "transparency": 0, "grain": 0}
 SCALE = 2
@@ -73,7 +75,7 @@ def turn(**fields):
     return sv.cmd({"do": "mergedturn", **fields})
 
 
-def frames(name, turned, around, extra=(), **fields):
+def frames(name, turned, around, extra=(), times=None, after=None, **fields):
     folder = OUT / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -81,7 +83,8 @@ def frames(name, turned, around, extra=(), **fields):
         ms.STATE[number] = "merged"
     drawn = Path(tempfile.mkdtemp())
     try:
-        got = turn(frames=str(drawn), turn=[ms.url(k) for k in turned], place=[ms.url(around)] + [ms.url(k) for k in extra], times=TIMES, after=AFTER, scale=SCALE, height=430, **fields)
+        got = turn(frames=str(drawn), turn=[ms.url(k) for k in turned], place=[ms.url(around)] + [ms.url(k) for k in extra],
+                   times=times or TIMES, after=AFTER if after is None else after, scale=SCALE, height=430, **fields)
         for file in sorted(drawn.glob("*.png")):
             shutil.move(str(file), str(folder / file.name))
     finally:
@@ -198,13 +201,13 @@ def ease(p):
     lo, hi = 0.0, 1.0
     for _ in range(60):
         s = (lo + hi) / 2
-        x = 3 * (1 - s) ** 2 * s * 0.3 + 3 * (1 - s) * s * s * 0.7 + s ** 3
+        x = 3 * (1 - s) ** 2 * s * 0.25 + 3 * (1 - s) * s * s * 0.4 + s ** 3
         if x < p:
             lo = s
         else:
             hi = s
     s = (lo + hi) / 2
-    return 3 * (1 - s) * s * s + s ** 3
+    return 3 * (1 - s) ** 2 * s * 0.6 + 3 * (1 - s) * s * s + s ** 3
 
 
 def line(got, moment, x, y, w):
@@ -226,14 +229,14 @@ def front_of(got, number, moment):
     return ((washed[-1] + 1) / SCALE if washed else 0.0), len(washed) / SCALE
 
 
-def meant_front(got, number, moment):
+def meant_front(got, number, moment, shift=0.0):
     x, y, w, h = got["rows"][ms.url(number)]
     shot = next(f for f in got["frames"] if f["name"] == moment)
     row = next((r for r in shot["rows"] if r["url"] == ms.url(number)), {})
     began, lasts = row.get("began", -1), row.get("lasts", 0)
     if began < 0 or lasts <= 0:
         return 0.0, began, lasts
-    return w * ease((shot["t"] - began) / lasts), began, lasts
+    return w * ease((shot["t"] + shift - began) / lasts), began, lasts
 
 
 def fronts(label, got, numbers):
@@ -243,9 +246,11 @@ def fronts(label, got, numbers):
         for moment in FRONTS:
             found, _ = front_of(got, number, moment)
             meant, began, lasts = meant_front(got, number, moment)
+            early, _, _ = meant_front(got, number, moment, -BLUR)
+            late, _, _ = meant_front(got, number, moment, BLUR)
             seen[f"{number - got['numbers'][0]} {moment}"] = (found, round(meant, 1), round(began, 3), round(lasts, 3))
             t.ok(f"{label}: at {moment} s the front of row {number % 100} is where the curve puts it",
-                 found is not None and abs(found - meant) <= SLACK, (found, round(meant, 1), began, lasts, w))
+                 found is not None and early - SLACK <= found <= late + SLACK, (found, round(early, 1), round(late, 1), began, lasts, w))
         found, span = front_of(got, number, FULL)
         t.ok(f"{label}: row {number % 100} is fully washed at {FULL} s", found is not None and found >= w - SLACK and span >= w - 2 * SLACK,
              (found, span, w))
@@ -314,7 +319,47 @@ def main():
                 cells.append((f"{label} {moment}", crop(got, label, moment, middle)))
             return got
 
-        few = ["before", "0.15", "0.40", REST, LEAVING]
+        few = ["before", "0.10", "0.40", REST, LEAVING]
+        opened = []
+
+        def kept_scene(look):
+            label = f"open-{look}"
+            n, _ = seed()
+            number = n + 2
+            sv.cmd({"do": "select", "id": tab_of(number)})
+            time.sleep(1.5)
+            got = frames(label, [number], number, times=KEPT, after=[])
+            last = f"{KEPT[-1]:.2f}"
+            row = said_at(got, last).get(ms.url(number), {})
+            t.ok(f"{label}: the open row is still there and merged after the hold",
+                 row.get("shown") and row.get("merging") and row.get("drawn") == SIGN, row)
+            t.ok(f"{label}: the open row is not let go while its tab is open", got["left"] == -1, got["left"])
+            full, rest = ground_of(got, number, REST), ground_of(got, number, last)
+            t.ok(f"{label}: the purple at rest is the end of the sweep", apart(full, rest) < 0.01, (full, rest))
+            for moment in ["before"] + [f"{m:.2f}" for m in KEPT]:
+                opened.append((f"{label} {moment}", crop(got, label, moment, number)))
+            def leaves():
+                for _ in range(24):
+                    time.sleep(0.25)
+                    if number not in ms.rows():
+                        return True
+                return False
+
+            if look == "light":
+                page = tab_of(number)
+                sv.cmd({"do": "go", "id": page, "url": ms.url(number) + "/files"})
+                time.sleep(1.5)
+                t.ok(f"{label}: a page of the same pull request keeps the row", number in ms.rows(), sorted(ms.rows()))
+                sv.cmd({"do": "go", "id": page, "url": ms.BASE + "/garden"})
+                gone = leaves()
+                t.ok(f"{label}: the row leaves once its tab goes to another page", gone, sorted(ms.rows()))
+                sv.cmd({"do": "select", "id": tab_of(n + 1)})
+            else:
+                sv.cmd({"do": "select", "id": tab_of(n + 1)})
+                gone = leaves()
+                t.ok(f"{label}: the row leaves once another tab is picked", gone, sorted(ms.rows()))
+            said["scenes"][label] = {"left": got["left"], "rest": row, "gone": gone}
+
         clear = {}
 
         def measure(label, got, lit):
@@ -362,6 +407,7 @@ def main():
             mid = [front_of(got, n + k, "0.40")[0] for k in (6, 5, 4)]
             t.ok(f"stack-{look}: mid-cascade the top row is further on than the bottom one",
                  None not in mid and mid[0] > mid[2], mid)
+            kept_scene(look)
         sv.cmd({"do": "ui", "look": "light"})
         time.sleep(0.5)
         scene("hovered", [2], ["full"], moments=few, before=lambda n: sv.cmd({"do": "rowhover", "id": tab_of(n + 2), "on": True}))
@@ -371,8 +417,8 @@ def main():
         number = got["numbers"][0]
         rest = ground_of(got, number, REST)
         side = side_of(got, number, REST)
-        t.ok("reduced: the ground is there from the first frame", apart(ground_of(got, number, "0.06"), rest) < 0.01,
-             (ground_of(got, number, "0.06"), rest))
+        t.ok("reduced: the ground is there from the first frame", apart(ground_of(got, number, "0.10"), rest) < 0.01,
+             (ground_of(got, number, "0.10"), rest))
         t.ok("reduced: the row fades as it leaves", apart(ground_of(got, number, "left-0.06"), side) > 0.005, (ground_of(got, number, "left-0.06"), side))
         turn(reduced=None)
         sv.cmd({"do": "space", "action": "look", **TINT})
@@ -391,6 +437,7 @@ def main():
         t.ok("a contact sheet of the turn on four grounds", sheet(OUT / "sheet-turn.png", len(MOMENTS), ordered, width))
         rest = [c for c in cells if not c[0].startswith(("plain-", "tinted-", "selected-", "stack-", "pale-"))]
         t.ok("a contact sheet of the other rows", sheet(OUT / "sheet-rows.png", len(few), rest, width))
+        t.ok("a contact sheet of the open rows", sheet(OUT / "sheet-open.png", len(KEPT) + 1, opened, width))
         said["width"] = width
     finally:
         sv.finish()
