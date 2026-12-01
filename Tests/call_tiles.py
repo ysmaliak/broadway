@@ -5,7 +5,7 @@ Build first (`./build.sh`), then `python3 Tests/call_tiles.py [OUT]`. A fake Mee
 page (a header, a toolbar with Meet's aria labels, a side panel, a toast,
 captions and a grid of participant tiles, each with a pill of its own that
 shows on hover or press) floats; the probe checks what is visible with tiles
-on and off, that no tile takes the pointer while the call floats, shoots the float both ways into OUT (default
+on and off, that the toast moves to the float's bottom right, that no tile takes the pointer while the call floats, shoots the float both ways into OUT (default
 .context/call-tiles) and checks Meet's own UI comes back when the call lands.
 """
 import json
@@ -115,7 +115,6 @@ CHROME = {
     "the header": "header",
     "the toolbar": "[aria-label='Call controls']",
     "the side panel": "aside",
-    "the toast": "[role=alert]",
     "the captions": "[aria-label=Captions]",
     "a tile's own menu": ".tile .more",
 }
@@ -208,6 +207,10 @@ def main():
             t.ok(f"{name} is hidden", sv.ev(meet, f"seen({sel!r})") == "hidden", sv.ev(meet, f"seen({sel!r})"))
         for name, sel in PEOPLE.items():
             t.ok(f"{name} shows", sv.ev(meet, f"seen({sel!r})") == "shown", sv.ev(meet, f"seen({sel!r})"))
+        t.ok("the toast shows", until(lambda: sv.ev(meet, "seen('.toast')") == "shown"), sv.ev(meet, "seen('.toast')"))
+        corner = "(() => { const r = document.querySelector('.toast').getBoundingClientRect(), k = innerWidth / 340; " \
+            "return Math.abs(innerWidth - r.right - 8 * k) <= 2 * k && Math.abs(innerHeight - r.bottom - 58 * k) <= 2 * k; })()"
+        t.ok("at the float's bottom right, above its call bar", until(lambda: sv.ev(meet, corner) is True), sv.ev(meet, "box('.toast')"))
         above = "[...document.querySelectorAll('.tile')].every(el => { const r = el.getBoundingClientRect(), k = innerWidth / 340; " \
             "return r.left >= 8 * k - 1 && r.right <= innerWidth - 8 * k + 1 && r.top >= 8 * k - 1 && r.bottom <= innerHeight - 58 * k + 1; })"
         t.ok("the tiles fit the float above its call bar", sv.ev(meet, above) is True, sv.ev(meet, "box('.grid')"))
@@ -234,9 +237,11 @@ def main():
         call("return")
         t.ok("go to tab lands it", until(lambda: not call()["showing"]), call())
         t.ok("Meet's UI comes back at once", until(lambda: sv.ev(meet, "document.documentElement.hasAttribute('data-broadway-tiles')") is False, within=2))
-        t.ok("no marks are left", sv.ev(meet, "document.querySelectorAll('[data-broadway-tiles-grid],[data-broadway-tiles-path],[data-broadway-tiles-chrome],#broadway-call-tiles').length") == 0)
-        for name, sel in CHROME.items():
+        t.ok("no marks are left", sv.ev(meet, "document.querySelectorAll('[data-broadway-tiles-grid],[data-broadway-tiles-path],[data-broadway-tiles-chrome],"
+             "[data-broadway-tiles-note],[data-broadway-tiles-lift],#broadway-call-tiles,#broadway-call-notes').length") == 0)
+        for name, sel in {**CHROME, "the toast": ".toast"}.items():
             t.ok(f"{name} is back", sv.ev(meet, f"seen({sel!r})") == "shown", sv.ev(meet, f"seen({sel!r})"))
+        t.ok("the toast is back in its own place", sv.ev(meet, "box('.toast')").startswith("16,"), sv.ev(meet, "box('.toast')"))
         t.ok("the grid is back in its place", sv.ev(meet, "box('.grid')") != "0,0,0,0", sv.ev(meet, "box('.grid')"))
         t.ok("in its tab the tiles take the pointer again", sv.ev(meet, "hits()") > 0, sv.ev(meet, "hits()"))
     finally:
