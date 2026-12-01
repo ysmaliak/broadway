@@ -318,6 +318,8 @@ enum LiveFolderRows {
 
     static let listsFooter = "A pull request on several lists shows once"
     static let hidesDrafts = "Hide draft review requests"
+    static let groupsByStatus = "Group by status"
+    static let groupsByStatusDetail = "Sorts this folder into To review, Open and Draft"
 
     static func statusesFooter(_ list: LinearAPI.List) -> String {
         list.isCycle
@@ -499,6 +501,10 @@ extension SettingsPageView {
                     line(list.title, list.detail, id: row, control: made)
                     update { [weak made] in made?.isEnabled = shown() != [list] }
                 }
+            }
+            section {
+                let grouped = toggle("live.groups", get: { live.folder(id)?.groupsByStatus == true }, set: { live.setGroupsByStatus(id, $0) })
+                line(LiveFolderRows.groupsByStatus, LiveFolderRows.groupsByStatusDetail, id: "live.groups", control: grouped)
             }
         }
         if folder.source.asksForReview {

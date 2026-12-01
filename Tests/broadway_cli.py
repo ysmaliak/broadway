@@ -988,6 +988,7 @@ def your_stuff(base):
     no("a feed has no lists to choose", "refused", "live", "lists", folder, "changed")
     no("a feed has no range to choose", "refused", "live", "range", folder, "week")
     no("a feed has no review requests to hide", "refused", "live", "drafts", folder, "hide")
+    no("a feed has no statuses to group by", "refused", "live", "groups", folder, "on")
     said = good("live unhide", "live", "unhide", folder)
     check("nothing was removed from it", said.get("shown") == 0, said)
     prs = good("live add prs", "live", "add", "PRs", "https://github.com/pulls?q=is%3Aopen+is%3Apr+involves%3A%40me+archived%3Afalse")["id"]
@@ -995,6 +996,10 @@ def your_stuff(base):
     said = good("live lists", "live", "lists", prs, "changed", "Created by You")
     check("the lists are taken", said.get("lists") == ["Changed Since Your Review", "Created by You"], said)
     check("live show says them", good("live show prs", "live", "show", prs).get("lists") == ["Changed Since Your Review", "Created by You"])
+    check("a pull request folder groups by status at first", good("live show prs", "live", "show", prs).get("groupsByStatus") is True)
+    no("a grouping that isn't on or off is refused", "usage", "live", "groups", prs, "maybe")
+    said = good("live groups off", "live", "groups", prs, "off")
+    check("grouping is off", said.get("groupsByStatus") is False and good("live show prs", "live", "show", prs).get("groupsByStatus") is False, said)
     yes("live delete prs", "live", "delete", prs)
     rocket = good("live add repository", "live", "add", "Rocket", "acme/rocket")["id"]
     no("a range that isn't one is refused", "usage", "live", "range", rocket, "year")

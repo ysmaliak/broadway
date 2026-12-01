@@ -73,6 +73,17 @@ enum PersonStuff {
         }
     }
 
+    private static func groupChoice(_ call: PersonCall, in folder: LiveFolder) throws -> Bool {
+        guard folder.source.pullLists != nil else {
+            throw PersonRefusal("refused", "\(folder.name) has no statuses to group by", hint: "Only a pull request folder with lists groups by status")
+        }
+        switch call.string("choice")?.lowercased() {
+        case "on": return true
+        case "off": return false
+        default: throw PersonRefusal.usage("Say on or off", hint: "broadway live groups ID on")
+        }
+    }
+
     private static func statuses(_ call: PersonCall, in folder: LiveFolder) throws -> [LinearStatus] {
         guard folder.source.linearStatuses != nil else {
             throw PersonRefusal("refused", "\(folder.name) has no statuses to choose",
@@ -283,6 +294,7 @@ enum PersonStuff {
             if found.source.kind == .repository { shown["range"] = (found.source.range ?? .open).rawValue }
             shown["hidden"] = found.hiddenInFeed
             if found.source.asksForReview { shown["hidesDraftReviewRequests"] = found.source.leavesOutDraftReviews }
+            if found.source.pullLists != nil { shown["groupsByStatus"] = found.groupsByStatus }
             if let statuses = found.source.linearStatuses {
                 shown["statuses"] = statuses.map(\.title)
                 shown["leftOut"] = found.source.leftOut.map(\.title)
@@ -332,6 +344,15 @@ enum PersonStuff {
             LiveFolders.shared.setHidesDraftReviews(found.id, hides)
             return ["id": short(found.id), "hidesDraftReviewRequests": hides,
                     "message": hides ? "Leaves out draft review requests" : "Shows draft review requests"]
+        },
+        PersonVerb("live", "groups", .arrange, first: { call in
+            _ = try groupChoice(call, in: try live(call))
+        }) { call in
+            let found = try live(call)
+            let on = try groupChoice(call, in: found)
+            LiveFolders.shared.setGroupsByStatus(found.id, on)
+            return ["id": short(found.id), "groupsByStatus": on,
+                    "message": on ? "Groups into To review, Open and Draft" : "Shows one list"]
         },
         PersonVerb("live", "add", .arrange) { call in
             guard let source = LiveSource.from(try call.need("source")) else { throw PersonRefusal("refused", "That isn't an address") }

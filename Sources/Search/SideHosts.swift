@@ -523,6 +523,10 @@ enum FolderMenus {
             let hides = folder.source.leavesOutDraftReviews
             items.append(.action("Hide Draft Review Requests", on: hides, run: { live.setHidesDraftReviews(id, !hides) }))
         }
+        if folder.source.pullLists != nil {
+            let grouped = folder.groupsByStatus
+            items.append(.action("Group by Status", on: grouped, run: { live.setGroupsByStatus(id, !grouped) }))
+        }
         if let statuses = folder.source.linearStatuses {
             items.append(.submenu("Statuses", LinearStatus.allCases.map { status in
                 let on = statuses.contains(status)
