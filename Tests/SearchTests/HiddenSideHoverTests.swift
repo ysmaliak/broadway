@@ -65,10 +65,15 @@ final class HiddenSideHoverTests {
         try await Task.sleep(for: .milliseconds(30))
         #expect(!row.hovering, "the row lets go of the pointer as the peek starts to leave")
         #expect(browser.hoverCards.kind == nil)
-        let tracked = hoverViews(in: root).filter { !$0.trackingAreas.isEmpty }
-        #expect(tracked.isEmpty, "nothing in a leaving peek tracks the pointer: \(tracked.map { type(of: $0) })")
+        let dwell = HoverCards.dwell
+        HoverCards.dwell = 0.05
+        defer { HoverCards.dwell = dwell }
         point(at: spot, in: window)
-        #expect(!row.hovering, "the pointer over a leaving peek does not bring hover back")
+        enter(at: spot, in: window)
+        let hovering = hoverViews(in: root).filter(\.hovering)
+        #expect(hovering.isEmpty, "the pointer over a leaving peek brings no hover back: \(hovering.map { type(of: $0) })")
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(browser.hoverCards.kind == nil, "no hover card opens over a leaving peek")
 
         try await settle(window)
         for spot in spots + [spot] { try await expectQuiet(at: spot, in: window, browser: browser) }
@@ -118,6 +123,19 @@ final class HiddenSideHoverTests {
         guard let root = window.contentView else { return }
         KitHoverView.pointerStandIn = (window, root.convert(spot, to: nil))
         for view in hoverViews(in: root) { view.updateTrackingAreas() }
+    }
+
+    private func enter(at spot: NSPoint, in window: NSWindow) {
+        guard let root = window.contentView else { return }
+        let at = root.convert(spot, to: nil)
+        for view in sidebarViews(in: root) where view.convert(view.bounds, to: root).contains(spot) {
+            for area in view.trackingAreas where area.owner === view && area.options.contains(.mouseEnteredAndExited) {
+                guard let event = NSEvent.enterExitEvent(with: .mouseEntered, location: at, modifierFlags: [], timestamp: 0,
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                         trackingNumber: 0, userData: nil) else { continue }
+                view.mouseEntered(with: event)
+            }
+        }
     }
 
     private func hitsSidebar(at spot: NSPoint, in window: NSWindow) -> Bool {
