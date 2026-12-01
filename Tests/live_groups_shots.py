@@ -91,9 +91,8 @@ def main():
         t.ok("the pointer gone, the chevron goes", not any(h["chevron"] for h in prs()["groups"]["heads"]), prs()["groups"]["heads"])
 
         def click(state):
-            head = next(h for h in prs()["groups"]["heads"] if h["state"] == state)
-            for phase in ("down", "up"):
-                sv.cmd({"do": "ui", "windowPointer": head["center"], "pointerPhase": phase})
+            said = live("stateclick", "PRs", state)
+            t.ok(f"a click lands on the {state} subheading", "error" not in said, said.get("error"))
             time.sleep(1.2)
 
         click("draft")

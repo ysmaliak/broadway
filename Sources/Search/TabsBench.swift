@@ -313,9 +313,9 @@ enum TabsBench {
                 answer(["error": "live groups NAME on|off"]); return
             }
             live.setGroupsByStatus(folder.id, args[2] == "on")
-        case "state":
+        case "statefold":
             guard args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }), let state = PullGroup(rawValue: args[2]) else {
-                answer(["error": "live state NAME review|open|draft"]); return
+                answer(["error": "live statefold NAME review|open|draft"]); return
             }
             browser.toggleState(state, in: folder.id)
         case "statehover":
@@ -329,6 +329,24 @@ enum TabsBench {
             KitHoverView.pointerStandIn = (window, args[3] == "on" ? NSPoint(x: frame.midX, y: frame.midY) : NSPoint(x: -100, y: -100))
             view.settleHover()
             KitHoverView.pointerStandIn = nil
+        case "stateclick":
+            let views = browser.window?.contentView?.kitSubviews(of: StateHeadingView.self) ?? []
+            guard Store.testing, args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }),
+                  let view = views.first(where: { $0.folder == folder.id && $0.state.rawValue == args[2] && $0.window != nil }),
+                  let window = view.window, let content = window.contentView else {
+                answer(["error": "live stateclick NAME review|open|draft, test runs only"]); return
+            }
+            let frame = view.convert(view.bounds, to: nil)
+            let point = NSPoint(x: frame.midX, y: frame.midY)
+            guard let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point) else {
+                answer(["error": "nothing under the subheading"]); return
+            }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                     pressure: type == .leftMouseUp ? 0 : 1) else { continue }
+                if type == .leftMouseDown { hit.mouseDown(with: event) } else { hit.mouseUp(with: event) }
+            }
         case "drafts":
             guard args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }), args[2] == "hide" || args[2] == "show" else {
                 answer(["error": "live drafts NAME hide|show"]); return
