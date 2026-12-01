@@ -43,7 +43,16 @@ enum CallNotes {
       var anchors = \(anchorList);
       var skip = '[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tooltip],[role=toolbar],[role=log],[aria-modal=true],[aria-label*=caption i]';
       var grid = document.querySelector('[data-broadway-tiles-grid]');
-      var people = grid ? find(grid).map(function (p) { return [p.offsetWidth, p.offsetHeight]; }) : [];
+      var folks = grid ? find(grid) : [];
+      var people = folks.map(function (p) { return [p.offsetWidth, p.offsetHeight]; });
+      function holdsPerson(at) {
+        for (var i = 0; i < folks.length; i++) if (at === folks[i] || at.contains(folks[i]) || folks[i].contains(at)) return true;
+        return false;
+      }
+      function inTile(el) {
+        for (var at = el; at && !edge(at); at = at.parentElement) if (holdsPerson(at)) return true;
+        return false;
+      }
       function tileSized(el) {
         var w = el.offsetWidth, h = el.offsetHeight;
         return people.some(function (p) { return Math.abs(p[0] - w) <= Math.max(2, p[0] * 0.03) && Math.abs(p[1] - h) <= Math.max(2, p[1] * 0.03); });
@@ -70,6 +79,7 @@ enum CallNotes {
         if (el.closest('[data-participant-id],[data-broadway-tiles-screen]') || el.closest(skip)) return false;
         if (el.querySelector('video,canvas,input,textarea,[contenteditable],[data-participant-id],[data-broadway-tiles-grid],[data-broadway-tiles-screen]')
           || holdsAnchor(el)) return false;
+        if (inTile(el)) return false;
         if (grid && grid.contains(el) && ((el.parentElement && el.parentElement.querySelector('[data-participant-id]')) || tileSized(el))) return false;
         var css = getComputedStyle(el);
         if (css.display === 'none' || !painted(css)) return false;
@@ -154,7 +164,7 @@ enum CallNotes {
         var lifted = [];
         state.list.forEach(function (c) {
           for (var at = c.parentElement; at && !edge(at); at = at.parentElement) {
-            if (at.querySelector('[data-participant-id]')) break;
+            if (at.querySelector('[data-participant-id]') || holdsPerson(at)) break;
             if (lifted.indexOf(at) < 0) lifted.push(at);
           }
         });
@@ -216,8 +226,10 @@ enum CallNotes {
         var f = r.width / Wn, h = r.height / f * f2, y = bottom - h;
         if (kept.length && y < top - 0.5) break;
         var next = { dx: (right - Dw - (r.left - f * t.dx)) / f2, dy: (y - (r.top - f * t.dy)) / f2, zoom: t.zoom * f2 / f };
-        if (Math.abs(next.dx - t.dx) > 0.1 || Math.abs(next.dy - t.dy) > 0.1 || Math.abs(next.zoom - t.zoom) > 0.00005) moved = true;
-        c.__broadwayNote = next;
+        if (Math.abs(next.dx - t.dx) > 0.1 || Math.abs(next.dy - t.dy) > 0.1 || Math.abs(next.zoom - t.zoom) > 0.00005) {
+          c.__broadwayNote = next;
+          moved = true;
+        }
         kept.unshift(c);
         bottom = y - gap;
       }

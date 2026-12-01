@@ -35,6 +35,7 @@ main { flex: 1; position: relative; min-height: 0; background: #2a2b2e; }
 .stray { position: absolute; z-index: 5; border: 0; border-radius: 16px; background: #3c4043; color: #fff; padding: 6px 10px; }
 .stray.one { left: 24px; top: 24px; }
 .stray.two { right: 24px; top: 24px; }
+.badge .name { background: #202124e6; padding: 6px 12px; border-radius: 14px; min-width: 140px; }
 .bar { height: 80px; flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; }
 .bar button { border: 0; border-radius: 20px; background: #3c4043; color: #e8eaed; height: 40px; min-width: 40px; }
 .bar .leave { background: #ea4335; width: 56px; }
@@ -57,6 +58,7 @@ const AT = +(Q.get('at') ?? 2), FLOW = Q.get('flow') === '1', OTHERS = Q.get('ot
 const NAMES = ['Nadia Brooks', 'Oscar Lindqvist', 'Pia Sorensen', 'Tomas Ferro', 'Sam Rowe', 'Gil Navarro', 'Hana Ito', 'Ivo Brandt'];
 const COLOURS = ['#1e8e3e', '#a142f4', '#e37400', '#1a73e8', '#d93025', '#12b5cb', '#f538a0', '#5f6368'];
 const main = document.querySelector('main');
+if (Q.get('badge') === '1') document.body.classList.add('badge');
 let MODE = Q.get('layout') || 'grid', FORCED = null;
 const canvases = {};
 function paint(c, tick) {
@@ -276,6 +278,8 @@ TILED = [
     ("canvas", "canvas=1", 1, False),
     ("grid-others", "others=1", (5, 6), False),
     ("bare-avatar", "bare=1&others=1", (5, 6), False),
+    ("grid-badge", "badge=1", 6, False),
+    ("bare-badge", "bare=1&badge=1", 6, False),
 ]
 SHOWN = [
     ("present-label", "pres=label&layout=present", "label"),
@@ -371,11 +375,13 @@ def tiled(name, page, people):
     t.ok(f"{name}: everyone is inside the room above the bar", inside, (left, top, right, bottom, found))
     buttons = json.loads(sv.ev(page, "buttons()"))
     t.ok(f"{name}: no button of the page shows", buttons == [], (buttons, sv.ev(page, "why()")))
+    notes = sv.ev(page, "document.querySelectorAll('[data-broadway-tiles-note],[data-broadway-tiles-lift]').length")
+    t.ok(f"{name}: nothing in the tiles is taken for a toast", notes == 0, notes)
 
 
 def clean(name, page):
     gone = "document.querySelectorAll('[data-broadway-tiles-grid],[data-broadway-tiles-path],[data-broadway-tiles-chrome]," \
-        "[data-broadway-tiles-screen],#broadway-call-tiles,#broadway-call-fit').length"
+        "[data-broadway-tiles-screen],[data-broadway-tiles-note],[data-broadway-tiles-lift],#broadway-call-tiles,#broadway-call-fit,#broadway-call-notes').length"
     t.ok(f"{name}: landing leaves no marks", until(lambda: sv.ev(page, gone) == 0, within=3), sv.ev(page, gone))
     m = marks(page)
     t.ok(f"{name}: landing takes the mode and the count off the page", m["mode"] is None and m["found"] is None, m)

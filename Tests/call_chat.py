@@ -268,6 +268,10 @@ def shoot(path):
     return drawn.exists()
 
 
+def sev(page, js):
+    return sv.cmd({"do": "eval", "id": page, "js": js, "world": "search"}).get("value")
+
+
 def look(meet, n):
     return json.loads(sv.ev(meet, f"look({n})"))
 
@@ -312,6 +316,8 @@ def round_trip(where, out, idle, meet):
     whole = all(box[p] and box[p]["shown"] and box[p]["inside"] for p in ("avatar", "who", "said", "reply"))
     t.ok(f"{tag}: the message is whole: avatar, name, text and reply arrow", whole, box)
     placed(f"{tag}: the message", box, state, 324)
+    rules = [sev(meet, "(window.__broadwayCallFitNow(), document.getElementById('broadway-call-notes').textContent)") for _ in range(4)]
+    t.ok(f"{tag}: placing settles, so the toast's rule stops changing", rules[1] == rules[2] == rules[3] and rules[3], rules)
     empty = sv.ev(meet, "shell()")
     time.sleep(0.8)
     t.ok(f"{tag}: an empty card never shows", not look(meet, empty)["shown"], look(meet, empty))
