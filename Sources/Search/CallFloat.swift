@@ -150,28 +150,33 @@ enum CallTiles {
         [data-broadway-tiles-path] { visibility: visible !important; background: transparent !important; box-shadow: none !important; \
         transform: none !important; filter: none !important; \
         backdrop-filter: none !important; perspective: none !important; contain: none !important; will-change: auto !important; }
-        [data-broadway-tiles-path] > :not([data-broadway-tiles-path]):not([data-broadway-tiles-grid]):not([data-broadway-tiles-screen]) \
-        { visibility: hidden !important; }
+        [data-broadway-tiles-path] > :not([data-broadway-tiles-path]):not([data-broadway-tiles-grid]):not([data-broadway-tiles-screen])\
+        :not([data-broadway-tiles-lift]):not([data-broadway-tiles-note]), \
+        [data-broadway-tiles-path] > :not([data-broadway-tiles-path]):not([data-broadway-tiles-grid]):not([data-broadway-tiles-screen])\
+        :not([data-broadway-tiles-lift]):not([data-broadway-tiles-note]) * { visibility: hidden !important; }
         [data-broadway-tiles-grid] { position: fixed !important; top: \(px(room.top)) !important; right: \(px(room.right)) !important; \
         bottom: \(px(room.bottom)) !important; left: \(px(room.left)) !important; width: auto !important; height: auto !important; \
         min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; \
-        margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; z-index: 2147483647 !important; \
+        margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; z-index: 2147483646 !important; \
         visibility: visible !important; background: transparent !important; overflow: visible !important; clip-path: none !important; \
         transform-origin: 0 0 !important; }
-        [data-broadway-tiles-chrome], [data-broadway-tiles-grid] [data-participant-id] button, [data-broadway-tiles-grid] [role=toolbar], \
-        [data-broadway-tiles-grid] [role=alert], [data-broadway-tiles-grid] [role=dialog] { visibility: hidden !important; }
-        html[data-broadway-tiles=screen] body, html[data-broadway-tiles=screen] body *:not([data-broadway-tiles-screen]) \
-        { visibility: hidden !important; }
+        [data-broadway-tiles-chrome]:not([data-broadway-tiles-note] *), [data-broadway-tiles-grid] [data-participant-id] button, \
+        [data-broadway-tiles-grid] [role=toolbar]:not([data-broadway-tiles-note] *), \
+        [data-broadway-tiles-grid] [role=alert]:not([data-broadway-tiles-note]):not([data-broadway-tiles-note] *), \
+        [data-broadway-tiles-grid] [role=dialog] { visibility: hidden !important; }
+        html[data-broadway-tiles=screen] body, html[data-broadway-tiles=screen] body *:not([data-broadway-tiles-screen])\
+        :not([data-broadway-tiles-lift]):not([data-broadway-tiles-note]):not([data-broadway-tiles-note] *) { visibility: hidden !important; }
         html[data-broadway-tiles=screen] [data-broadway-tiles-path] { opacity: 1 !important; clip-path: none !important; \
         mask: none !important; container-type: normal !important; content-visibility: visible !important; }
         html[data-broadway-tiles=screen] [data-broadway-tiles-screen] { position: fixed !important; transform: none !important; \
         filter: none !important; clip-path: none !important; mask: none !important; opacity: 1 !important; \
         min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; \
         margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: \(px(corner)) !important; \
-        box-shadow: none !important; background: #000 !important; z-index: 2147483647 !important; visibility: visible !important; }
+        box-shadow: none !important; background: #000 !important; z-index: 2147483646 !important; visibility: visible !important; }
         html[data-broadway-tiles=screen] video[data-broadway-tiles-screen] { object-fit: contain !important; }
         html[data-broadway-tiles=screen] [data-broadway-tiles-screen][data-broadway-tiles-flip] { transform: scaleX(-1) !important; \
         transform-origin: 50% 50% !important; }
+        \(CallNotes.style)
         """
     }
 
@@ -182,9 +187,10 @@ enum CallTiles {
         "[" + selectors.map { "\"\($0)\"" }.joined(separator: ",") + "]"
     }
 
-    private static let marks = "['data-broadway-tiles-grid', 'data-broadway-tiles-path', 'data-broadway-tiles-chrome', 'data-broadway-tiles-screen', 'data-broadway-tiles-flip']"
+    private static let marks = "[" + (["data-broadway-tiles-grid", "data-broadway-tiles-path", "data-broadway-tiles-chrome", "data-broadway-tiles-screen",
+                                         "data-broadway-tiles-flip"] + CallNotes.marks).map { "'\($0)'" }.joined(separator: ", ") + "]"
 
-    static func enter(room: NSEdgeInsets, corner: CGFloat = 0) -> String {
+    static func enter(room: NSEdgeInsets, corner: CGFloat = 0, zoom: CGFloat = 1) -> String {
         """
         (function () {
           var root = document.documentElement;
@@ -207,6 +213,9 @@ enum CallTiles {
               [].forEach.call(document.querySelectorAll('[' + name + ']'), function (el) { el.removeAttribute(name); });
             });
             window.__broadwayCallScreen = null;
+            var noting = window.__broadwayCallNotes;
+            if (noting) { noting.list = []; noting.swept = 0; noting.lifts = ''; noting.boxes = []; }
+            drop('broadway-call-notes');
           }
           function drop(id) { var el = document.getElementById(id); if (el) el.remove(); }
           function turned(el) {
@@ -219,6 +228,7 @@ enum CallTiles {
             return flips;
           }
           \(CallScreen.finding)
+          \(CallNotes.finding)
           function dress(mode) {
             var style = document.getElementById('broadway-call-tiles');
             if (!style) {
@@ -230,6 +240,7 @@ enum CallTiles {
             if (style.textContent !== text) style.textContent = text;
             if (root.getAttribute('data-broadway-tiles') !== mode) root.setAttribute('data-broadway-tiles', mode);
             window.__broadwayCallRoom = \(roomObject(room));
+            window.__broadwayCallZoom = \(String(format: "%.5f", Double(max(zoom, 0.01))));
           }
           function write(text) {
             var fit = document.getElementById('broadway-call-fit');
@@ -250,6 +261,8 @@ enum CallTiles {
             root.removeAttribute('data-broadway-tiles-found');
             drop('broadway-call-tiles');
             drop('broadway-call-fit');
+            drop('broadway-call-notes');
+            \(CallNotes.forget)
             return 'none';
           }
           if (lone) {
@@ -285,7 +298,7 @@ enum CallTiles {
             dress('');
           }
           tell(lone, grid);
-          window.__broadwayCallFitNow = function () {
+          function fit() {
             var room = window.__broadwayCallRoom;
             if (!room) return;
             var X = room.left, Y = room.top, W = innerWidth - room.left - room.right, H = innerHeight - room.top - room.bottom;
@@ -317,6 +330,7 @@ enum CallTiles {
             }
             function seen(el) {
               if (!el.getClientRects().length || el.hasAttribute('data-broadway-tiles-chrome')) return null;
+              if (el.hasAttribute('data-broadway-tiles-note') || el.querySelector('[data-broadway-tiles-note]')) return null;
               var css = getComputedStyle(el);
               if (css.visibility === 'hidden' || css.display === 'none') return null;
               var r = local(el.getBoundingClientRect());
@@ -367,6 +381,10 @@ enum CallTiles {
             if (Math.abs(ns - k) < 0.001 && (s < 0) === flip && Math.abs(nx - tx) < 0.25 && Math.abs(ny - ty) < 0.25) return;
             write('[data-broadway-tiles-grid] { transform: translate(' + nx.toFixed(2) + 'px, ' + ny.toFixed(2) + 'px) scale('
               + (flip ? -ns : ns).toFixed(4) + ', ' + ns.toFixed(4) + ') !important; }');
+          }
+          window.__broadwayCallFitNow = function () {
+            fit();
+            notes();
           };
           window.__broadwayCallFitNow();
           if (!window.__broadwayCallFitting) {
@@ -389,11 +407,12 @@ enum CallTiles {
         [].forEach.call(document.querySelectorAll('[' + name + ']'), function (el) { el.removeAttribute(name); });
       });
       document.documentElement.removeAttribute('data-broadway-tiles');
-      ['broadway-call-tiles', 'broadway-call-fit'].forEach(function (id) { var el = document.getElementById(id); if (el) el.remove(); });
+      ['broadway-call-tiles', 'broadway-call-fit', 'broadway-call-notes'].forEach(function (id) { var el = document.getElementById(id); if (el) el.remove(); });
       window.__broadwayCallFitNow = null;
       window.__broadwayCallRoom = null;
       window.__broadwayCallScreen = null;
       \(CallScreen.forget)
+      \(CallNotes.forget)
       window.dispatchEvent(new Event('resize'));
       return true;
     })()
@@ -436,6 +455,8 @@ final class CallFloat {
     @ObservationIgnored private var awayWatch: Timer?
     @ObservationIgnored var tilesOnly = true { didSet { if tilesOnly != oldValue { tiles() } } }
     @ObservationIgnored let sizing = CallSizing()
+    @ObservationIgnored private(set) var notes: [CallNotes.Box] = []
+    @ObservationIgnored private var notesAsked = Date.distantPast
 
     var showing: Bool { panel != nil }
     var frame: NSRect { panel?.frame ?? .zero }
@@ -476,6 +497,14 @@ final class CallFloat {
         let cover = Cover(frame: ground.bounds)
         cover.autoresizingMask = [.width, .height]
         cover.moved = { [weak self] in self?.keepSpot() }
+        cover.onNote = { [weak self, weak cover] point in
+            guard let self, let cover else { return false }
+            return self.note(at: point, in: cover) != nil
+        }
+        cover.pressNote = { [weak self, weak cover] point in
+            guard let self, let cover else { return }
+            self.pressNote(at: point, in: cover)
+        }
         ground.addSubview(cover)
 
         let bar = CallBar(call: self)
@@ -491,6 +520,7 @@ final class CallFloat {
         )
         corners.autoresizingMask = [.width, .height]
         corners.bar = bar
+        corners.pointed = { [weak self] in self?.pointed() }
         ground.addSubview(corners)
 
         panel.contentView = ground
@@ -527,6 +557,7 @@ final class CallFloat {
         }
         corners?.stop()
         corners = nil
+        notes = []
         whole = false
         panel?.orderOut(nil)
         panel = nil
@@ -566,6 +597,7 @@ final class CallFloat {
             return
         }
         tiles()
+        readNotes()
         web.evaluateInSearch(CallButtons.read) { [weak self, weak web] text in
             MainActor.assumeIsolated {
                 guard let self, let web, web === self.tab?.built else { return }
@@ -605,7 +637,7 @@ final class CallFloat {
         _ = rezoom()
         let zoom = web.pageZoom
         let entering = tilesOnly
-        let script = entering ? CallTiles.enter(room: Self.room(zoom: zoom), corner: Self.corner(zoom: zoom)) : CallTiles.leave
+        let script = entering ? CallTiles.enter(room: Self.room(zoom: zoom), corner: Self.corner(zoom: zoom), zoom: zoom) : CallTiles.leave
         web.evaluateInSearch(script) { [weak self, weak web] found in
             MainActor.assumeIsolated {
                 guard let self, let web, web === self.tab?.built, entering == self.tilesOnly else { return }
@@ -621,6 +653,59 @@ final class CallFloat {
 
     private func end() {
         if let owner { owner.land(covering: false) } else { drop() }
+    }
+
+    func readNotes(then: (() -> Void)? = nil) {
+        guard let web = tab?.built, web.superview === ground else {
+            notes = []
+            then?()
+            return
+        }
+        notesAsked = Date()
+        web.evaluateInSearch(CallNotes.read) { [weak self, weak web] text in
+            MainActor.assumeIsolated {
+                if let self, let web, web === self.tab?.built { self.notes = CallNotes.boxes(text as? String) }
+                then?()
+            }
+        }
+    }
+
+    private func pointed() {
+        guard Date().timeIntervalSince(notesAsked) > 0.2 else { return }
+        readNotes()
+    }
+
+    private func page(_ point: NSPoint, from view: NSView) -> CGPoint? {
+        guard let web = tab?.built, web.superview === ground else { return nil }
+        let local = web.convert(point, from: view)
+        let zoom = max(web.pageZoom, 0.01)
+        let top = web.isFlipped ? local.y : web.bounds.height - local.y
+        return CGPoint(x: local.x / zoom, y: top / zoom)
+    }
+
+    private func note(at point: NSPoint, in view: NSView) -> CallNotes.Box? {
+        page(point, from: view).flatMap { CallNotes.hit(notes, at: $0) }
+    }
+
+    var noteFrames: [NSRect] {
+        guard let web = tab?.built, web.superview === ground else { return [] }
+        let zoom = web.pageZoom
+        return notes.map { NSRect(x: $0.rect.minX * zoom, y: $0.rect.minY * zoom, width: $0.rect.width * zoom, height: $0.rect.height * zoom) }
+    }
+
+    func pressNote(at point: NSPoint, in view: NSView) {
+        guard let web = tab?.built, let at = page(point, from: view) else { return }
+        web.evaluateInSearch(CallNotes.press(x: Double(at.x), y: Double(at.y))) { [weak self, weak web] found in
+            MainActor.assumeIsolated {
+                guard let self, let web, web === self.tab?.built, let owner = self.owner, let tab = self.tab,
+                      let found = found as? String, !found.isEmpty else { return }
+                owner.bring(tab)
+                guard found == "chat" else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak web] in
+                    web?.evaluateInSearch(CallNotes.openChat)
+                }
+            }
+        }
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
@@ -745,14 +830,31 @@ final class CallFloat {
 
     private final class Cover: NSView {
         var moved: (() -> Void)?
+        var onNote: ((NSPoint) -> Bool)?
+        var pressNote: ((NSPoint) -> Void)?
+        private var pressing: NSPoint?
         private var swipe: CGVector = .zero
         private var flicked = false
         private var lastWheelFlick = Date.distantPast
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            if onNote?(point) == true {
+                pressing = point
+                return
+            }
+            pressing = nil
             window?.performDrag(with: event)
             moved?()
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard let pressing else { return super.mouseUp(with: event) }
+            self.pressing = nil
+            let point = convert(event.locationInWindow, from: nil)
+            guard abs(point.x - pressing.x) <= 6, abs(point.y - pressing.y) <= 6 else { return }
+            pressNote?(point)
         }
 
         override func scrollWheel(with event: NSEvent) {
@@ -944,6 +1046,7 @@ final class CallCorners: NSView {
     let close: FloatCornerView
     let back: FloatCornerView
     weak var bar: NSView?
+    var pointed: (() -> Void)?
     private var reveal = FloatReveal()
     private var due: DispatchWorkItem?
     private var dueAt: TimeInterval = 0
@@ -982,9 +1085,11 @@ final class CallCorners: NSView {
     override func mouseEntered(with event: NSEvent) {
         reveal.enter(at: Self.now)
         apply()
+        pointed?()
     }
 
     override func mouseMoved(with event: NSEvent) {
+        pointed?()
         let point = convert(event.locationInWindow, from: nil)
         reveal.move(at: Self.now, overControl: target(at: point) != nil || overBar(point))
         apply()

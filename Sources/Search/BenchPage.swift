@@ -173,6 +173,12 @@ enum BenchPage {
             return
         case "size": float.sizing.choose(width: CGFloat(Double(values.first ?? "") ?? 0))
         case "edge": float.sizing.shrink()
+        case "notes":
+            float.readNotes {
+                answer(state().merging(["notes": float.noteFrames.map { [$0.minX, $0.minY, $0.width, $0.height] },
+                                        "chats": float.notes.map(\.chat)]) { _, new in new })
+            }
+            return
         case "wheel":
             func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
             guard Store.testing, values.count == 2, let dx = Double(values[0]), let dy = Double(values[1]),
@@ -198,7 +204,7 @@ enum BenchPage {
         case "key":
             if values.first == "d" { float.toggleMic() } else { float.toggleCamera() }
         default:
-            answer(["error": "call state|mute|camera|leave|return|away|hover on|off|global|key d|e|size WIDTH|edge|wheel DX DY"])
+            answer(["error": "call state|mute|camera|leave|return|away|hover on|off|global|key d|e|size WIDTH|edge|notes|wheel DX DY"])
             return
         }
         answer(state())

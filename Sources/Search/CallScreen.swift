@@ -195,7 +195,7 @@ enum CallScreen {
       if (!least) return;
       var boxes = found.map(function (p) { return p.getBoundingClientRect(); });
       [].forEach.call(grid.querySelectorAll('button, [role=button], [role=menu], [role=tooltip]'), function (el) {
-        if (el.hasAttribute('data-broadway-tiles-chrome') || el.closest('[data-participant-id]')
+        if (el.hasAttribute('data-broadway-tiles-chrome') || el.closest('[data-participant-id],[data-broadway-tiles-note]')
           || el.querySelector('video, canvas, [data-participant-id]')) return;
         var r = el.getBoundingClientRect();
         var over = boxes.some(function (b) {
