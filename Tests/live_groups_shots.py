@@ -82,8 +82,21 @@ def main():
             sv.cmd({"do": "ui", "look": look})
             time.sleep(1.2)
             shoot(f"live-groups-{look}")
-        live("state", "PRs", "draft")
-        time.sleep(1.2)
+        live("statehover", "PRs", "open", "on")
+        time.sleep(0.4)
+        hovered = {h["state"]: h["chevron"] for h in prs()["groups"]["heads"]}
+        t.ok("hovered, a subheading shows its chevron and the others do not", hovered == {"review": False, "open": True, "draft": False}, hovered)
+        live("statehover", "PRs", "open", "off")
+        time.sleep(0.4)
+        t.ok("the pointer gone, the chevron goes", not any(h["chevron"] for h in prs()["groups"]["heads"]), prs()["groups"]["heads"])
+
+        def click(state):
+            head = next(h for h in prs()["groups"]["heads"] if h["state"] == state)
+            for phase in ("down", "up"):
+                sv.cmd({"do": "ui", "windowPointer": head["center"], "pointerPhase": phase})
+            time.sleep(1.2)
+
+        click("draft")
         folder = prs()
         groups = folder["groups"]
         ids = {number(tab): tab["id"] for tab in folder["tabs"]}
@@ -93,10 +106,17 @@ def main():
         t.ok("Draft folds and keeps its subheading with a chevron", heads[-1] == ("draft", True, True) and groups["folded"] == ["draft"], heads)
         t.ok("folded drafts leave the folder's rows", not drafts & set(groups["visible"]), groups)
         t.ok("and tab cycling and number shortcuts skip them", not drafts & set(groups["shown"]) and not drafts & set(groups["numbered"]), groups)
+        t.ok("a folded subheading says it is collapsed", groups["heads"][-1]["expanded"] is False and groups["heads"][0]["expanded"] is True, groups["heads"])
         for look in ("light", "dark"):
             sv.cmd({"do": "ui", "look": look})
             time.sleep(1.2)
             shoot(f"live-groups-draft-folded-{look}")
+        sv.cmd({"do": "ui", "look": "light"})
+        time.sleep(0.6)
+        click("draft")
+        groups = prs()["groups"]
+        t.ok("a second click on Draft unfolds it", not groups["folded"] and drafts <= set(groups["visible"]), groups)
+        click("draft")
         live("groups", "PRs", "off")
         time.sleep(1.2)
         folder = prs()
@@ -105,11 +125,32 @@ def main():
              folder["groups"])
         t.ok("turned off, the rows keep the folder's own order", said["off"] == [int(i["url"].rsplit("/", 1)[-1]) for i in folder["items"]],
              (said["off"], [i["url"] for i in folder["items"]]))
+        bylines = live("bylines")["bylines"]
+        t.ok("turned off, the bylines say To review and Draft again", any("To review" in b for b in bylines) and any(b.endswith("Draft") for b in bylines),
+             bylines)
         live("groups", "PRs", "on")
         time.sleep(1.2)
         folder = prs()
         t.ok("turned on again, Draft is still folded", [h["folded"] for h in folder["groups"]["heads"]] == [False, False, True], folder["groups"])
-        sv.cmd({"do": "ui", "look": "light"})
+        sv.cmd({"do": "ui", "settings": True})
+        time.sleep(1.2)
+        sv.cmd({"do": "ui", "settingsPage": "livefolders"})
+        time.sleep(1.2)
+        sv.cmd({"do": "ui", "settingsDetail": "livefolder"})
+        time.sleep(1.2)
+        pointed = sv.cmd({"do": "ui", "settingsPoint": "live.groups"})
+        t.ok("the folder's settings have a Group by status row", "error" not in pointed, pointed)
+        shown = sv.cmd({"do": "settings", "shown": True}).get("shown", [])
+        row = next((r for r in shown if r["id"] == "live.groups"), None)
+        said["settings"] = row
+        t.ok("it is titled Group by status, with its detail",
+             row is not None and row["title"] == "Group by status" and row["detail"] == "Sorts this folder into To review, Open and Draft", row)
+        pressed = sv.cmd({"do": "ui", "settingsPress": "settings.live.groups"})
+        time.sleep(0.8)
+        t.ok("its switch turns grouping off", "error" not in pressed and prs()["groups"]["on"] is False, (pressed, prs()["groups"]["on"]))
+        sv.cmd({"do": "ui", "settingsPress": "settings.live.groups"})
+        time.sleep(0.8)
+        t.ok("and on again", prs()["groups"]["on"] is True, prs()["groups"]["on"])
     finally:
         sv.finish()
         (SHOTS / "live-groups-shots.json").write_text(json.dumps(said, indent=1))

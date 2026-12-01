@@ -318,6 +318,17 @@ enum TabsBench {
                 answer(["error": "live state NAME review|open|draft"]); return
             }
             browser.toggleState(state, in: folder.id)
+        case "statehover":
+            let views = browser.window?.contentView?.kitSubviews(of: StateHeadingView.self) ?? []
+            guard Store.testing, args.count == 4, let folder = live.folders.first(where: { $0.name == args[1] }),
+                  let view = views.first(where: { $0.folder == folder.id && $0.state.rawValue == args[2] && $0.window != nil }),
+                  let window = view.window else {
+                answer(["error": "live statehover NAME review|open|draft on|off, test runs only"]); return
+            }
+            let frame = view.convert(view.bounds, to: nil)
+            KitHoverView.pointerStandIn = (window, args[3] == "on" ? NSPoint(x: frame.midX, y: frame.midY) : NSPoint(x: -100, y: -100))
+            view.settleHover()
+            KitHoverView.pointerStandIn = nil
         case "drafts":
             guard args.count == 3, let folder = live.folders.first(where: { $0.name == args[1] }), args[2] == "hide" || args[2] == "show" else {
                 answer(["error": "live drafts NAME hide|show"]); return

@@ -101,7 +101,10 @@ final class StateHeadingView: KitHoverView {
     }
 
     var benchFrame: [String: Any] {
-        ["state": state.rawValue, "count": count, "folded": folded, "chevron": !turn.isHidden, "words": words.text,
-         "lead": words.frame.minX, "spoken": accessibilityLabel() ?? ""]
+        let frame = convert(bounds, to: nil)
+        let tall = window?.frame.height ?? 0
+        return ["state": state.rawValue, "count": count, "folded": folded, "chevron": !turn.isHidden, "words": words.text,
+                "lead": words.frame.minX, "spoken": accessibilityLabel() ?? "", "expanded": isAccessibilityExpanded(),
+                "center": [Double(frame.midX), Double(tall - frame.midY)]]
     }
 }
