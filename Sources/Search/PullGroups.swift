@@ -36,6 +36,7 @@ enum PullGroup: String, CaseIterable {
     }
 }
 
+@MainActor
 enum PullGroups {
     static func arranged(_ items: [LiveItem]) -> [LiveItem] {
         let blocks = LiveOrder.blocks(items)
@@ -88,8 +89,8 @@ extension LiveFolder {
 }
 
 extension Browser {
-    static func groupsByStatus(_ group: TabGroup, live: LiveFolders = .shared) -> Bool {
-        group.live && live.folder(group.id)?.groupsByStatus == true
+    static func groupsByStatus(_ group: TabGroup) -> Bool {
+        group.live && LiveFolders.shared.folder(group.id)?.groupsByStatus == true
     }
 
     static func unfoldedStates(_ tabs: [Tab], in group: TabGroup, grouped: Bool, front: Tab.ID?) -> [Tab] {
