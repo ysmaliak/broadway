@@ -206,6 +206,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private var cards: [SideKey: KitPlate] = [:]
     private var notes: [UUID: NSView] = [:]
     private var mores: [UUID: NSView] = [:]
+    private var states: [String: StateHeadingView] = [:]
+    private var seenStates = Set<String>()
     private var seenMores = Set<UUID>()
     private var ghost: LiveGhostView?
     fileprivate var fillingFrom: (id: UUID, frame: NSRect)?
@@ -550,6 +552,9 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         var total = GroupHeadingView.height + (depth == 0 ? 2 * Metrics.folderPad : 0) + noteHeight(group)
         total += children.reduce(0) { $0 + folderHeight($1, depth: depth + 1) + Self.gap }
         total += CGFloat(scene.visible(group).filter { !leaving($0) }.count) * (rowHeight + Self.gap)
+        if let sections = stateSections(group) {
+            total += CGFloat(sections.count) * (StateHeadingView.height + Self.gap) + CGFloat(sections.count - 1) * StateHeadingView.gap
+        }
         return total
     }
 
@@ -745,6 +750,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         var seenCards = Set<SideKey>()
         var seenNotes = Set<UUID>()
         seenMores = []
+        seenStates = []
         var seenDividers = Set<Int>()
 
         let squares = made.pins
@@ -951,7 +957,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 leaving[id] = view
                 retire(view, covered: true, drift: clip.drift, velocity: clip.velocity, shift: clip.shift, leaving: id)
             } else {
-                let rise = stackFolded(id) ? Self.foldRise : foldRise(before[id])
+                let rise = stackFolded(id) || stateFolded(id) ? Self.foldRise : foldRise(before[id])
                 retire(view, rise: rise, fade: rise > 0 ? 0.08 : 0.14)
             }
             rows[id] = nil
@@ -978,6 +984,10 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         for (id, view) in mores where !seenMores.contains(id) {
             retire(view)
             mores[id] = nil
+        }
+        for (key, view) in states where !seenStates.contains(key) {
+            retire(view)
+            states[key] = nil
         }
         for (index, view) in dividers where !seenDividers.contains(index) {
             retire(view)
@@ -1441,10 +1451,40 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         let order = runOrder(members)
         let stackTops = !group.live ? [:] : preview == nil ? browser.stackTops(in: group)
             : Browser.stackTops(scene.tabs.filter { $0.pin == nil && $0.groupID == group.id }, in: group)
+        let sections = stateSections(group)
+        var of: [Tab.ID: PullGroup] = [:]
+        for section in sections ?? [] { for tab in section.tabs { of[tab.id] = section.group } }
+        let foldedStates = PullGroups.folded(group)
+        var headed = Set<PullGroup>()
+        func head(through last: PullGroup?) {
+            for section in sections ?? [] where !headed.contains(section.group) {
+                if let last, section.group.rank > last.rank { break }
+                at += Self.gap + (headed.isEmpty ? 0 : StateHeadingView.gap)
+                let key = group.id.uuidString + "." + section.group.rawValue
+                let view = states[key] ?? {
+                    let made = StateHeadingView()
+                    states[key] = made
+                    return made
+                }()
+                if view.superview !== parent { parent.addSubview(view) }
+                view.folder = group.id
+                view.ink = ground.ink
+                view.curve = animating ? settle : .none
+                view.show(section.group, count: section.tabs.count, folded: foldedStates.contains(section.group))
+                let state = section.group, folder = group.id
+                view.act = { [weak browser] in browser?.toggleState(state, in: folder) }
+                put(view, NSRect(x: x + pad + indent, y: at, width: inner - indent, height: StateHeadingView.height))
+                seenStates.insert(key)
+                headed.insert(section.group)
+                at += StateHeadingView.height
+            }
+        }
         for (index, tab) in members.enumerated() {
+            if sections != nil { head(through: of[tab.id] ?? .open) }
             at += Self.gap
             let frame = NSRect(x: x + pad + indent, y: at, width: inner - indent, height: rowHeight)
-            let state = rowState(tab, order: order, lit: lit, numbers: numbers, carded: true)
+            var state = rowState(tab, order: order, lit: lit, numbers: numbers, carded: true)
+            state.drops = of[tab.id]?.ownWord
             let id = tab.id, folder = group.id
             let stack = leaving(tab) ? nil : stackTops[tab.id].map { folded in
                 StackFoldButton.Dress(folded: folded) { [weak browser] in browser?.toggleStack(id, in: folder) }
@@ -1455,6 +1495,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             if leaving(tab) { rows[tab.id]?.alphaValue = 0; at -= rowHeight + Self.gap }
             at += rowHeight
         }
+        if sections != nil { head(through: nil) }
         if showsMore(group) {
             at += Self.gap
             let more = mores[group.id] ?? SideSigns.liveMore(browser: browser, id: group.id)
@@ -2591,6 +2632,16 @@ extension SidePageView {
     fileprivate func stackFolded(_ id: UUID) -> Bool {
         guard let tab = browser.tabs.first(where: { $0.id == id }), let key = tab.liveItem?.key, let group = tab.groupID else { return false }
         return browser.tabGroups.first { $0.id == group }?.foldedStacks.contains(key) == true
+    }
+
+    fileprivate func stateFolded(_ id: UUID) -> Bool {
+        browser.tabs.first { $0.id == id }.map(browser.stateFolded) ?? false
+    }
+
+    fileprivate func stateSections(_ group: TabGroup) -> [(group: PullGroup, tabs: [Tab])]? {
+        guard group.live, Browser.groupsByStatus(group) else { return nil }
+        let drawn = preview == nil ? browser.drawnTabs(in: group) : scene.tabs.filter { $0.pin == nil && $0.groupID == group.id }
+        return Browser.statusSections(drawn, in: group, grouped: true)
     }
 
     fileprivate func foldRise(_ was: SideLaid?) -> CGFloat {

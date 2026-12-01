@@ -33,6 +33,7 @@ struct RowState: Equatable {
     var icons = true
     var floatingNewTab = false
     var nextMeeting = false
+    var drops: String?
 }
 
 final class RowTitleView: NSView {
@@ -1090,9 +1091,10 @@ final class TabRowView: KitHoverView {
             layer.add(fade, forKey: "merging")
         }
         title.tone = merging ? .strong : tone
-        byline.isHidden = editing || tab.liveItem?.byline == nil
+        let said = tab.liveItem.map { PullGroups.quieted($0, dropping: state.drops) }
+        byline.isHidden = editing || said?.byline == nil
         if !byline.isHidden {
-            byline.item = tab.liveItem
+            byline.item = said
             byline.renew()
             byline.stateTint = mergedTint
         }
