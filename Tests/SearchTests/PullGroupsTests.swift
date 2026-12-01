@@ -1,0 +1,245 @@
+import AppKit
+import Testing
+@testable import Search
+
+@MainActor
+struct PullGroupsTests {
+    private func row(_ number: Int, _ list: PullList?, label: String? = nil, draft: Bool = false, stack: Int? = nil) -> LiveItem {
+        var item = LiveItem(key: "https://github.com/garden/shed/pull/\(number)", title: "Pull \(number)", label: label ?? list?.label, author: "sam", list: list)
+        item.on = list.map { [$0] }
+        item.draft = draft ? true : nil
+        if let stack {
+            item.stack = LiveStack(position: stack, count: 3)
+            item.branch = LiveBranch(repository: "garden/shed", base: "b", head: "h")
+        }
+        return item
+    }
+
+    private func numbers(_ items: [LiveItem]) -> [Int] {
+        items.compactMap { Int($0.key.split(separator: "/").last ?? "") }
+    }
+
+    @Test func rowsGoToReviewOpenAndDraftInThatOrderKeepingTheirOrderInside() {
+        let items = [row(1, .created), row(2, .reviewRequests), row(3, .drafts, draft: true), row(4, .teamReviews),
+                     row(5, .assigned), row(6, .changed), row(7, .created, label: PullState.draft)]
+
+        let arranged = PullGroups.arranged(items)
+
+        #expect(numbers(arranged) == [2, 4, 6, 1, 5, 3, 7])
+        #expect(arranged.map { PullGroup.of($0) } == [.review, .review, .review, .open, .open, .draft, .draft])
+    }
+
+    @Test func aGroupWithNoRowsIsLeftOut() {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        browser.leaveFiles()
+        defer { browser.closeAll() }
+        browser.newTab()
+        let tabs = Array(browser.tabs.suffix(2))
+        for (number, tab) in tabs.enumerated() { tab.liveItem = row(number, .created) }
+
+        let sections = PullGroups.sections(tabs)
+
+        #expect(sections.map(\.group) == [.open])
+        #expect(sections.first?.tabs.count == 2)
+    }
+
+    @Test func whatARowCameFromDecidesItsGroup() {
+        #expect(PullGroup.of(row(1, .reviewRequests, label: PullState.merged)) == .review)
+        #expect(PullGroup.of(row(2, .created, label: PullState.merged)) == .open)
+        #expect(PullGroup.of(row(3, .reviewRequests, draft: true)) == .review)
+        #expect(PullGroup.of(row(4, .involved, draft: true)) == .draft)
+        #expect(PullGroup.of(row(5, nil, label: "Review again")) == .review)
+        #expect(PullGroup.of(row(6, .needsAction)) == .open)
+    }
+
+    @Test func aStackGoesWholeWithItsFirstRow() {
+        let items = [row(1, .created), row(2, .reviewRequests, stack: 3), row(3, .created, stack: 2), row(4, .drafts, draft: true, stack: 1),
+                     row(5, .reviewRequests)]
+
+        let arranged = PullGroups.arranged(items)
+
+        #expect(numbers(arranged) == [2, 3, 4, 5, 1])
+    }
+
+    @Test func aBylineDropsOnlyItsGroupsOwnWord() {
+        let review = PullGroup.review.ownWord
+        let draft = PullGroup.draft.ownWord
+
+        #expect(PullGroups.quieted(row(1, .reviewRequests), dropping: review).label == nil)
+        #expect(PullGroups.quieted(row(1, .reviewRequests), dropping: review).byline == "sam")
+        #expect(PullGroups.quieted(row(2, .teamReviews), dropping: review).label == "Team review")
+        #expect(PullGroups.quieted(row(3, .changed), dropping: review).label == "Review again")
+        #expect(PullGroups.quieted(row(4, .drafts, draft: true), dropping: draft).label == nil)
+        #expect(PullGroups.quieted(row(5, .created, label: PullState.approved), dropping: PullGroup.open.ownWord).label == PullState.approved)
+        #expect(PullGroups.quieted(row(6, .created, label: PullState.merged), dropping: review).label == PullState.merged)
+        #expect(PullGroups.quieted(row(7, .reviewRequests), dropping: nil).label == "To review")
+    }
+
+    @Test func anAuthorlessRowWhoseWordGoesHasNoByline() {
+        var item = row(1, .reviewRequests)
+        item.author = nil
+
+        #expect(PullGroups.quieted(item, dropping: PullGroup.review.ownWord).byline == nil)
+        #expect(PullGroups.quieted(item, dropping: PullGroup.review.ownWord).spokenByline == nil)
+    }
+
+    @Test func aSubheadingSaysItsNameAndCount() {
+        #expect(PullGroup.review.spoken(3) == "To review, 3 pull requests")
+        #expect(PullGroup.draft.spoken(1) == "Draft, 1 pull request")
+    }
+
+    @Test func foldingTogglesOneGroupAndKeepsTheOrder() {
+        let once = PullGroups.toggled([], .draft)
+        let twice = PullGroups.toggled(once, .review)
+        let back = PullGroups.toggled(twice, .draft)
+
+        #expect(once == ["draft"])
+        #expect(twice == ["review", "draft"])
+        #expect(back == ["review"])
+    }
+
+    @Test func foldedGroupsAreSavedAndReadBack() throws {
+        var group = TabGroup(id: UUID(), name: "PRs", collapsed: false, live: true)
+        group.foldedStates = ["open", "draft"]
+
+        let read = try JSONDecoder().decode(TabGroup.self, from: JSONEncoder().encode(group))
+        let old = try JSONDecoder().decode(TabGroup.self, from: Data(#"{"id":"\#(UUID().uuidString)","name":"PRs","collapsed":false}"#.utf8))
+
+        #expect(read.foldedStates == ["open", "draft"])
+        #expect(PullGroups.folded(read) == [.open, .draft])
+        #expect(old.foldedStates.isEmpty)
+    }
+
+    @Test func groupingIsOnForPullRequestFoldersUnlessTurnedOff() throws {
+        let pulls = LiveFolder(space: UUID(), name: "PRs", source: .pullRequests)
+        var off = pulls
+        off.byStatus = false
+        let feed = LiveFolder(space: UUID(), name: "News", source: LiveSource(kind: .feed, address: "https://example.com/feed.xml"))
+        var saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pulls)) as? [String: Any] ?? [:]
+        saved["byStatus"] = nil
+        let old = try JSONDecoder().decode(LiveFolder.self, from: JSONSerialization.data(withJSONObject: saved))
+
+        #expect(pulls.groupsByStatus)
+        #expect(old.groupsByStatus)
+        #expect(!off.groupsByStatus)
+        #expect(!feed.groupsByStatus)
+    }
+}
+
+@Suite(.sharedWorld, .timeLimit(.minutes(5)))
+@MainActor
+final class PullGroupsFolderTests {
+    private var browser: Browser!
+
+    init() async throws {
+        keepSetting(Shared.prefs, \.liveFolders, "live.on")
+        addTeardownBlock { await self.tearDown() }
+        setenv("SEARCH_PROBE", "1", 1)
+        browser = Browser(record: WindowRecord())
+        browser.leaveFiles()
+        browser.prefs.liveFolders = true
+        for folder in LiveFolders.shared.folders { LiveFolders.shared.remove(folder.id) }
+    }
+
+    private func tearDown() async {
+        for folder in LiveFolders.shared.folders { LiveFolders.shared.remove(folder.id) }
+        browser.prefs.liveFolders = false
+        browser.closeAll()
+        browser = nil
+    }
+
+    private func row(_ number: Int, _ list: PullList, draft: Bool = false) -> LiveItem {
+        var item = LiveItem(key: "https://github.com/garden/shed/pull/\(number)", title: "Pull \(number)", label: list.label, author: "sam", list: list)
+        item.on = [list]
+        item.draft = draft ? true : nil
+        return item
+    }
+
+    private func filled() -> LiveFolder {
+        let made = LiveFolders.shared.add(name: "PRs", source: .pullRequests, space: browser.spaceID)
+        let items = [row(1, .created), row(2, .reviewRequests), row(3, .drafts, draft: true), row(4, .assigned), row(5, .changed)]
+        LiveFolders.shared.apply(.items(items, nil), to: made.id)
+        browser.syncLive()
+        return made
+    }
+
+    private func keys(_ id: UUID) -> [String] {
+        browser.tabs(in: id).compactMap(\.liveKey).map { String($0.split(separator: "/").last ?? "") }
+    }
+
+    @Test func aGroupedFolderListsToReviewThenOpenThenDraft() {
+        let made = filled()
+
+        #expect(keys(made.id) == ["2", "5", "1", "4", "3"])
+    }
+
+    @Test func turnedOffTheFolderListsItsRowsAsBefore() throws {
+        let made = filled()
+        let before = try #require(LiveFolders.shared.folder(made.id))
+        let today = LiveOrder.shown(before.items, by: before.order).map { String($0.key.split(separator: "/").last ?? "") }
+
+        LiveFolders.shared.setGroupsByStatus(made.id, false)
+        browser.syncLive()
+
+        #expect(LiveFolders.shared.folder(made.id)?.byStatus == false)
+        #expect(keys(made.id) == today)
+        let group = try #require(browser.tabGroups.first { $0.id == made.id })
+        #expect(!Browser.groupsByStatus(group))
+        #expect(Browser.statusSections(browser.drawnTabs(in: group), in: group, grouped: false) == nil)
+    }
+
+    @Test func aFeedFolderCannotGroupByStatus() {
+        let feed = LiveFolders.shared.add(name: "News", source: LiveSource(kind: .feed, address: "https://example.com/feed.xml"), space: browser.spaceID)
+
+        LiveFolders.shared.setGroupsByStatus(feed.id, false)
+
+        #expect(LiveFolders.shared.folder(feed.id)?.byStatus == nil)
+        #expect(LiveFolders.shared.folder(feed.id)?.groupsByStatus == false)
+    }
+
+    @Test func rowsOfAFoldedGroupAreSkippedByTabSwitchingAndNumbers() throws {
+        let made = filled()
+        let index = try #require(browser.tabGroups.firstIndex { $0.id == made.id })
+        browser.tabGroups[index].collapsed = false
+        let inside = browser.tabs(in: made.id)
+        let outside = try #require(browser.tabs.first { $0.groupID == nil })
+        browser.select(outside)
+
+        browser.toggleState(.open, in: made.id)
+
+        let folded = Set(inside.filter { ["1", "4"].contains($0.liveKey?.split(separator: "/").last.map(String.init)) }.map(\.id))
+        #expect(browser.tabGroups[index].foldedStates == ["open"])
+        #expect(folded.count == 2)
+        #expect(browser.visibleTabs(in: browser.tabGroups[index]).allSatisfy { !folded.contains($0.id) })
+        #expect(browser.shownTabs.allSatisfy { !folded.contains($0.id) })
+        #expect(browser.tabShortcutTargets.allSatisfy { !folded.contains($0.tab.id) })
+        #expect(browser.shownTabs.filter { $0.groupID == made.id }.count == 3)
+
+        browser.toggleState(.open, in: made.id)
+
+        #expect(browser.tabGroups[index].foldedStates.isEmpty)
+        #expect(browser.shownTabs.filter { $0.groupID == made.id }.count == 5)
+    }
+
+    @Test func theTabInFrontStaysInAFoldedGroup() throws {
+        let made = filled()
+        let index = try #require(browser.tabGroups.firstIndex { $0.id == made.id })
+        browser.tabGroups[index].collapsed = false
+        let draft = try #require(browser.tabs(in: made.id).last)
+        browser.select(draft)
+
+        browser.toggleState(.draft, in: made.id)
+
+        #expect(browser.visibleTabs(in: browser.tabGroups[index]).contains { $0.id == draft.id })
+    }
+
+    @Test func aRowCannotBeDraggedIntoAnotherGroup() throws {
+        let made = filled()
+        let tabs = browser.tabs(in: made.id)
+        let review = tabs[0], otherReview = tabs[1], open = tabs[2]
+
+        #expect(browser.liveDrop(GroupDropTarget(group: made.id, member: open.id), carrying: review) == nil)
+        #expect(browser.liveDrop(GroupDropTarget(group: made.id, member: otherReview.id), carrying: review) != nil)
+    }
+}

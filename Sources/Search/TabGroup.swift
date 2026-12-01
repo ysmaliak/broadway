@@ -21,13 +21,14 @@ struct TabGroup: Codable, Identifiable, Equatable {
     var pinned = true
     var leads = false
     var foldedStacks: [String] = []
+    var foldedStates: [String] = []
     var meeting: String? = nil
 
     var isPinned: Bool { live || pinned }
 }
 
 extension TabGroup {
-    private enum Keys: String, CodingKey { case id, name, collapsed, parent, held, query, live, icon, ai, userNamed, madeName, userIcon, userFilled, aiEmoji, aiRefused, pinned, leads, foldedStacks, meeting }
+    private enum Keys: String, CodingKey { case id, name, collapsed, parent, held, query, live, icon, ai, userNamed, madeName, userIcon, userFilled, aiEmoji, aiRefused, pinned, leads, foldedStacks, foldedStates, meeting }
 
     /// A group saved without its folded state is an open one.
     init(from decoder: Decoder) throws {
@@ -50,6 +51,7 @@ extension TabGroup {
         pinned = (try? c.decodeIfPresent(Bool.self, forKey: .pinned)) ?? !ai
         leads = (try? c.decodeIfPresent(Bool.self, forKey: .leads)) ?? false
         foldedStacks = (try? c.decodeIfPresent([String].self, forKey: .foldedStacks)) ?? []
+        foldedStates = (try? c.decodeIfPresent([String].self, forKey: .foldedStates)) ?? []
         meeting = try? c.decodeIfPresent(String.self, forKey: .meeting)
     }
 }

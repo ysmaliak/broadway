@@ -89,6 +89,10 @@ extension Browser {
         guard let group = tabGroups.first(where: { $0.id == target.group }), group.live else { return target }
         guard tab.groupID == group.id, tab.liveKey != nil else { return nil }
         guard let member = target.member else { return target }
+        if Self.groupsByStatus(group) {
+            let of = PullGroups.groups(drawnTabs(in: group))
+            guard of[member] == of[tab.id] else { return nil }
+        }
         let drawn = Self.unfoldedStacks(drawnTabs(in: group), in: group, front: activeSplit?.left ?? activeID)
         let runs = LiveStackRuns.tops(drawn.map(\.liveItem))
         guard let at = drawn.firstIndex(where: { $0.id == member }), let top = runs[at] else { return target }

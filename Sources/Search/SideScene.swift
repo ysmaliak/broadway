@@ -88,7 +88,8 @@ struct SideScene {
                     let inside = Set([group.id] + FolderTree.descendants(of: group.id, in: kept).map(\.id))
                     return tabs.filter { $0.pin == nil && $0.groupID.map(inside.contains) == true && stands($0) && $0.id == front }
                 }
-                return Browser.unfoldedStacks(tabs.filter { $0.pin == nil && $0.groupID == group.id && stands($0) }, in: group, front: front)
+                let drawn = tabs.filter { $0.pin == nil && $0.groupID == group.id && stands($0) }
+                return Browser.unfoldedStacks(Browser.unfoldedStates(drawn, in: group, grouped: Browser.groupsByStatus(group), front: front), in: group, front: front)
             })
     }
 }

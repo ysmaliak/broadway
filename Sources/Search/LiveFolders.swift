@@ -519,6 +519,7 @@ struct LiveFolder: Codable, Identifiable, Equatable {
     var limitWait: Double? = nil
     var more: String? = nil
     var noCycle: Bool? = nil
+    var byStatus: Bool? = nil
 
     var why: LiveCause? { state == .failed ? cause.flatMap(LiveCause.init(rawValue:)) : nil }
 
@@ -1002,6 +1003,11 @@ final class LiveFolders {
     }
     func move(_ id: UUID, to address: String) { change(id) { $0.source.address = address } }
     func setOrder(_ id: UUID, _ order: [String]?) { change(id) { $0.order = order } }
+
+    func setGroupsByStatus(_ id: UUID, _ on: Bool) {
+        guard folder(id)?.source.pullLists != nil else { return }
+        change(id) { $0.byStatus = on ? nil : false }
+    }
 
     func setLists(_ id: UUID, _ lists: [PullList], now: Date = Date()) {
         guard !lists.isEmpty else { return }
@@ -2279,7 +2285,8 @@ extension Browser {
                 made.insert(tab.id)
                 changed = true
             }
-            let order = LiveOrder.shown(folder.items, by: folder.order).map { LiveIdentity.of($0.key) }
+            let shown = LiveOrder.shown(folder.items, by: folder.order)
+            let order = (folder.groupsByStatus ? PullGroups.arranged(shown) : shown).map { LiveIdentity.of($0.key) }
             let place = { (tab: Tab) in tab.liveKey.flatMap { order.firstIndex(of: LiveIdentity.of($0)) } ?? order.count }
             let inside = row.filter { $0.groupID == folder.id }.sorted { place($0) < place($1) }
             var next = inside.makeIterator()

@@ -4916,7 +4916,11 @@ extension Browser {
     /// is in there, so the page on screen always has its place in the row.
     func visibleTabs(in group: TabGroup) -> [Tab] {
         guard !FolderTree.ancestors(of: group.id, in: tabGroups).contains(where: \.collapsed) else { return [] }
-        guard group.collapsed else { return Self.unfoldedStacks(tabs(in: group.id).filter(standsInRow), in: group, front: activeSplit?.left ?? activeID) }
+        guard group.collapsed else {
+            let front = activeSplit?.left ?? activeID
+            let shown = Self.unfoldedStates(tabs(in: group.id).filter(standsInRow), in: group, grouped: Self.groupsByStatus(group), front: front)
+            return Self.unfoldedStacks(shown, in: group, front: front)
+        }
         return folderTabs(group.id).filter(standsInRow).filter { $0.id == (activeSplit?.left ?? activeID) }
     }
 
@@ -5077,7 +5081,10 @@ extension Browser {
     var tabShortcutTargets: [(id: UUID, tab: Tab)] {
         return inDisplayOrder(tab: { [($0.id, $0)] }, group: { group -> [(id: UUID, tab: Tab)] in
             guard !FolderTree.ancestors(of: group.id, in: tabGroups).contains(where: \.collapsed) else { return [] }
-            guard group.collapsed else { return tabs(in: group.id).filter(standsInRow).map { ($0.id, $0) } }
+            guard group.collapsed else {
+                let drawn = tabs(in: group.id).filter(standsInRow)
+                return Self.unfoldedStates(drawn, in: group, grouped: Self.groupsByStatus(group), front: activeSplit?.left ?? activeID).map { ($0.id, $0) }
+            }
             let members = folderTabs(group.id).filter(standsInRow)
             let current = active.flatMap { tab in members.contains { $0.id == tab.id } ? tab : nil }
             guard let tab = current ?? members.max(by: { $0.touched < $1.touched }) else { return [] }
