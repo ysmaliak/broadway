@@ -143,6 +143,7 @@ final class MergedWash {
     var frame: NSRect { canvas.frame }
 
     nonisolated static let most = 0.6
+    nonisolated static let clearer = 1.2
 
     nonisolated static func lasts(elapsed: CFTimeInterval, hold: CFTimeInterval) -> CFTimeInterval {
         max(0, min(sweep, hold - spare - elapsed))
@@ -155,7 +156,7 @@ final class MergedWash {
     nonisolated static func strength(under: ChecksTint.RGB, side: ChecksTint.RGB, ink: Oklch, pill: ChecksTint.Pill, dark: Bool) -> Double {
         guard pill != .none, pill != .hover else { return plain(dark: dark) }
         let colour = ChecksTint.rgb(ink)
-        let least = MergedInk.apart(MergedInk.mix(side, colour, plain(dark: dark)), side)
+        let least = MergedInk.apart(MergedInk.mix(side, colour, plain(dark: dark)), side) * clearer
         var share = lit(dark: dark)
         while share < most {
             let washed = MergedInk.mix(under, colour, share)
