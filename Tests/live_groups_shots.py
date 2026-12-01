@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""A pull request folder grouped by status: To review, Open and Draft.
-
-Build first (`./build.sh`), then `python3 Tests/live_groups_shots.py [SHOTS_DIR]`.
-
-A test copy in a world of its own. The bench fills the PRs folder with
-invented rows (`live force PRs grouped`), so nothing is read from GitHub.
-Ten rows arrive mixed: three ask for a review, five are open (three of them
-one stack), two are drafts. The folder lists them under three subheadings in
-that order, each with its count, a stack stays whole, and the bylines drop
-"To review" and "Draft". Folding Draft hides its rows from the folder, from
-tab cycling and from number shortcuts. Turned off, the folder lists the rows
-as before, with no subheadings.
-
-With SHOTS_DIR (default .context/frames) the test copy's own window is
-pictured by its window number (WindowShot.swift), light and dark, with all
-groups open and with Draft folded.
-"""
 import json
 import shutil
 import subprocess
@@ -25,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Tests"))
-import split_view as sv  # noqa: E402
+import split_view as sv
 
 SHOTS = (Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".context" / "frames").resolve()
 sys.argv = sys.argv[:1]
