@@ -53,7 +53,9 @@ final class Browser: NSObject {
     /// Tabs picked with Command or Shift. The active page remains where it is.
     private(set) var selectedTabIDs: Set<Tab.ID> = []
     @ObservationIgnored private var selectionAnchor: Tab.ID?
-    private(set) var splits: [TabSplit] = []
+    private(set) var splits: [TabSplit] = [] {
+        didSet { LiveFolders.shared.lookAgain() }
+    }
     /// Named tab sections in the current space, in display order.
     var tabGroups: [TabGroup] = [] {
         didSet {
@@ -85,6 +87,7 @@ final class Browser: NSObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            LiveFolders.shared.lookAgain()
             loadOwedOnScreen()
             if let id = activeID, let shown = tabs.first(where: { $0.id == id }), shown.unread { shown.unread = false }
             // Going to another tab ends a page's run of links (see placeForLink).
@@ -3873,6 +3876,7 @@ extension Browser {
     func close(_ tab: Tab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         if putsDownPinnedSplit(tab) { return }
+        defer { LiveFolders.shared.lookAgain() }
         LiveFolders.shared.signOnTabClosed(tab.id)
         MeetingFolders.shared.closed(tab.id)
         var live: LiveDismissal?

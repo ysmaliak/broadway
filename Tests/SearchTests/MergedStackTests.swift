@@ -229,7 +229,7 @@ final class MergedStackTests {
         let shown = try rows.map { try #require($0) }
         #expect(shown.map(\.plays) == [0, 0, 1, 0])
         #expect(shown.map(\.mergedForm) == [.follow, .follow, .full, nil])
-        #expect(shown.map(\.mergedLayers) == [2, 2, 2, 0])
+        #expect(shown.map(\.mergedLayers) == [1, 1, 1, 0])
         #expect(shown.map(\.arrivals) == [1, 1, 1, 0])
         #expect(browser.tabs(in: made.id).allSatisfy { !$0.arrives })
     }

@@ -728,7 +728,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             let present = Set(made.tabs.map(\.id))
             for (id, view) in rows where !present.contains(id) && id != morphCarried && carry?.tab.id != id {
                 rows[id] = nil
-                if Motion.reduced, sameSpace, view.washes, view.window != nil {
+                if Motion.reduced, sameSpace, view.washes || view.closedLook, view.window != nil {
                     fadeAway(view)
                 } else {
                     view.recycle()

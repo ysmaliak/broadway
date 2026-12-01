@@ -723,7 +723,8 @@ final class LiveFolders {
     static let shared = LiveFolders(file: Store.file("live-folders.json"), housing: Spaces.listRead ? Set(Spaces.known.keys) : nil)
     @ObservationIgnored var every: @MainActor () -> TimeInterval = { Shared.prefs.liveEvery.interval }
     @ObservationIgnored private var paced: AnyCancellable?
-    static let hold: TimeInterval = 1.6
+    static let hold: TimeInterval = 2.1
+    static let closedHold: TimeInterval = 1
     static let stagger: TimeInterval = 0.09
     static let settles: TimeInterval = 8
 
@@ -734,11 +735,14 @@ final class LiveFolders {
     @ObservationIgnored var syncing = false
     @ObservationIgnored var signInGap: TimeInterval = 15
     @ObservationIgnored var mergedHold: TimeInterval = LiveFolders.hold
+    @ObservationIgnored var closedPause: TimeInterval = LiveFolders.closedHold
     static let pageHold: TimeInterval = 90
     @ObservationIgnored var saidHold: TimeInterval = LiveFolders.pageHold
     @ObservationIgnored var stackStagger: TimeInterval = LiveFolders.stagger
     @ObservationIgnored var settles: TimeInterval = LiveFolders.settles
-    @ObservationIgnored private var turned: [String: (token: UUID, folders: Set<UUID>)] = [:]
+    @ObservationIgnored private var turned: [String: (token: UUID, folders: Set<UUID>, kept: Bool, closed: Bool)] = [:]
+    @ObservationIgnored var onScreen: @MainActor (String) -> Bool = { LiveFolders.shown($0) }
+    @ObservationIgnored private var glancing = false
     @ObservationIgnored private var claims: [String: LiveClaim] = [:]
     @ObservationIgnored private var trail: [String: [String]] = [:]
     @ObservationIgnored private var trailed: [String: CFTimeInterval] = [:]
@@ -862,6 +866,10 @@ final class LiveFolders {
             var folder = folder
             if folder.good == nil, folder.state == .fine { folder.good = folder.read }
             if folder.state == .waiting { folder.read = nil }
+            let hidden = Set(folder.hidden.map(LiveIdentity.of))
+            for identity in Set(folder.items.map { LiveIdentity.of($0.key) }) where hidden.contains(identity) {
+                folder.items = LiveMerge.without(identity, in: folder.items)
+            }
             return folder
         }
     }
@@ -940,7 +948,7 @@ final class LiveFolders {
         reads[id] = nil
         for (identity, turn) in turned where turn.folders.contains(id) {
             let left = turn.folders.subtracting([id])
-            turned[identity] = left.isEmpty ? nil : (turn.token, left)
+            turned[identity] = left.isEmpty ? nil : (turn.token, left, turn.kept, turn.closed)
             if left.isEmpty { trail[identity] = nil }
         }
         for (identity, claim) in claims where claim.rows.contains(where: { $0.folder == id }) {
@@ -1115,6 +1123,7 @@ final class LiveFolders {
         reads[id, default: 0] += 1
         let before = folder(id)
         var begun: [(String, UUID)] = []
+        var shut: [(String, UUID)] = []
         let verdicts = judged(result, in: id)
         change(id) { folder in
             folder = LiveTrust.after(folder, result, now: now, online: online)
@@ -1129,8 +1138,15 @@ final class LiveFolders {
                 guard let label = was[identity], label != PullState.merged else { continue }
                 if let token = record(identity, in: [id]) { begun.append((identity, token)) }
             }
+            guard LiveFolders.follows(folder.source) else { return }
+            for item in folder.items where item.label == PullState.closed {
+                let identity = LiveIdentity.of(item.key)
+                guard turned[identity] == nil, let token = record(identity, in: [id], closed: true) else { continue }
+                shut.append((identity, token))
+            }
         }
         for (identity, token) in begun { hold(identity, token) }
+        for (identity, token) in shut { hold(identity, token, for: closedPause) }
         for (identity, verdict) in verdicts {
             switch verdict {
             case .merged: confirm(identity)
@@ -1448,7 +1464,10 @@ final class LiveFolders {
         guard state != .merged else { return pageMerged(url, space: space, now: now) }
         let identity = LiveIdentity.of(url.absoluteString)
         if claims[identity] != nil { refute(identity, state) }
-        guard LiveIdentity.typed(identity), turned[identity] == nil else { return }
+        guard LiveIdentity.typed(identity) else { return }
+        if state == .closed { return pageClosed(identity, space: space) }
+        if let turn = turned[identity], turn.closed { reopen(identity, turn.folders) }
+        guard turned[identity] == nil else { return }
         said = said.filter { $0.value.until > now }
         let ids = folders.filter { folder in
             folder.space == space && LiveFolders.follows(folder.source)
@@ -1464,6 +1483,35 @@ final class LiveFolders {
         said[identity] = (state, now.addingTimeInterval(saidHold), kept.union(ids))
         for id in ids { recheck(id, early: true) }
     }
+
+    private func pageClosed(_ identity: String, space: UUID) {
+        guard turned[identity] == nil else { return }
+        let ids = folders.filter { folder in
+            folder.space == space && LiveFolders.follows(folder.source)
+                && folder.items.contains { LiveIdentity.of($0.key) == identity && $0.label != PullState.merged }
+        }.map(\.id)
+        guard !ids.isEmpty else { return }
+        for id in ids {
+            change(id) { folder in
+                folder.items = folder.items.map { LiveIdentity.of($0.key) == identity ? LiveFolders.told($0, .closed) : $0 }
+            }
+        }
+        if let token = record(identity, in: Set(ids), closed: true) { hold(identity, token, for: closedPause) }
+    }
+
+    private func reopen(_ identity: String, _ ids: Set<UUID>) {
+        turned[identity] = nil
+        for id in ids where folder(id) != nil {
+            departed[id]?.remove(identity)
+            change(id) { folder in
+                folder.hidden.removeAll { LiveIdentity.of($0) == identity }
+                folder.hiddenAt?[identity] = nil
+                if folder.hiddenAt?.isEmpty == true { folder.hiddenAt = nil }
+            }
+        }
+    }
+
+    func closing(_ key: String) -> Bool { turned[LiveIdentity.of(key)]?.closed == true }
 
     static func follows(_ source: LiveSource) -> Bool {
         source.kind == .pullRequests || source.kind == .repository
@@ -1514,26 +1562,47 @@ final class LiveFolders {
         if let token { hold(identity, token) }
     }
 
-    private func record(_ identity: String, in ids: Set<UUID>) -> UUID? {
+    private func record(_ identity: String, in ids: Set<UUID>, closed: Bool = false) -> UUID? {
         if let turn = turned[identity] {
-            turned[identity] = (turn.token, turn.folders.union(ids))
+            turned[identity] = (turn.token, turn.folders.union(ids), turn.kept, turn.closed)
             return nil
         }
         let token = UUID()
-        turned[identity] = (token, ids)
+        turned[identity] = (token, ids, false, closed)
         return token
     }
 
-    private func hold(_ identity: String, _ token: UUID) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + mergedHold) { [weak self] in
+    private func hold(_ identity: String, _ token: UUID, for wait: TimeInterval? = nil) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wait ?? mergedHold)) { [weak self] in
             MainActor.assumeIsolated { self?.leave(identity, turn: token) }
         }
     }
 
-    private func leave(_ identity: String, turn token: UUID) {
-        guard turned[identity]?.token == token, let turn = turned.removeValue(forKey: identity) else { return }
-        trailed[identity] = nil
+    private func leave(_ identity: String, turn token: UUID, seen: Bool = true) {
+        guard let held = turned[identity], held.token == token else { return }
         let pending = claims[identity].map { !$0.confirmed } ?? false
+        if seen, onScreen(identity) {
+            turned[identity]?.kept = true
+            trailed[identity] = nil
+            if !pending {
+                for id in held.folders where folder(id) != nil {
+                    change(id) { folder in
+                        if !folder.hides(identity) { folder.hidden.append(identity) }
+                        if folder.source.kind == .pullRequests || folder.source.kind == .repository {
+                            var removed = folder.hiddenAt ?? [:]
+                            removed[identity] = Date()
+                            folder.hiddenAt = removed
+                        }
+                    }
+                }
+            }
+            for lower in trail.removeValue(forKey: identity) ?? [] {
+                if let follower = turned[lower]?.token { leave(lower, turn: follower) }
+            }
+            return
+        }
+        guard let turn = turned.removeValue(forKey: identity) else { return }
+        trailed[identity] = nil
         if !pending || claims[identity]?.letGo == true { claims[identity] = nil }
         for id in turn.folders where folder(id) != nil {
             departed[id, default: []].insert(identity)
@@ -1548,6 +1617,36 @@ final class LiveFolders {
         }
     }
 
+    func kept(_ key: String) -> Bool { turned[LiveIdentity.of(key)]?.kept == true }
+
+    func lookAgain() {
+        guard !glancing, turned.contains(where: { $0.value.kept }) else { return }
+        glancing = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.glancing = false
+                self.letGoUnseen()
+            }
+        }
+    }
+
+    func letGoUnseen() {
+        for (identity, turn) in turned.filter({ $0.value.kept }) where !onScreen(identity) {
+            leave(identity, turn: turn.token, seen: false)
+        }
+    }
+
+    static func shown(_ identity: String) -> Bool {
+        Browsers.all.contains { browser in
+            guard !browser.isPopup else { return false }
+            let ids = browser.visibleTabIDs
+            return browser.tabs.contains { tab in
+                ids.contains(tab.id) && tab.address.map { LiveIdentity.of($0.absoluteString) } == identity
+            }
+        }
+    }
+
     private func holding(_ items: [LiveItem], before: [LiveItem], in id: UUID) -> [LiveItem] {
         let held = Set(turned.filter { $0.value.folders.contains(id) }.keys)
         guard !held.isEmpty else { return items }
@@ -1556,7 +1655,13 @@ final class LiveFolders {
             guard !out.contains(where: { LiveIdentity.of($0.key) == LiveIdentity.of(item.key) }) else { continue }
             out.insert(item, at: min(index, out.count))
         }
-        for identity in held { out = LiveFolders.marked(out, identity) }
+        for identity in held {
+            if turned[identity]?.closed == true {
+                out = out.map { LiveIdentity.of($0.key) == identity ? LiveFolders.told($0, .closed) : $0 }
+            } else {
+                out = LiveFolders.marked(out, identity)
+            }
+        }
         return out
     }
 
@@ -2037,6 +2142,7 @@ extension Browser {
     }
 
     func liveTabLanded(_ tab: Tab, at url: URL) {
+        LiveFolders.shared.lookAgain()
         guard prefs.liveFolders, !tab.shy, !isPopup else { return }
         liveTouch(tab, at: url, .landed)
         liveSeen(tab, at: url)
@@ -2048,6 +2154,7 @@ extension Browser {
     }
 
     func liveMoved(_ tab: Tab, at url: URL) {
+        LiveFolders.shared.lookAgain()
         liveTouch(tab, at: url, .moved)
         guard prefs.liveFolders, !tab.shy, !isPopup else { return }
         LiveFolders.shared.signOnTab(tab.id, at: url)

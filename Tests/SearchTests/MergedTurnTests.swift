@@ -27,12 +27,14 @@ final class MergedTurnTests {
     private func tearDown() async {
         MergedCrowd.forget()
         LiveFolders.shared.mergedHold = LiveFolders.hold
+        LiveFolders.shared.closedPause = LiveFolders.closedHold
         LiveFolders.shared.stackStagger = LiveFolders.stagger
         LiveFolders.shared.settles = LiveFolders.settles
         LiveFolders.shared.reader = reader
         for folder in LiveFolders.shared.folders { LiveFolders.shared.remove(folder.id) }
         LiveRefs.known = [:]
         browser.prefs.liveFolders = false
+        Browsers.forget(browser)
         browser.closeAll()
         browser = nil
     }
@@ -91,11 +93,7 @@ final class MergedTurnTests {
     }
 
     private func fill(_ row: TabRowView) -> CALayer? {
-        canvas(row)?.layer?.sublayers?.first { !($0 is CAGradientLayer) }
-    }
-
-    private func band(_ row: TabRowView) -> CAGradientLayer? {
-        canvas(row)?.layer?.sublayers?.compactMap { $0 as? CAGradientLayer }.first
+        canvas(row)?.layer?.sublayers?.first
     }
 
     private func pump(_ column: NSView, for seconds: Double) async throws {
@@ -181,8 +179,9 @@ final class MergedTurnTests {
 
         #expect(turned.mergedForm == .full)
         #expect(turned.plays == 1)
-        #expect(turned.mergedLayers == 2)
+        #expect(turned.mergedLayers == 1)
         #expect(turned.mergedTraces == 1)
+        #expect(canvas(turned)?.layer?.sublayers?.count == 1)
         let grow = try #require(fill(turned)?.animation(forKey: "merged.grow") as? CABasicAnimation)
         #expect(grow.keyPath == "bounds.size.width")
         #expect(grow.fromValue as? Int == 0)
@@ -193,15 +192,13 @@ final class MergedTurnTests {
             grow.timingFunction?.getControlPoint(at: index, values: &out)
             return out
         }
-        #expect(point(1) == [0.3, 0])
-        #expect(point(2) == [0.7, 1])
+        #expect(point(1) == [0.25, 0.6])
+        #expect(point(2) == [0.4, 1])
+        #expect(MergedWash.sweep == 1.6)
+        #expect(LiveFolders.hold == 2.1)
         #expect(fill(turned)?.anchorPoint == CGPoint(x: 0, y: 0.5))
         #expect(fill(turned)?.animation(forKey: "merged.transform.scale.x") == nil)
-        let pass = try #require(band(turned)?.animation(forKey: "merged.band") as? CAAnimationGroup)
-        #expect(abs(pass.duration - MergedWash.sweep - MergedWash.settle) < 0.001)
-        #expect(band(turned)?.bounds.width == MergedWash.reach)
-        #expect(band(turned)?.anchorPoint == CGPoint(x: 1, y: 0.5))
-        #expect(band(turned)?.opacity == 0)
+        #expect(fill(turned)?.animationKeys() == ["merged.grow"])
         #expect(badge(turned)?.isHidden == false)
         #expect(badge(turned)?.merged == true)
         #expect(turned.arrivals == 1)
@@ -263,7 +260,7 @@ final class MergedTurnTests {
                     let scene = MergedScene(bounds: .zero, radius: 0, ink: ground.ink, under: under, side: side, pill: pill, dark: ground.dark)
                     let washed = scene.ground
                     let glyph = ChecksTint.rgb(scene.glyph)
-                    let worst = min(ChecksTint.contrast(glyph, washed), ChecksTint.contrast(glyph, under), ChecksTint.contrast(glyph, scene.crest))
+                    let worst = min(ChecksTint.contrast(glyph, washed), ChecksTint.contrast(glyph, under))
                     if worst < ChecksTint.minimum { failing.append("\(ground.name) \(pill) \((worst * 100).rounded() / 100)") }
                 }
             }
@@ -373,7 +370,30 @@ final class MergedTurnTests {
         #expect(stayed.mergedTraces == 0)
     }
 
-    @Test func theRowKeptOpenFadesItsWashOutAndIsAnOrdinaryRowAfterTheHold() async throws {
+    private func open(_ made: LiveFolder, _ number: Int, in column: NSView) throws -> Tab {
+        Browsers.register(browser)
+        let page = try #require(tab(made, number))
+        browser.select(page)
+        settle(column)
+        return page
+    }
+
+    private func keep(_ number: Int, in column: NSView) async throws {
+        merge(number, column: column)
+        try await pump(column) { LiveFolders.shared.kept(self.key(number)) }
+    }
+
+    private func go(_ page: Tab, to address: String) throws {
+        let url = try #require(URL(string: address))
+        page.hold(url)
+        browser.liveMoved(page, at: url)
+    }
+
+    private func inFolder(_ made: LiveFolder, _ number: Int) -> Bool {
+        LiveFolders.shared.folder(made.id)?.items.contains { $0.key == key(number) } == true
+    }
+
+    @Test func theOpenTabKeepsItsMergedRowInFullPurpleAfterTheHold() async throws {
         LiveFolders.shared.mergedHold = 0.05
         let made = prs([pull(1), pull(2)])
         let (column, window) = shown(made)
@@ -381,32 +401,364 @@ final class MergedTurnTests {
             window.contentView = nil
             window.close()
         }
-        let page = try #require(tab(made, 1))
-        browser.select(page)
+        let page = try open(made, 1, in: column)
+        let turned = try #require(row(1, in: column))
+
+        try await keep(1, in: column)
+        try await pump(column, for: 0.4)
+
+        #expect(LiveFolders.shared.kept(key(1)))
+        #expect(LiveFolders.shared.turning(key(1)))
+        #expect(inFolder(made, 1))
+        #expect(tab(made, 1) === page)
+        #expect(row(1, in: column) === turned)
+        #expect(page.liveItem?.label == PullState.merged)
+        #expect(page.liveItem?.byline == "dana • Merged")
+        #expect(turned.mergedForm == .full)
+        #expect(turned.mergedLayers == 1)
+        #expect(turned.mergedTraces == 1)
+        #expect(canvas(turned)?.layer?.animation(forKey: "merged.opacity") == nil)
+        #expect(canvas(turned)?.alphaValue == 1)
+        #expect(fill(turned)?.bounds.width == turned.bounds.width)
+    }
+
+    @Test func aPollKeepsTheRowOfTheOpenMergedTab() async throws {
+        LiveFolders.shared.mergedHold = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 1, in: column)
+        try await keep(1, in: column)
+
+        LiveFolders.shared.apply(.items([pull(2)], nil), to: made.id)
+        settle(column)
+        try await pump(column, for: 0.2)
+
+        #expect(LiveFolders.shared.kept(key(1)))
+        #expect(inFolder(made, 1))
+        #expect(tab(made, 1) === page)
+        #expect(row(1, in: column)?.mergedForm == .full)
+    }
+
+    @Test func theKeptRowLeavesWhenAnotherTabIsSelected() async throws {
+        LiveFolders.shared.mergedHold = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        _ = try open(made, 1, in: column)
+        try await keep(1, in: column)
+
+        browser.select(try #require(tab(made, 2)))
+        try await pump(column) { !LiveFolders.shared.turning(self.key(1)) && self.tab(made, 1) == nil }
+
+        #expect(!LiveFolders.shared.turning(key(1)))
+        #expect(!LiveFolders.shared.kept(key(1)))
+        #expect(!inFolder(made, 1))
+        #expect(tab(made, 1) == nil)
+        #expect(inFolder(made, 2))
+    }
+
+    @Test func theKeptRowLeavesWhenItsTabGoesToAnotherPage() async throws {
+        LiveFolders.shared.mergedHold = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 1, in: column)
+        try await keep(1, in: column)
+
+        try go(page, to: "https://example.com/garden")
+        try await pump(column) { !LiveFolders.shared.turning(self.key(1)) && !self.inFolder(made, 1) }
+
+        #expect(!LiveFolders.shared.turning(key(1)))
+        #expect(!inFolder(made, 1))
+        #expect(tab(made, 1) == nil)
+        #expect(browser.activeID == page.id)
+    }
+
+    @Test func aPageOfTheSamePullRequestKeepsTheRow() async throws {
+        LiveFolders.shared.mergedHold = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 1, in: column)
+        try await keep(1, in: column)
+
+        try go(page, to: key(1) + "/files")
+        try await pump(column, for: 0.3)
+        try go(page, to: key(1) + "/commits")
+        try await pump(column, for: 0.3)
+
+        #expect(LiveFolders.shared.kept(key(1)))
+        #expect(inFolder(made, 1))
+        #expect(tab(made, 1) === page)
+        #expect(row(1, in: column)?.mergedForm == .full)
+    }
+
+    @Test func theKeptRowLeavesWhenItsTabCloses() async throws {
+        LiveFolders.shared.mergedHold = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 1, in: column)
+        try await keep(1, in: column)
+
+        browser.close(page)
+        try await pump(column) { !LiveFolders.shared.turning(self.key(1)) }
+        LiveFolders.shared.apply(.items([pull(1), pull(2)], nil), to: made.id)
+        settle(column)
+
+        #expect(!LiveFolders.shared.turning(key(1)))
+        #expect(!LiveFolders.shared.kept(key(1)))
+        #expect(!inFolder(made, 1))
+        #expect(tab(made, 1) == nil)
+        #expect(!browser.tabs.contains { $0 === page })
+    }
+
+    @Test func aStacksFollowersLeaveOnTimeWhileItsOpenLeaderStays() async throws {
+        LiveFolders.shared.mergedHold = 0.05
+        let made = prs(rail)
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 63, in: column)
+
+        try await keep(63, in: column)
+        try await pump(column) { self.tab(made, 62) == nil && self.tab(made, 61) == nil }
+
+        #expect(LiveFolders.shared.kept(key(63)))
+        #expect(tab(made, 63) === page)
+        #expect(tab(made, 62) == nil)
+        #expect(tab(made, 61) == nil)
+        #expect(!LiveFolders.shared.turning(key(62)))
+        #expect(!LiveFolders.shared.turning(key(61)))
+        #expect(inFolder(made, 64))
+    }
+
+    @Test func nothingIsKeptAfterARelaunch() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("live-kept-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let live = LiveFolders(file: file, housing: nil)
+        live.reader = { _ in .failed }
+        live.mergedHold = 0.05
+        live.onScreen = { _ in true }
+        let space = browser.spaceID
+        let made = live.add(name: "PRs", source: .pullRequests, space: space)
+        live.apply(.items([pull(1), pull(2)], nil), to: made.id)
+
+        live.pageMerged(try #require(URL(string: key(1))), space: space)
+        let end = CACurrentMediaTime() + 2
+        while CACurrentMediaTime() < end, !live.kept(key(1)) { try await Task.sleep(for: .milliseconds(10)) }
+        let held = Set(live.folder(made.id)?.items.map(\.key) ?? [])
+        Disk.drain()
+        let again = LiveFolders(file: file, housing: nil)
+
+        #expect(live.kept(key(1)))
+        #expect(held == [key(1), key(2)])
+        #expect(!again.turning(key(1)))
+        #expect(again.folder(made.id)?.items.map(\.key) == [key(2)])
+    }
+
+    @Test func aRowInTwoFoldersPlaysTheWholeFillInBoth() throws {
+        let made = prs([pull(1), pull(2)])
+        let other = LiveFolders.shared.add(name: "Mine", source: .pullRequests, space: browser.spaceID)
+        LiveFolders.shared.apply(.items([pull(1), pull(3)], nil), to: other.id)
+        browser.syncLive()
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        browser.unfoldFolder(other.id)
+        settle(column)
+        let first = try #require(tab(made, 1))
+        let second = try #require(browser.tabs(in: other.id).first { $0.liveKey == key(1) })
+        browser.select(second)
         settle(column)
 
         merge(1, column: column)
-        let fading = try #require(row(1, in: column))
-        let worn = fading.mergedForm
-        let end = CACurrentMediaTime() + 2
-        while CACurrentMediaTime() < end, fading.mergedForm != nil {
-            settle(column)
-            try await Task.sleep(for: .milliseconds(5))
+
+        let rows = column.kitSubviews(of: TabRowView.self).filter { $0.window != nil && ($0.tab === first || $0.tab === second) }
+        #expect(rows.count == 2)
+        #expect(rows.map(\.mergedForm) == [.full, .full])
+        #expect(rows.allSatisfy { self.fill($0)?.animation(forKey: "merged.grow") != nil })
+    }
+
+    @Test func aFollowerWithNoTimeLeftFadesItsWashIn() throws {
+        LiveFolders.shared.mergedHold = 0.1
+        let made = prs(rail)
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
         }
-        let waning = (fading.mergedLayers, fading.mergedTraces, canvas(fading)?.layer?.animation(forKey: "merged.opacity") != nil)
-        try await Task.sleep(for: .milliseconds(400))
+
+        merge(63, column: column)
+
+        let lead = try #require(row(63, in: column))
+        let member = try #require(row(62, in: column))
+        #expect(lead.mergedForm == .full)
+        #expect(member.mergedForm == .quiet)
+        #expect(member.mergedLasts == 0)
+        #expect(canvas(member)?.layer?.animation(forKey: "merged.opacity") != nil)
+        #expect(fill(member)?.animation(forKey: "merged.grow") == nil)
+    }
+
+    private func close(_ number: Int, column: NSView) throws {
+        LiveFolders.shared.pageSays(.closed, at: try #require(URL(string: key(number))), space: browser.spaceID)
+        settle(column)
+    }
+
+    @Test func aClosedRowShowsClosedQuietlyForAMomentThenLeaves() async throws {
+        LiveFolders.shared.closedPause = 0.3
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        _ = browser.open(try #require(URL(string: "about:blank")), foreground: true)
         settle(column)
 
-        let kept = try #require(row(1, in: column))
-        #expect(worn == .full)
-        #expect(page.liveItem == nil)
-        #expect(waning.0 == 0)
-        #expect(waning.1 == 1)
-        #expect(waning.2)
-        #expect(kept.mergedForm == nil)
-        #expect(kept.mergedLayers == 0)
-        #expect(kept.mergedTraces == 0)
-        #expect(kept.mergedMoving == 0)
+        try close(1, column: column)
+        let shut = try #require(row(1, in: column))
+        let look = (shut.closedLook, badge(shut)?.isHidden ?? true, shut.mergedTraces, shut.mergedForm, tab(made, 1)?.liveItem?.byline,
+                    shut.kitSubviews(of: BylineView.self).first?.stateTint)
+        try await pump(column, for: 0.15)
+        let stillThere = inFolder(made, 1)
+        try await pump(column) { !LiveFolders.shared.turning(self.key(1)) && self.tab(made, 1) == nil }
+
+        #expect(look.0)
+        #expect(look.1)
+        #expect(look.2 == 0)
+        #expect(look.3 == nil)
+        #expect(look.4 == "dana • Closed")
+        #expect(look.5 == nil)
+        #expect(stillThere)
+        #expect(!inFolder(made, 1))
+        #expect(tab(made, 1) == nil)
+        #expect(LiveFolders.shared.folder(made.id)?.hides(key(1)) == true)
+        #expect(inFolder(made, 2))
+    }
+
+    @Test func aClosedRowWhoseTabIsOpenStaysUntilAnotherTabIsPicked() async throws {
+        LiveFolders.shared.closedPause = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 1, in: column)
+
+        try close(1, column: column)
+        try await pump(column) { LiveFolders.shared.kept(self.key(1)) }
+        try await pump(column, for: 0.3)
+        let kept = (LiveFolders.shared.kept(key(1)), inFolder(made, 1), tab(made, 1) === page, page.liveItem?.label, row(1, in: column)?.mergedTraces)
+        LiveFolders.shared.apply(.items([pull(2)], nil), to: made.id)
+        settle(column)
+        let polled = inFolder(made, 1)
+        browser.select(try #require(tab(made, 2)))
+        try await pump(column) { !LiveFolders.shared.turning(self.key(1)) && self.tab(made, 1) == nil }
+
+        #expect(kept.0)
+        #expect(kept.1)
+        #expect(kept.2)
+        #expect(kept.3 == PullState.closed)
+        #expect(kept.4 == 0)
+        #expect(polled)
+        #expect(!inFolder(made, 1))
+        #expect(tab(made, 1) == nil)
+    }
+
+    @Test func aClosedRowThatOpensAgainStays() async throws {
+        LiveFolders.shared.closedPause = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try open(made, 1, in: column)
+        try close(1, column: column)
+        try await pump(column) { LiveFolders.shared.kept(self.key(1)) }
+
+        LiveFolders.shared.pageSays(.open, at: try #require(URL(string: key(1))), space: browser.spaceID)
+        settle(column)
+        browser.select(try #require(tab(made, 2)))
+        try await pump(column, for: 0.4)
+
+        #expect(!LiveFolders.shared.turning(key(1)))
+        #expect(!LiveFolders.shared.kept(key(1)))
+        #expect(inFolder(made, 1))
+        #expect(tab(made, 1) === page)
+        #expect(LiveFolders.shared.folder(made.id)?.items.first { $0.key == key(1) }?.label == nil)
+        #expect(LiveFolders.shared.folder(made.id)?.hides(key(1)) == false)
+        #expect(row(1, in: column)?.closedLook == false)
+        #expect(badge(try #require(row(1, in: column)))?.isHidden == false)
+    }
+
+    @Test func aClosedStackMemberLeavesTheRowsBelowIt() async throws {
+        LiveFolders.shared.closedPause = 0.05
+        let made = prs(rail)
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        _ = browser.open(try #require(URL(string: "about:blank")), foreground: true)
+        settle(column)
+
+        try close(63, column: column)
+        try await pump(column) { self.tab(made, 63) == nil }
+        try await pump(column, for: 0.2)
+
+        #expect(!inFolder(made, 63))
+        #expect([64, 62, 61].allSatisfy { inFolder(made, $0) })
+        #expect(![62, 61].contains { LiveFolders.shared.turning(key($0)) })
+    }
+
+    @Test func underReduceMotionALeavingClosedRowFadesOutInPlace() async throws {
+        Store.settings.set(true, forKey: "motion.testReduced")
+        LiveFolders.shared.closedPause = 0.05
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        browser.select(try #require(tab(made, 2)))
+        settle(column)
+        let shut = try #require(row(1, in: column))
+
+        try close(1, column: column)
+        let end = CACurrentMediaTime() + 2
+        while CACurrentMediaTime() < end, !shut.isHidden, shut.layer?.animation(forKey: "retire.opacity") == nil {
+            settle(column)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let fading = shut.layer?.animation(forKey: "retire.opacity") as? CABasicAnimation
+        try await Task.sleep(for: .milliseconds(400))
+
+        #expect(fading?.duration == MergedWash.fade)
+        #expect(shut.pooled)
+        #expect(tab(made, 1) == nil)
     }
 
     @Test func underReduceMotionALeavingWashedRowFadesOutInPlace() async throws {
@@ -455,7 +807,7 @@ final class MergedTurnTests {
         let lead = try #require(row(63, in: column))
         let member = try #require(row(62, in: column))
         let worn = (lead.mergedForm, member.mergedForm, member.mergedLayers, member.plays,
-                    fill(member)?.animation(forKey: "merged.grow")?.duration, band(member)?.animation(forKey: "merged.band") != nil)
+                    fill(member)?.animation(forKey: "merged.grow")?.duration)
         LiveRefs.known[LiveRefs.slot(key(62), space: browser.spaceID)] = LiveRefs.Known(updated: nil, branch: pull(62, position: 2).branch, read: Date(),
                                                                                          state: .open)
         LiveFolders.shared.apply(.items(LiveStacks.arranged(rail.filter { $0.key != key(63) }), nil), to: made.id)
@@ -465,10 +817,9 @@ final class MergedTurnTests {
 
         #expect(worn.0 == .full)
         #expect(worn.1 == .follow)
-        #expect(worn.2 == 2)
+        #expect(worn.2 == 1)
         #expect(worn.3 == 0)
         #expect(worn.4 == MergedWash.sweep)
-        #expect(worn.5)
         #expect(!LiveFolders.shared.turning(key(62)))
         let back = try #require(row(62, in: column))
         #expect(back.mergedForm == nil)
@@ -493,7 +844,7 @@ final class MergedTurnTests {
         let rows = try [63, 62, 61].map { try #require(row($0, in: column)) }
         let boxes = try rows.map { row in row.convert(try #require(row.washFrame), to: column) }
         let sorted = boxes.sorted { $0.minY < $1.minY }
-        #expect(rows.map(\.mergedLayers) == [2, 2, 2])
+        #expect(rows.map(\.mergedLayers) == [1, 1, 1])
         for (row, box) in zip(rows, boxes) {
             #expect(box == row.convert(row.bounds, to: column))
             #expect((canvas(row)?.layer?.cornerRadius ?? 0) > 0)
@@ -544,7 +895,7 @@ final class MergedTurnTests {
         #expect(forms.filter { $0 == .full }.count == 1)
         #expect(forms.filter { $0 == .quiet }.count == 2)
         #expect(rows.map(\.plays).reduce(0, +) == 1)
-        #expect(rows.prefix(3).allSatisfy { $0.mergedLayers == 2 && badge($0)?.isHidden == false })
+        #expect(rows.prefix(3).allSatisfy { $0.mergedLayers == 1 && badge($0)?.isHidden == false })
         #expect(rows.map(\.arrivals) == [1, 1, 1, 0])
         #expect(rows[3].mergedForm == nil)
         #expect(rows[3].mergedTraces == 0)
@@ -563,7 +914,7 @@ final class MergedTurnTests {
 
         let turned = try #require(row(1, in: column))
         #expect(turned.mergedForm == .still)
-        #expect(turned.mergedLayers == 2)
+        #expect(turned.mergedLayers == 1)
         #expect(turned.mergedTraces == 1)
         #expect(turned.mergedMoving == 0)
         #expect(turned.plays == 0)
@@ -583,7 +934,7 @@ final class MergedTurnTests {
 
         let turned = try #require(row(1, in: column))
         #expect(turned.mergedForm == .still)
-        #expect(turned.mergedLayers == 2)
+        #expect(turned.mergedLayers == 1)
         #expect(turned.mergedMoving == 0)
         #expect(turned.plays == 0)
         #expect(tab(made, 1)?.leads == false)
@@ -622,21 +973,10 @@ final class MergedTurnTests {
         #expect(answer["picked"] == nil)
     }
 
-    @Test func theBandsFrontIsAboutOnePointEightTimesTheRestingWashAndNeverAboveTheMost() {
-        for strength in [0.14, 0.22, 0.27, 0.33, 0.36, 0.5, 0.6] {
-            let front = strength + MergedWash.rise(strength) * (1 - strength)
-            #expect(abs(front - min(MergedWash.most, strength * MergedWash.lift)) < 0.0001, "\(strength) \(front)")
-            #expect(front >= strength - 0.0001)
-            #expect(front <= MergedWash.most + 0.0001)
-        }
-        #expect(abs(MergedWash.peak(0.14) - 0.252) < 0.0001)
-        #expect(MergedWash.peak(0.36) == MergedWash.most)
-    }
-
     @Test func aFollowerThatStartsLateShortensItsFillToEndBeforeTheHold() {
         #expect(MergedWash.lasts(elapsed: 0, hold: LiveFolders.hold) == MergedWash.sweep)
-        #expect(MergedWash.lasts(elapsed: 0.18, hold: LiveFolders.hold) == MergedWash.sweep)
-        #expect(abs(MergedWash.lasts(elapsed: 0.27, hold: LiveFolders.hold) - 1.18) < 0.0001)
+        #expect(MergedWash.lasts(elapsed: 0.3, hold: LiveFolders.hold) == MergedWash.sweep)
+        #expect(abs(MergedWash.lasts(elapsed: 0.5, hold: LiveFolders.hold) - 1.45) < 0.0001)
         #expect(MergedWash.lasts(elapsed: 2, hold: LiveFolders.hold) == 0)
         #expect(MergedWash.lasts(elapsed: 0, hold: 0.05) == 0)
     }

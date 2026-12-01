@@ -394,6 +394,7 @@ enum Browsers {
             if closed.count > 10 { closed.removeFirst(closed.count - 10) }
         }
         all.removeAll { $0 === browser }
+        LiveFolders.shared.lookAgain()
         Extensions.shared.detach(browser)
         browser.closeAll()
         ContentView.forget(browser)

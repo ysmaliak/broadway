@@ -22,6 +22,7 @@ final class MergedPullTests {
     private func tearDown() async {
         MergedCrowd.forget()
         LiveFolders.shared.mergedHold = LiveFolders.hold
+        LiveFolders.shared.closedPause = LiveFolders.closedHold
         for folder in LiveFolders.shared.folders { LiveFolders.shared.remove(folder.id) }
         browser.prefs.liveFolders = false
         browser.closeAll()
@@ -177,7 +178,7 @@ final class MergedPullTests {
 
         #expect(shownRow.plays == 1)
         #expect(shownRow.mergedForm == .full)
-        #expect(shownRow.mergedLayers == 2)
+        #expect(shownRow.mergedLayers == 1)
         #expect(shownRow.kitSubviews(of: ChecksMarkView.self).first?.isHidden == false)
         #expect(shownRow.kitSubviews(of: ChecksMarkView.self).first?.merged == true)
         #expect(try #require(row(2, in: column)).plays == 0)
@@ -199,7 +200,7 @@ final class MergedPullTests {
         #expect(shownRow.plays == 0)
         #expect(shownRow.mergedForm == .still)
         #expect(shownRow.mergedMoving == 0)
-        #expect(shownRow.mergedLayers == 2)
+        #expect(shownRow.mergedLayers == 1)
         #expect(shownRow.kitSubviews(of: ChecksMarkView.self).first?.merged == true)
         #expect(item(made, 1)?.label == "Merged")
     }
@@ -263,15 +264,27 @@ final class MergedPullTests {
         #expect(browser.tabs(in: made.id).compactMap(\.liveKey) == [pull(2).key])
     }
 
-    @Test func aPullRequestClosedWithoutMergingKeepsTodaysBehaviour() {
+    @Test func aPullRequestAReadFindsClosedShowsClosedThenLeaves() async throws {
+        LiveFolders.shared.closedPause = 0.05
         let made = prs([pull(1), pull(2)])
 
         LiveFolders.shared.apply(.items([pull(1, label: "Closed"), pull(2)], nil), to: made.id)
         browser.syncLive()
+        let shown = (LiveFolders.shared.closing(pull(1).key), item(made, 1)?.label, tab(made, 1) != nil)
+        let end = Date().addingTimeInterval(3)
+        while Date() < end, item(made, 1) != nil {
+            try await Task.sleep(for: .milliseconds(20))
+            browser.syncLive()
+        }
+        browser.syncLive()
 
+        #expect(shown.0)
+        #expect(shown.1 == "Closed")
+        #expect(shown.2)
+        #expect(item(made, 1) == nil)
+        #expect(tab(made, 1) == nil)
         #expect(!LiveFolders.shared.turning(pull(1).key))
-        #expect(item(made, 1)?.label == "Closed")
-        #expect(tab(made, 1) != nil)
+        #expect(item(made, 2) != nil)
     }
 
     @Test func theBenchMarksALiveRowMergedFromAProbe() async throws {

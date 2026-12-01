@@ -101,7 +101,8 @@ final class PullPageStateTests {
 
         #expect(item(made, 1)?.label == "Closed")
         #expect(item(made, 1)?.draft == nil)
-        #expect(!LiveFolders.shared.turning(pull(1).key))
+        #expect(LiveFolders.shared.closing(pull(1).key))
+        #expect(!LiveFolders.shared.kept(pull(1).key))
     }
 
     @Test func aDraftMadeReadyKeepsTheReviewStateItAlreadyHad() async throws {

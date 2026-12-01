@@ -505,6 +505,7 @@ final class TabRowView: KitHoverView {
     private(set) var mergedForm: MergedForm?
     private(set) var plays = 0
     private(set) var wornAt: CFTimeInterval?
+    private(set) var closedLook = false
     var mergedLayers: Int { wash?.layers.count ?? 0 }
     var mergedBegan: CFTimeInterval? { wash?.began }
     var mergedLasts: CFTimeInterval { wash?.lasts ?? 0 }
@@ -571,6 +572,7 @@ final class TabRowView: KitHoverView {
     func show(_ tab: Tab, in browser: Browser, state: RowState) {
         let changed = self.tab !== tab
         if changed {
+            closedLook = false
             if let old = self.tab { Bench.rowDisappeared(old.id) ; benchShown = false }
             self.tab = tab
             self.browser = browser
@@ -597,6 +599,7 @@ final class TabRowView: KitHoverView {
     func recycle() {
         forget()
         unwash(fading: false)
+        closedLook = false
         StackFoldButton.on(self)?.removeFromSuperview()
         ringTab = nil
         shownTab = nil
@@ -969,6 +972,8 @@ final class TabRowView: KitHoverView {
         let height = state.height
         let hovering = isHovering
         let draft = tab.liveItem?.draft == true
+        let closed = tab.liveItem?.label == PullState.closed
+        if tab.liveItem != nil { closedLook = closed }
         let editing = state.editing
         let repointed = shownTab != ObjectIdentifier(tab)
         shownTab = ObjectIdentifier(tab)
@@ -987,7 +992,7 @@ final class TabRowView: KitHoverView {
         if state.live { liveGround.isHidden = false }
         SelectedLook.dress(liveGround, greys: state.ground.greys, ink: state.ground.ink, picked: picked)
 
-        let tone = draft ? colour.opacity(0.62) : colour
+        let tone = draft || closed ? colour.opacity(0.62) : colour
         blank.tint = colour.base
         blank.opacity = colour.opacity
         flask.tint = colour.base
@@ -1035,7 +1040,7 @@ final class TabRowView: KitHoverView {
             tab.leads = false
             leading = true
         }
-        if showsMark, let item = tab.liveItem, let made = merged ? .passing : item.checks {
+        if showsMark, !closed, let item = tab.liveItem, let made = merged ? .passing : item.checks {
             checks.isHidden = false
             checks.tab = Store.testing ? tab.id : nil
             let tint = ChecksTint.made(made, merged: merged, dark: dark, stops: stops, frame: onFrame, lift: lift)
