@@ -23,7 +23,7 @@ class KitHoverView: NSView {
         super.updateTrackingAreas()
         if let area { removeTrackingArea(area) }
         area = nil
-        guard !inert, !hushed else {
+        guard !inert else {
             hovering = false
             return
         }
@@ -42,7 +42,7 @@ class KitHoverView: NSView {
 
     static func settle(in root: NSView) {
         for view in root.subviews {
-            if let hover = view as? KitHoverView { hover.updateTrackingAreas() }
+            (view as? KitHoverView)?.settleHover()
             settle(in: view)
         }
     }
@@ -80,12 +80,7 @@ class KitHoverView: NSView {
 
     override func viewDidHide() {
         super.viewDidHide()
-        updateTrackingAreas()
-    }
-
-    override func viewDidUnhide() {
-        super.viewDidUnhide()
-        updateTrackingAreas()
+        hovering = false
     }
 
     func hoverChanged() {}
