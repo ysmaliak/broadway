@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""A grouped pull request folder's subheadings on film: a test copy's own window, nothing else.
-
-Build first (`./build.sh`), then `python3 Tests/live_groups_film.py dark LABEL`
-(or light, and a sidebar width and `reduced` after the label). A pull request
-folder grouped by status, in a world of its own, shown so ScreenCaptureKit can
-take that one window. Scenes: Draft folds and unfolds, To review folds and
-unfolds with two groups below it, the pointer comes to Open and leaves, and
-grouping goes off and on. Contact sheets (every frame of the first half
-second, cropped to the sidebar) land in .context/live-groups-film/LABEL/.
-"""
 import hashlib
 import json
 import os
@@ -21,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Tests"))
-import split_view as sv  # noqa: E402
+import split_view as sv
 
 theme = sys.argv[1] if len(sys.argv) > 1 else "dark"
 label = sys.argv[2] if len(sys.argv) > 2 else "now"
@@ -111,11 +101,22 @@ def main():
         number = sv.cmd({"do": "idle", "action": "unhide"})["number"]
         sv.cmd({"do": "idle", "action": "front"})
         time.sleep(0.8)
+        def twice(state):
+            def act():
+                live("stateclick", "PRs", state)
+                time.sleep(0.1)
+                live("stateclick", "PRs", state)
+            return act
+
         scenes = [
             ("fold-draft", lambda: live("stateclick", "PRs", "draft")),
             ("unfold-draft", lambda: live("stateclick", "PRs", "draft")),
             ("fold-review", lambda: live("stateclick", "PRs", "review")),
             ("unfold-review", lambda: live("stateclick", "PRs", "review")),
+            ("turn-fold", twice("review")),
+            ("shut-open", lambda: live("stateclick", "PRs", "open")),
+            ("turn-unfold", twice("open")),
+            ("open-open", lambda: live("stateclick", "PRs", "open")),
             ("hover", lambda: live("statehover", "PRs", "open", "on")),
             ("unhover", lambda: live("statehover", "PRs", "open", "off")),
             ("groups-off", lambda: live("groups", "PRs", "off")),

@@ -544,7 +544,7 @@ def main():
             side = side_of(got, number, REST)
             t.ok("reduced: the ground is there from the first frame", apart(ground_of(got, number, "0.10"), rest) < 0.01,
                  (ground_of(got, number, "0.10"), rest))
-            t.ok("reduced: the ground fades as the row leaves", apart(ground_of(got, number, "left-0.06"), side) > 0.005, (ground_of(got, number, "left-0.06"), side))
+            t.ok("reduced: the row and its ground go at once", apart(ground_of(got, number, "left-0.06"), side) < 0.01, (ground_of(got, number, "left-0.06"), side))
             turn(reduced=None)
             sv.cmd({"do": "space", "action": "look", **TINT})
             for look in ("light", "dark"):

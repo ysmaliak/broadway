@@ -108,7 +108,7 @@ enum CallNotes {
         return floats && !counted(words(el, true));
       }
       function tucked(p, c) {
-        for (var at = p; at && at !== c.parentElement; at = at.parentElement) {
+        for (var at = p; at && at !== c; at = at.parentElement) {
           var s = getComputedStyle(at);
           if (/hidden|clip/.test(s.overflowX + s.overflowY) && (at.offsetWidth <= 1 || at.offsetHeight <= 1)) return true;
           if (/absolute|fixed/.test(s.position) && /rect\\(\\s*0(px)?[\\s,]+0(px)?[\\s,]+0(px)?[\\s,]+0(px)?\\s*\\)/.test(s.clip || '')) return true;

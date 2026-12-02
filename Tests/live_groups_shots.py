@@ -89,7 +89,7 @@ def main():
         tones = {h["state"]: (h["lit"], h["tone"]) for h in prs()["groups"]["heads"]}
         t.ok("hovered, its words step up and the others stay quiet",
              tones["open"][0] and not tones["review"][0] and not tones["draft"][0] and tones["open"][1] != tones["review"][1], tones)
-        shoot("live-groups-hovered-light")
+        shoot("live-groups-hovered-dark")
         live("statehover", "PRs", "open", "off")
         time.sleep(0.4)
         t.ok("the pointer gone, the chevron goes and the words are quiet again",

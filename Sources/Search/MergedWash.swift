@@ -141,8 +141,6 @@ final class MergedWash {
 
     var layers: [CALayer] { canvas.superview == nil ? [] : [fill] }
     var frame: NSRect { canvas.frame }
-    var colour: CGColor? { canvas.superview == nil ? nil : fill.backgroundColor }
-    var radius: CGFloat { canvas.layer?.cornerRadius ?? 0 }
 
     nonisolated static let most = 0.6
     nonisolated static let clearer = 1.2

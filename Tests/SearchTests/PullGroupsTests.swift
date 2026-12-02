@@ -237,9 +237,8 @@ final class PullGroupsFolderTests {
         #expect(browser.visibleTabs(in: browser.tabGroups[index]).contains { $0.id == draft.id })
     }
 
-    @Test func aGroupsRowsFoldShutOneUnderAnotherAndOpenTheSameWay() throws {
+    private func column(_ made: LiveFolder) throws -> (SideColumnView, NSWindow, [Tab]) {
         _ = NSApplication.shared
-        let made = filled()
         let index = try #require(browser.tabGroups.firstIndex { $0.id == made.id })
         browser.tabGroups[index].collapsed = false
         browser.select(try #require(browser.tabs.first { $0.groupID == nil }))
@@ -249,37 +248,99 @@ final class PullGroupsFolderTests {
         browser.window = window
         let column = SideColumnView(browser: browser)
         window.contentView = column
+        column.layoutSubtreeIfNeeded()
+        let open = browser.tabs(in: made.id).filter { ["1", "4"].contains($0.liveKey?.split(separator: "/").last.map(String.init)) }
+        return (column, window, open)
+    }
+
+    private func shown(_ tabs: [Tab], in column: NSView) -> [TabRowView] {
+        tabs.flatMap { tab in column.kitSubviews(of: TabRowView.self).filter { $0.tab?.id == tab.id && $0.window != nil && !$0.pooled } }
+    }
+
+    private func toggle(_ state: PullGroup, _ made: LiveFolder, _ column: NSView) {
+        browser.toggleState(state, in: made.id)
+        column.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+    }
+
+    @Test func aGroupsRowsFoldShutOneUnderAnotherAndOpenTheSameWay() async throws {
+        let made = filled()
+        let (column, window, open) = try column(made)
         defer {
             window.contentView = nil
             window.close()
         }
-        column.layoutSubtreeIfNeeded()
-        let open = browser.tabs(in: made.id).filter { ["1", "4"].contains($0.liveKey?.split(separator: "/").last.map(String.init)) }
-        let before = open.compactMap { tab in column.kitSubviews(of: TabRowView.self).first { $0.tab?.id == tab.id && $0.window != nil } }
+        let before = shown(open, in: column)
         let pitch = before.count == 2 ? abs(before[1].frame.minY - before[0].frame.minY) : 0
 
-        browser.toggleState(.open, in: made.id)
-        column.layoutSubtreeIfNeeded()
-        CATransaction.flush()
+        toggle(.open, made, column)
         let rise = before.map { ($0.layer?.animation(forKey: "retire.transform") as? CABasicAnimation)?.toValue as? NSValue }
         let masked = before.map { $0.layer?.mask != nil }
-
-        browser.toggleState(.open, in: made.id)
-        column.layoutSubtreeIfNeeded()
-        CATransaction.flush()
-        let after = open.compactMap { tab in
-            column.kitSubviews(of: TabRowView.self).first { $0.tab?.id == tab.id && $0.layer?.animation(forKey: "enter.opacity") != nil }
+        let end = CACurrentMediaTime() + 3
+        while CACurrentMediaTime() < end, before.contains(where: { $0.superview != nil }) {
+            try await Task.sleep(for: .milliseconds(20))
         }
+        let gone = before.allSatisfy { $0.superview == nil }
+
+        toggle(.open, made, column)
+        let after = shown(open, in: column)
         let fall = after.map { ($0.layer?.animation(forKey: "enter.transform") as? CABasicAnimation)?.fromValue as? NSValue }
 
         #expect(pitch > 0)
         #expect(masked == [true, true])
         #expect(rise.first ?? nil == nil)
         #expect(abs(abs(rise.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
+        #expect(gone)
         #expect(after.count == 2)
-        #expect(after.allSatisfy { $0.layer?.mask != nil })
+        #expect(after.allSatisfy { $0.layer?.mask != nil && $0.layer?.animation(forKey: "enter.opacity") != nil })
         #expect(fall.first ?? nil == nil)
         #expect(abs(abs(fall.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
+    }
+
+    @Test func aFoldTurnedBackHalfwayOpensTheSameRowsAgain() throws {
+        let made = filled()
+        let (column, window, open) = try column(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let before = shown(open, in: column)
+
+        toggle(.open, made, column)
+        toggle(.open, made, column)
+        let after = shown(open, in: column)
+
+        #expect(before.count == 2)
+        #expect(after.count == 2)
+        #expect(zip(before, after).allSatisfy { $0 === $1 })
+        #expect(after.allSatisfy { $0.layer?.animation(forKey: "retire.opacity") == nil && $0.layer?.animation(forKey: "enter.opacity") != nil })
+        #expect(after.allSatisfy { $0.isAccessibilityElement() })
+
+        toggle(.open, made, column)
+
+        #expect(before.allSatisfy { $0.layer?.animation(forKey: "retire.opacity") != nil && $0.layer?.animation(forKey: "enter.opacity") == nil })
+    }
+
+    @Test func theFrontRowStaysWhileTheRestOfItsGroupFoldsShut() throws {
+        let made = filled()
+        let (column, window, open) = try column(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        browser.select(open[1])
+        column.layoutSubtreeIfNeeded()
+        let before = shown(open, in: column)
+
+        toggle(.open, made, column)
+
+        #expect(before.count == 2)
+        #expect(before.first?.layer?.mask != nil)
+        #expect(before.first?.layer?.animation(forKey: "retire.opacity") != nil)
+        #expect(before.last?.layer?.mask == nil)
+        #expect(before.last?.layer?.animation(forKey: "retire.opacity") == nil)
+        #expect(before.last?.isAccessibilityElement() == true)
+        #expect(browser.visibleTabs(in: try #require(browser.tabGroups.first { $0.id == made.id })).contains { $0.id == open[1].id })
     }
 
     @Test func aSubheadingOpensItsFoldersMenu() throws {

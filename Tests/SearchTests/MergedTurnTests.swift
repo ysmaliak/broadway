@@ -761,7 +761,7 @@ final class MergedTurnTests {
         #expect(tab(made, 1) == nil)
     }
 
-    @Test func underReduceMotionALeavingWashedRowLeavesOnlyItsGroundToFade() async throws {
+    @Test func underReduceMotionALeavingWashedRowGoesAtOnce() async throws {
         Store.settings.set(true, forKey: "motion.testReduced")
         LiveFolders.shared.mergedHold = 0.05
         let made = prs([pull(1), pull(2)])
@@ -773,24 +773,22 @@ final class MergedTurnTests {
         browser.select(try #require(tab(made, 2)))
         settle(column)
         let turned = try #require(row(1, in: column))
+        let home = turned.superview
 
         merge(1, column: column)
         let worn = turned.mergedForm
-        let home = turned.superview
+        var faded = false
         let end = CACurrentMediaTime() + 2
         while CACurrentMediaTime() < end, !turned.pooled {
             settle(column)
+            if turned.layer?.animation(forKey: "retire.opacity") != nil { faded = true }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let ground = home?.subviews.compactMap { $0 as? MergedCanvas }.first
-        let fading = ground?.layer?.animation(forKey: "retire.opacity") as? CABasicAnimation
-        try await Task.sleep(for: .milliseconds(400))
 
         #expect(worn == .still)
+        #expect(!faded)
         #expect(turned.pooled)
-        #expect(fading?.duration == MergedWash.fade)
-        #expect(ground != nil)
-        #expect(ground?.superview == nil)
+        #expect(home?.subviews.contains { $0 is MergedCanvas } == false)
         #expect(turned.alphaValue == 1)
         #expect(turned.mergedTraces == 0)
         #expect(tab(made, 1) == nil)
