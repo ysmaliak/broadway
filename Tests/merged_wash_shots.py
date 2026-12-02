@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,8 @@ SLACK = 6
 BLUR = 0.02
 SIGN = 1
 KEPT = [0.1, 0.4, 0.8, 1.2, 1.6, 2.0, 3.0]
+AWAY = [0.02, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.4, 0.6, 1.0]
+ONLY = os.environ.get("WASH_ONLY", "")
 TINT = {"custom": "3139FB", "intensity": 2.0, "glass": False, "transparency": 0, "grain": 0}
 PALE = {"custom": "FFD3E0", "intensity": 1.0, "glass": False, "transparency": 0, "grain": 0}
 SCALE = 2
@@ -257,6 +260,43 @@ def fronts(label, got, numbers):
     return seen
 
 
+def departure(label, got, number, picked, below):
+    x, y, w, h = got["rows"][ms.url(number)]
+    under = got["rows"][ms.url(below)]
+    moments = [f"{m:.2f}" for m in AWAY]
+    track = []
+    for moment in moments:
+        rows = said_at(got, moment)
+        shot = next((f for f in got["frames"] if f["name"] == moment), {})
+        track.append({"t": shot.get("t"), "below": rows.get(ms.url(below), {}).get("y"), "merged": rows.get(ms.url(number), {}).get("shown"),
+                      "leaving": rows.get(ms.url(below), {}).get("leaving", []),
+                      "alpha": rows.get(ms.url(number), {}).get("alpha"), "picked": rows.get(ms.url(picked), {}).get("live"),
+                      "ground": ground_of(got, number, moment), "side": side_of(got, number, moment)})
+    for moment in ["before"] + moments:
+        cell = crop(got, f"{label}-away", moment, number)
+        if cell:
+            AWAYCELLS.append((f"{label} away {moment}", cell))
+    start, end = under[1], y
+    ys = [p["below"] for p in track if p["below"] is not None and p["below"] >= 0]
+    between = [v for v in ys if min(start, end) + 1 < v < max(start, end) - 1]
+    t.ok(f"{label}: the row below closes the gap", ys and abs(ys[-1] - end) < 1.5, (start, end, ys))
+    t.ok(f"{label}: the row below glides up over several frames, not in one jump", len(between) >= 2, (start, end, ys))
+    t.ok(f"{label}: the picked row is selected from the first frame", track[0]["picked"], track)
+    going = [(p["below"], g) for p in track for g in p["leaving"] if p["below"] is not None and p["below"] >= 0]
+    t.ok(f"{label}: the merged row is seen leaving", len(going) >= 2, track)
+    t.ok(f"{label}: the row below never runs over the leaving row", all(g["y"] + g["h"] <= b + 1.5 or g["alpha"] <= 0.1 for b, g in going),
+         [(b, g) for b, g in going])
+    folding = [g for _, g in going if 1 < g["h"] < h - 1]
+    t.ok(f"{label}: the leaving row folds shut over several frames", len(folding) >= 2 and any(g["h"] < 0.4 * h and g["alpha"] > 0.05 for g in folding),
+         [g for _, g in going])
+    fades = [g["alpha"] for _, g in going]
+    t.ok(f"{label}: the leaving row fades as it folds", fades == sorted(fades, reverse=True) and min(fades) < 0.9, fades)
+    return {"track": track, "from": start, "to": end}
+
+
+AWAYCELLS = []
+
+
 def said_at(got, moment):
     shot = next((f for f in got["frames"] if f["name"] == moment), None)
     return {row["url"]: row for row in (shot or {}).get("rows", [])}
@@ -323,12 +363,14 @@ def main():
         opened = []
 
         def kept_scene(look):
+            nonlocal width
             label = f"open-{look}"
             n, _ = seed()
             number = n + 2
             sv.cmd({"do": "select", "id": tab_of(number)})
             time.sleep(1.5)
-            got = frames(label, [number], number, times=KEPT, after=[])
+            got = frames(label, [number], number, times=KEPT, after=[], **({"via": "page"} if look == "dark" else {}))
+            width = got["size"][0]
             last = f"{KEPT[-1]:.2f}"
             row = said_at(got, last).get(ms.url(number), {})
             t.ok(f"{label}: the open row is still there and merged after the hold",
@@ -336,6 +378,11 @@ def main():
             t.ok(f"{label}: the open row is not let go while its tab is open", got["left"] == -1, got["left"])
             full, rest = ground_of(got, number, REST), ground_of(got, number, last)
             t.ok(f"{label}: the purple at rest is the end of the sweep", apart(full, rest) < 0.01, (full, rest))
+            got["numbers"] = [number]
+            said.setdefault("fronts", {})[label] = fronts(label, got, [number])
+            x, y, w, h = got["rows"][ms.url(number)]
+            mid, _ = front_of(got, number, "0.40")
+            t.ok(f"{label}: the open row is part filled at 0.40 s, not purple all at once", mid is not None and SLACK < mid < w - SLACK, (mid, w))
             for moment in ["before"] + [f"{m:.2f}" for m in KEPT]:
                 opened.append((f"{label} {moment}", crop(got, label, moment, number)))
             def leaves():
@@ -355,10 +402,37 @@ def main():
                 t.ok(f"{label}: the row leaves once its tab goes to another page", gone, sorted(ms.rows()))
                 sv.cmd({"do": "select", "id": tab_of(n + 1)})
             else:
-                sv.cmd({"do": "select", "id": tab_of(n + 1)})
+                away = frames(f"{label}-away", [], number, extra=[n + 1, n + 3], times=AWAY, after=[], pick=tab_of(n + 1))
                 gone = leaves()
                 t.ok(f"{label}: the row leaves once another tab is picked", gone, sorted(ms.rows()))
+                said["scenes"][f"{label}-away"] = departure(label, away, number, n + 1, n + 3)
             said["scenes"][label] = {"left": got["left"], "rest": row, "gone": gone}
+
+        def unseen_scene():
+            label = "open-unseen"
+            n, _ = seed()
+            number = n + 2
+            sv.cmd({"do": "select", "id": tab_of(number)})
+            time.sleep(1.5)
+            got = frames(label, [number], number, times=KEPT, after=[], sight=False, seen=0.3)
+            turn(sight=True)
+            x, y, w, h = got["rows"][ms.url(number)]
+            seen = {}
+            for moment in ["0.10", "0.40", "0.80", "2.00"]:
+                row = said_at(got, moment).get(ms.url(number), {})
+                seen[moment] = {"front": front_of(got, number, moment)[0], "form": row.get("form"), "began": row.get("began"),
+                                "lasts": row.get("lasts"), "plays": row.get("plays")}
+            t.ok(f"{label}: unseen, the open row waits in its merged look", seen["0.10"]["form"] == "still", seen)
+            t.ok(f"{label}: once seen, the open row plays the sweep from the start",
+                 seen["0.80"]["form"] == "full" and 0.3 <= seen["0.80"]["began"] <= 0.45 and seen["0.80"]["lasts"] == 1.6, seen)
+            mid = seen["0.80"]["front"]
+            t.ok(f"{label}: once seen, the open row is part filled, not purple all at once", mid is not None and SLACK < mid < w - SLACK, seen)
+            t.ok(f"{label}: the late sweep ends fully washed", seen["2.00"]["front"] is not None and seen["2.00"]["front"] >= w - SLACK, seen)
+            for moment in ["before", "0.10", "0.40", "0.80", "1.20", "2.00"]:
+                opened.append((f"{label} {moment}", crop(got, label, moment, number)))
+            said["scenes"][label] = seen
+            sv.cmd({"do": "select", "id": tab_of(n + 1)})
+            time.sleep(1)
 
         clear = {}
 
@@ -385,59 +459,64 @@ def main():
         for look in ("light", "dark"):
             sv.cmd({"do": "ui", "look": look})
             time.sleep(0.5)
-            got = scene(f"plain-{look}", [2], ["full"])
-            said.setdefault("fronts", {})[f"plain-{look}"] = fronts(f"plain-{look}", got, got["numbers"])
-            measure(f"plain-{look}", got, None)
-            got = scene(f"selected-{look}", [2], ["full"], before=lambda n: turn(lit=ms.url(n + 2)))
-            said["fronts"][f"selected-{look}"] = fronts(f"selected-{look}", got, got["numbers"])
-            measure(f"selected-{look}", got, f"plain-{look}")
-            got = scene(f"stack-{look}", [6], ["full", "follow", "follow"], around=5, also=[4])
-            n = got["numbers"][0] - 6
-            said["fronts"][f"stack-{look}"] = fronts(f"stack-{look}", got, [n + 6, n + 5, n + 4])
-            boxes = sorted((got["rows"][ms.url(n + k)] for k in (6, 5, 4)), key=lambda b: b[1])
-            gaps = [round(lower[1] - (upper[1] + upper[3]), 2) for upper, lower in zip(boxes, boxes[1:])]
-            t.ok(f"stack-{look}: the three rows keep the list's gap", all(2.5 <= g <= 3.5 for g in gaps), gaps)
-            side = side_of(got, n + 6, REST)
-            seams = [pixel(got, REST, b[0] + b[2] / 2, b[1] + b[3] + 1.5) for b in boxes[:2]]
-            t.ok(f"stack-{look}: the sidebar shows between the washed rows", all(apart(s, side) < 0.02 for s in seams), (seams, side))
-            frames_of = {f["name"]: {row["url"]: row for row in f["rows"]} for f in got["frames"]}
-            started = [next((m for m in MOMENTS[1:] if frames_of.get(m, {}).get(ms.url(n + k), {}).get("form")), None) for k in (6, 5, 4)]
-            t.ok(f"stack-{look}: the rows turn from the top down", all(s is not None for s in started)
-                 and [MOMENTS.index(s) for s in started] == sorted(MOMENTS.index(s) for s in started), started)
-            mid = [front_of(got, n + k, "0.40")[0] for k in (6, 5, 4)]
-            t.ok(f"stack-{look}: mid-cascade the top row is further on than the bottom one",
-                 None not in mid and mid[0] > mid[2], mid)
+            if ONLY != "open":
+                got = scene(f"plain-{look}", [2], ["full"])
+                said.setdefault("fronts", {})[f"plain-{look}"] = fronts(f"plain-{look}", got, got["numbers"])
+                measure(f"plain-{look}", got, None)
+                got = scene(f"selected-{look}", [2], ["full"], before=lambda n: turn(lit=ms.url(n + 2)))
+                said["fronts"][f"selected-{look}"] = fronts(f"selected-{look}", got, got["numbers"])
+                measure(f"selected-{look}", got, f"plain-{look}")
+                got = scene(f"stack-{look}", [6], ["full", "follow", "follow"], around=5, also=[4])
+                n = got["numbers"][0] - 6
+                said["fronts"][f"stack-{look}"] = fronts(f"stack-{look}", got, [n + 6, n + 5, n + 4])
+                boxes = sorted((got["rows"][ms.url(n + k)] for k in (6, 5, 4)), key=lambda b: b[1])
+                gaps = [round(lower[1] - (upper[1] + upper[3]), 2) for upper, lower in zip(boxes, boxes[1:])]
+                t.ok(f"stack-{look}: the three rows keep the list's gap", all(2.5 <= g <= 3.5 for g in gaps), gaps)
+                side = side_of(got, n + 6, REST)
+                seams = [pixel(got, REST, b[0] + b[2] / 2, b[1] + b[3] + 1.5) for b in boxes[:2]]
+                t.ok(f"stack-{look}: the sidebar shows between the washed rows", all(apart(s, side) < 0.02 for s in seams), (seams, side))
+                frames_of = {f["name"]: {row["url"]: row for row in f["rows"]} for f in got["frames"]}
+                started = [next((m for m in MOMENTS[1:] if frames_of.get(m, {}).get(ms.url(n + k), {}).get("form")), None) for k in (6, 5, 4)]
+                t.ok(f"stack-{look}: the rows turn from the top down", all(s is not None for s in started)
+                     and [MOMENTS.index(s) for s in started] == sorted(MOMENTS.index(s) for s in started), started)
+                mid = [front_of(got, n + k, "0.40")[0] for k in (6, 5, 4)]
+                t.ok(f"stack-{look}: mid-cascade the top row is further on than the bottom one",
+                     None not in mid and mid[0] > mid[2], mid)
             kept_scene(look)
         sv.cmd({"do": "ui", "look": "light"})
         time.sleep(0.5)
-        scene("hovered", [2], ["full"], moments=few, before=lambda n: sv.cmd({"do": "rowhover", "id": tab_of(n + 2), "on": True}))
-        scene("three", [1, 2, 3], ["full", "quiet", "quiet"], moments=few)
-        turn(reduced=True)
-        got = scene("reduced", [2], ["still"], moments=few)
-        number = got["numbers"][0]
-        rest = ground_of(got, number, REST)
-        side = side_of(got, number, REST)
-        t.ok("reduced: the ground is there from the first frame", apart(ground_of(got, number, "0.10"), rest) < 0.01,
-             (ground_of(got, number, "0.10"), rest))
-        t.ok("reduced: the row fades as it leaves", apart(ground_of(got, number, "left-0.06"), side) > 0.005, (ground_of(got, number, "left-0.06"), side))
-        turn(reduced=None)
-        sv.cmd({"do": "space", "action": "look", **TINT})
-        for look in ("light", "dark"):
-            sv.cmd({"do": "ui", "look": look})
-            time.sleep(0.6)
-            measure(f"tinted-{look}", scene(f"tinted-{look}", [2], ["full"]), None)
-            measure(f"tinted-selected-{look}", scene(f"tinted-selected-{look}", [2], ["full"], before=lambda n: turn(lit=ms.url(n + 2))), f"tinted-{look}")
-        sv.cmd({"do": "space", "action": "look", **PALE})
-        sv.cmd({"do": "ui", "look": "light"})
-        time.sleep(0.6)
-        measure("pale-light", scene("pale-light", [2], ["full"]), None)
-        measure("pale-selected-light", scene("pale-selected-light", [2], ["full"], before=lambda n: turn(lit=ms.url(n + 2))), "pale-light")
-        said["clear"] = clear
-        ordered = [c for c in cells if c[0].startswith(("plain-", "tinted-", "selected-", "stack-", "pale-"))]
-        t.ok("a contact sheet of the turn on four grounds", sheet(OUT / "sheet-turn.png", len(MOMENTS), ordered, width))
-        rest = [c for c in cells if not c[0].startswith(("plain-", "tinted-", "selected-", "stack-", "pale-"))]
-        t.ok("a contact sheet of the other rows", sheet(OUT / "sheet-rows.png", len(few), rest, width))
+        unseen_scene()
         t.ok("a contact sheet of the open rows", sheet(OUT / "sheet-open.png", len(KEPT) + 1, opened, width))
+        if AWAYCELLS:
+            t.ok("a contact sheet of the open row leaving", sheet(OUT / "sheet-away.png", len(AWAY) + 1, AWAYCELLS, width))
+        if ONLY != "open":
+            scene("hovered", [2], ["full"], moments=few, before=lambda n: sv.cmd({"do": "rowhover", "id": tab_of(n + 2), "on": True}))
+            scene("three", [1, 2, 3], ["full", "quiet", "quiet"], moments=few)
+            turn(reduced=True)
+            got = scene("reduced", [2], ["still"], moments=few)
+            number = got["numbers"][0]
+            rest = ground_of(got, number, REST)
+            side = side_of(got, number, REST)
+            t.ok("reduced: the ground is there from the first frame", apart(ground_of(got, number, "0.10"), rest) < 0.01,
+                 (ground_of(got, number, "0.10"), rest))
+            t.ok("reduced: the row fades as it leaves", apart(ground_of(got, number, "left-0.06"), side) > 0.005, (ground_of(got, number, "left-0.06"), side))
+            turn(reduced=None)
+            sv.cmd({"do": "space", "action": "look", **TINT})
+            for look in ("light", "dark"):
+                sv.cmd({"do": "ui", "look": look})
+                time.sleep(0.6)
+                measure(f"tinted-{look}", scene(f"tinted-{look}", [2], ["full"]), None)
+                measure(f"tinted-selected-{look}", scene(f"tinted-selected-{look}", [2], ["full"], before=lambda n: turn(lit=ms.url(n + 2))), f"tinted-{look}")
+            sv.cmd({"do": "space", "action": "look", **PALE})
+            sv.cmd({"do": "ui", "look": "light"})
+            time.sleep(0.6)
+            measure("pale-light", scene("pale-light", [2], ["full"]), None)
+            measure("pale-selected-light", scene("pale-selected-light", [2], ["full"], before=lambda n: turn(lit=ms.url(n + 2))), "pale-light")
+            said["clear"] = clear
+            ordered = [c for c in cells if c[0].startswith(("plain-", "tinted-", "selected-", "stack-", "pale-"))]
+            t.ok("a contact sheet of the turn on four grounds", sheet(OUT / "sheet-turn.png", len(MOMENTS), ordered, width))
+            rest = [c for c in cells if not c[0].startswith(("plain-", "tinted-", "selected-", "stack-", "pale-"))]
+            t.ok("a contact sheet of the other rows", sheet(OUT / "sheet-rows.png", len(few), rest, width))
         said["width"] = width
     finally:
         sv.finish()

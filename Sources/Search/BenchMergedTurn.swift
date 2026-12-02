@@ -45,6 +45,8 @@ enum BenchMergedTurn {
         let urls = (request["turn"] as? [String] ?? []).compactMap(URL.init(string:)).filter(PullPageRelay.pull)
         let times = ((request["times"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []).sorted()
         let after = ((request["after"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []).sorted()
+        let ref = (request["pick"] as? String ?? "").lowercased()
+        let pick = ref.isEmpty ? nil : browser.tabs.first { $0.id.uuidString.lowercased().hasPrefix(ref) }
         let scale = CGFloat((request["scale"] as? NSNumber)?.doubleValue ?? 2)
         let tall = (request["height"] as? NSNumber).map { CGFloat($0.doubleValue) }
         var rect = column.convert(column.bounds, to: frame)
@@ -63,10 +65,25 @@ enum BenchMergedTurn {
         var shots: [(said: [String: Any], picture: NSBitmapImageRep?)] = []
         let dark = column.kitDark
         var start = CACurrentMediaTime()
+        func leaving() -> [[String: Double]] {
+            frame.kitSubviews(of: TabRowView.self).compactMap { view -> [String: Double]? in
+                guard let layer = view.layer, layer.value(forKey: "leaving") != nil, let parent = view.superview else { return nil }
+                let shown = layer.presentation() ?? layer
+                let box = parent.convert(shown.frame, to: frame)
+                let mask = layer.mask.map { $0.presentation() ?? $0 }
+                return ["y": Double(rect.maxY - box.maxY), "h": Double(min(box.height, mask?.bounds.height ?? .infinity)), "alpha": Double(shown.opacity)]
+            }
+        }
         func facts() -> [[String: Any]] {
             watched.map { url in
                 let shown = row(url, in: frame, browser: browser)
-                return ["url": url.absoluteString, "shown": shown != nil, "plays": shown?.plays ?? 0, "arrivals": shown?.arrivals ?? 0,
+                let box = shown.flatMap { view -> NSRect? in
+                    guard let layer = view.layer, let parent = view.superview else { return nil }
+                    return parent.convert((layer.presentation() ?? layer).frame, to: frame)
+                }
+                return ["url": url.absoluteString, "shown": shown != nil, "leaving": leaving(), "y": box.map { Double(rect.maxY - $0.maxY) } ?? -1,
+                        "alpha": shown?.layer.map { Double(($0.presentation() ?? $0).opacity) } ?? -1,
+                        "live": shown?.state.live ?? false, "plays": shown?.plays ?? 0, "arrivals": shown?.arrivals ?? 0,
                         "form": shown?.mergedForm?.rawValue ?? "", "drawn": shown?.mergedLayers ?? 0,
                         "began": shown?.mergedBegan.map { $0 - start } ?? -1, "lasts": shown?.mergedLasts ?? 0,
                         "merging": LiveFolders.shared.turning(url.absoluteString)]
@@ -77,8 +94,17 @@ enum BenchMergedTurn {
         }
         shoot("before", at: -1)
         start = CACurrentMediaTime()
-        for url in urls { LiveFolders.shared.pageMerged(url, space: browser.spaceID) }
-        if !urls.isEmpty { browser.syncLive() }
+        if let pick { browser.select(pick) }
+        if request["via"] as? String == "page" {
+            for url in urls {
+                if let tab = browser.tabs.first(where: { $0.liveKey.map(LiveIdentity.of) == LiveIdentity.of(url.absoluteString) }) {
+                    browser.livePullState(tab, at: url, said: .merged)
+                }
+            }
+        } else {
+            for url in urls { LiveFolders.shared.pageMerged(url, space: browser.spaceID) }
+            if !urls.isEmpty { browser.syncLive() }
+        }
         frame.layoutSubtreeIfNeeded()
         CATransaction.flush()
         let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "merged turn frames")
@@ -98,15 +124,21 @@ enum BenchMergedTurn {
                     "hold": LiveFolders.shared.mergedHold, "dark": dark])
         }
         guard !times.isEmpty else { return finish() }
+        var seenAt = (request["seen"] as? NSNumber)?.doubleValue
         var due = times
-        var late = urls.isEmpty ? [] : after
-        let lead = urls.first?.absoluteString
+        var late = urls.isEmpty && pick == nil ? [] : after
+        let lead = urls.first?.absoluteString ?? (pick == nil ? nil : watched.first?.absoluteString)
         let last = (times.last ?? 0) + LiveFolders.shared.mergedHold + 3
         let clock = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
         clock.schedule(deadline: .now(), repeating: .milliseconds(4), leeway: .milliseconds(1))
         clock.setEventHandler {
             MainActor.assumeIsolated {
                 let now = CACurrentMediaTime() - start
+                if let at = seenAt, now >= at {
+                    seenAt = nil
+                    browser.sightForBench = true
+                    NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+                }
                 while let next = due.first, now >= next {
                     due.removeFirst()
                     shoot(String(format: "%.2f", next), at: now)
