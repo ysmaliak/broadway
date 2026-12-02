@@ -61,10 +61,26 @@ enum CallNotes {
         return !el || el === document.body || el === document.documentElement || el.hasAttribute('data-broadway-tiles-path')
           || el.hasAttribute('data-broadway-tiles-grid') || el.hasAttribute('data-broadway-tiles-screen');
       }
+      function opacity(color) {
+        if (!color || /transparent/.test(color)) return 0;
+        var slash = /\\/\\s*([\\d.]+)(%?)\\s*\\)/.exec(color);
+        if (slash) return parseFloat(slash[1]) / (slash[2] ? 100 : 1);
+        var m = /rgba?\\(([^)]+)\\)/.exec(color);
+        if (m) {
+          var parts = m[1].split(/[\\s,]+/).filter(Boolean);
+          return parts.length > 3 ? parseFloat(parts[3]) : 1;
+        }
+        return /\\w\\(/.test(color) ? 1 : 0;
+      }
+      function shadowed(shadow) {
+        if (!shadow || shadow === 'none') return false;
+        return shadow.split(/,(?![^(]*\\))/).some(function (one) {
+          var sizes = (one.replace(/rgba?\\([^)]*\\)/g, '').match(/-?[\\d.]+px/g) || []).map(parseFloat);
+          return opacity(one) > 0.05 && sizes.some(function (n) { return Math.abs(n) > 0.5; });
+        });
+      }
       function painted(css) {
-        var m = /rgba?\\(([^)]+)\\)/.exec(css.backgroundColor || ''), alpha = 0;
-        if (m) { var parts = m[1].split(','); alpha = parts.length > 3 ? parseFloat(parts[3]) : 1; }
-        return alpha > 0.5 || (css.backgroundImage || 'none') !== 'none' || (css.boxShadow || 'none') !== 'none';
+        return opacity(css.backgroundColor) > 0.5 || (css.backgroundImage || 'none') !== 'none' || shadowed(css.boxShadow);
       }
       function sized(el) {
         var w = el.offsetWidth, h = el.offsetHeight;
@@ -89,10 +105,10 @@ enum CallNotes {
           if (n < 8 && (/fixed|absolute|sticky/.test(c.position) || at.hasAttribute('data-broadway-tiles-lift'))) floats = true;
           if (/auto|scroll/.test(c.overflowY) && at.scrollHeight > at.clientHeight + 1) return false;
         }
-        return floats;
+        return floats && !counted(words(el, true));
       }
-      function said(c) {
-        var walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+      function words(c, any) {
+        var walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT), text = '';
         for (var t = walk.nextNode(); t; t = walk.nextNode()) {
           if (!/\\S/.test(t.nodeValue)) continue;
           var p = t.parentElement;
@@ -100,21 +116,29 @@ enum CallNotes {
           var quiet = p.closest('[aria-hidden=true],svg');
           if (quiet && c.contains(quiet)) continue;
           var css = getComputedStyle(p);
-          if (css.visibility !== 'visible' || /symbol|icon/i.test(css.fontFamily) || !p.getClientRects().length) continue;
+          if (/symbol|icon/i.test(css.fontFamily) || !p.getClientRects().length) continue;
+          var r = p.getBoundingClientRect();
+          if (r.width <= 1 || r.height <= 1) continue;
+          if (any) { text += ' ' + t.nodeValue; continue; }
+          if (css.visibility !== 'visible') continue;
           var faded = false;
           for (var at = p; at && at !== c.parentElement; at = at.parentElement) {
             if (parseFloat(getComputedStyle(at).opacity) < 0.05) { faded = true; break; }
           }
-          if (!faded) return true;
+          if (!faded) text += ' ' + t.nodeValue;
         }
-        return false;
+        return text;
+      }
+      function counted(text) {
+        return /\\S/.test(text) && !/[^\\s\\d.,:;+\\-\\/#()%·•…]/.test(text);
       }
       function live(c) {
         if (!c.isConnected || !c.getClientRects().length) return false;
         var css = getComputedStyle(c);
         if (css.visibility !== 'visible' || css.display === 'none') return false;
         for (var at = c; at && !edge(at); at = at.parentElement) if (parseFloat(getComputedStyle(at).opacity) < 0.05) return false;
-        return said(c);
+        var text = words(c);
+        return /\\S/.test(text) && !counted(text);
       }
       function message(c) {
         if (c.querySelector('[aria-label*=reply i],[aria-label*=message i],[aria-label*=chat i]')) return true;
