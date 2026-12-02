@@ -193,32 +193,46 @@ enum TabsBench {
                 "peek": browser.peekTab?.address?.absoluteString ?? ""].merging(extra) { $1 })
     }
 
-    static let groupedRows: [LiveItem] = {
-        func row(_ number: Int, _ title: String, _ author: String, _ list: PullList, label: String? = nil, checks: LiveChecks? = nil,
-                 draft: Bool = false, stack: Int? = nil) -> LiveItem {
-            var item = LiveItem(key: "https://github.com/garden/shed/pull/\(number)", title: title, label: label ?? list.label, author: author,
-                                checks: checks, list: list)
-            item.on = [list]
-            item.draft = draft ? true : nil
-            if let stack {
-                item.stack = LiveStack(position: stack, count: 3)
-                item.branch = LiveBranch(repository: "garden/shed", base: "b\(stack - 1)", head: "b\(stack)")
-            }
-            return item
+    private static func groupedRow(_ number: Int, _ title: String, _ author: String, _ list: PullList, label: String? = nil,
+                                   checks: LiveChecks? = nil, draft: Bool = false, stack: Int? = nil) -> LiveItem {
+        var item = LiveItem(key: "https://github.com/garden/shed/pull/\(number)", title: title, label: label ?? list.label, author: author,
+                            checks: checks, list: list)
+        item.on = [list]
+        item.draft = draft ? true : nil
+        if let stack {
+            item.stack = LiveStack(position: stack, count: 3)
+            item.branch = LiveBranch(repository: "garden/shed", base: "b\(stack - 1)", head: "b\(stack)")
         }
-        return [
-            row(31, "Speed up tab restore", "dana", .reviewRequests, checks: .pending),
-            row(32, "Cache icons per space", "sam", .created, label: PullState.approved, checks: .passing),
-            row(33, "Try a lighter history index", "sam", .drafts, checks: .pending, draft: true),
-            row(34, "Remember zoom per site", "lee", .changed, checks: .passing),
-            row(35, "Trim history on quit", "sam", .needsAction, checks: .failing),
-            row(36, "Shed - Show the shelf beside the list", "sam", .created, label: "Waiting", checks: .pending, stack: 3),
-            row(37, "Shed - Keep shelves in the store", "sam", .created, label: "Waiting", checks: .passing, stack: 2),
-            row(38, "Shed - Add the model", "sam", .created, label: PullState.approved, checks: .passing, stack: 1),
-            row(39, "Keep focus after a split closes", "dana", .teamReviews, checks: .failing),
-            row(40, "Sketch reader settings", "sam", .created, label: PullState.draft, draft: true),
-        ]
-    }()
+        return item
+    }
+
+    static func groupedRows(changed change: String?) -> [LiveItem]? {
+        var rows: [LiveItem] = groupedRows
+        switch change {
+        case nil: break
+        case "ready":
+            guard let index = rows.firstIndex(where: { $0.key.hasSuffix("/33") }) else { return nil }
+            rows[index] = groupedRow(33, "Try a lighter history index", "sam", .created, label: "Waiting", checks: .pending)
+        case "fewer": rows.removeAll { $0.key.hasSuffix("/34") }
+        case "more": rows.insert(groupedRow(41, "Open links beside the page", "lee", .reviewRequests, checks: .passing), at: 0)
+        case "undrafted": rows.removeAll { $0.draft == true }
+        default: return nil
+        }
+        return rows
+    }
+
+    static let groupedRows: [LiveItem] = [
+        groupedRow(31, "Speed up tab restore", "dana", .reviewRequests, checks: .pending),
+        groupedRow(32, "Cache icons per space", "sam", .created, label: PullState.approved, checks: .passing),
+        groupedRow(33, "Try a lighter history index", "sam", .drafts, checks: .pending, draft: true),
+        groupedRow(34, "Remember zoom per site", "lee", .changed, checks: .passing),
+        groupedRow(35, "Trim history on quit", "sam", .needsAction, checks: .failing),
+        groupedRow(36, "Shed - Show the shelf beside the list", "sam", .created, label: "Waiting", checks: .pending, stack: 3),
+        groupedRow(37, "Shed - Keep shelves in the store", "sam", .created, label: "Waiting", checks: .passing, stack: 2),
+        groupedRow(38, "Shed - Add the model", "sam", .created, label: PullState.approved, checks: .passing, stack: 1),
+        groupedRow(39, "Keep focus after a split closes", "dana", .teamReviews, checks: .failing),
+        groupedRow(40, "Sketch reader settings", "sam", .created, label: PullState.draft, draft: true),
+    ]
 
     private static func live(_ args: [String], browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
         let live = LiveFolders.shared
@@ -381,7 +395,10 @@ enum TabsBench {
                     LiveItem(key: "https://github.com/acme/rocket/pull/\(number)", title: title, author: author, list: .created)
                 }, nil), to: folder.id)
             case "grouped":
-                live.apply(.items(Self.groupedRows, nil), to: folder.id)
+                guard let rows = Self.groupedRows(changed: args.count == 4 ? args[3] : nil) else {
+                    answer(["error": "live force NAME grouped [ready|fewer|more|undrafted]"]); return
+                }
+                live.apply(.items(rows, nil), to: folder.id)
             default: answer(["error": "live force NAME waiting|fine|signIn|failed|offline|limited|unread|old|more|rows|grouped"]); return
             }
             browser.syncLive()

@@ -44,6 +44,28 @@ def film(pid, number, name, act, seconds=1.0):
     return folder
 
 
+def video(name, folder, height=640):
+    frames = sorted(folder.glob("0*.png"))
+    if len(frames) < 2:
+        return False
+    times = json.loads((folder / "times.json").read_text())
+    wide = int(subprocess.run(["sips", "-g", "pixelWidth", str(frames[0])], capture_output=True, text=True).stdout.split()[-1])
+    scale = 2 if wide > 1500 else 1
+    lines = []
+    for i, frame in enumerate(frames):
+        held = times[i + 1] - times[i] if i + 1 < len(frames) else 0.4
+        lines += [f"file '{frame}'", f"duration {max(held, 0.001):.4f}"]
+    lines.append(f"file '{frames[-1]}'")
+    listing = folder / "frames.txt"
+    listing.write_text("\n".join(lines) + "\n")
+    OUT.mkdir(parents=True, exist_ok=True)
+    out = OUT / f"{name}-{theme}.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+                    "-vf", f"crop={SIDEBAR * scale}:{height * scale}:0:0,fps=60,format=yuv420p", "-c:v", "libx264", "-crf", "14",
+                    "-movflags", "+faststart", str(out)], check=True, stdin=subprocess.DEVNULL)
+    return out.exists()
+
+
 def sheet(name, folder, span=0.5, columns=8, height=640):
     frames = sorted(folder.glob("0*.png"))
     if not frames:
@@ -108,6 +130,10 @@ def main():
                 live("stateclick", "PRs", state)
             return act
 
+        def front():
+            tabs = next(f for f in live("show")["folders"] if f["name"] == "PRs")["tabs"]
+            sv.sp("select", id=next(tab["id"] for tab in tabs if tab["key"].endswith("/35")))
+
         scenes = [
             ("fold-draft", lambda: live("stateclick", "PRs", "draft")),
             ("unfold-draft", lambda: live("stateclick", "PRs", "draft")),
@@ -121,9 +147,20 @@ def main():
             ("unhover", lambda: live("statehover", "PRs", "open", "off")),
             ("groups-off", lambda: live("groups", "PRs", "off")),
             ("groups-on", lambda: live("groups", "PRs", "on")),
+            ("ready", lambda: live("force", "PRs", "grouped", "ready")),
+            ("unready", lambda: live("force", "PRs", "grouped")),
+            ("leave", lambda: live("force", "PRs", "grouped", "fewer")),
+            ("arrive", lambda: live("force", "PRs", "grouped")),
+            ("drafts-leave", lambda: live("force", "PRs", "grouped", "undrafted")),
+            ("drafts-arrive", lambda: live("force", "PRs", "grouped")),
+            ("front", front),
+            ("front-fold", lambda: live("stateclick", "PRs", "open")),
+            ("front-unfold", lambda: live("stateclick", "PRs", "open")),
         ]
         for name, act in scenes:
-            t.ok(f"a contact sheet of {name}", sheet(name, film(pid, number, name, act)))
+            folder = film(pid, number, name, act)
+            t.ok(f"a contact sheet of {name}", sheet(name, folder))
+            t.ok(f"a film of {name}", video(name, folder))
             time.sleep(1.2)
         heads = next(f for f in live("show")["folders"] if f["name"] == "PRs")["groups"]["heads"]
         t.ok("the folder ends as it began, three groups unfolded", [(h["state"], h["folded"]) for h in heads]
