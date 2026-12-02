@@ -282,6 +282,31 @@ final class PullGroupsFolderTests {
         #expect(abs(abs(fall.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
     }
 
+    @Test func aSubheadingOpensItsFoldersMenu() throws {
+        _ = NSApplication.shared
+        let made = filled()
+        let index = try #require(browser.tabGroups.firstIndex { $0.id == made.id })
+        browser.tabGroups[index].collapsed = false
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 258, height: 700), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        browser.window = window
+        let column = SideColumnView(browser: browser)
+        window.contentView = column
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        column.layoutSubtreeIfNeeded()
+        let heading = try #require(column.kitSubviews(of: StateHeadingView.self).first { $0.window != nil })
+        let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+
+        let titles = heading.menu(for: event)?.items.map(\.title) ?? []
+
+        #expect(titles.contains("Group by Status"))
+    }
+
     @Test func aRowCannotBeDraggedIntoAnotherGroup() throws {
         let made = filled()
         let tabs = browser.tabs(in: made.id)
