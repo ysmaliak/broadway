@@ -106,7 +106,8 @@ final class FileChoice: NSObject, NSOpenSavePanelDelegate {
         panel.allowsMultipleSelection = rules.multiple
         panel.resolvesAliases = true
         if !rules.types.isEmpty { panel.allowedContentTypes = rules.types }
-        panel.message = host.isEmpty ? "Choose a file for this page" : "Choose a file for \(host)"
+        panel.message = Self.message(host: host, rules: rules)
+        panel.prompt = Self.prompt
         observers.append(NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.cancel() }
         })
@@ -116,6 +117,13 @@ final class FileChoice: NSObject, NSOpenSavePanelDelegate {
             if answer == .OK, let urls = panel?.urls, self.submit(urls) { return }
             self.cancel()
         }
+    }
+
+    static let prompt = "Choose"
+
+    static func message(host: String, rules: FileChoiceRules) -> String {
+        let what = rules.directories ? "a folder" : rules.multiple ? "files" : "a file"
+        return "Choose \(what) for \(host.isEmpty ? "this page" : host)"
     }
 
     @discardableResult

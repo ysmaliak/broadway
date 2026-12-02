@@ -50,6 +50,18 @@ struct FileChoiceTests {
         }
     }
 
+    @Test @MainActor func thePanelSaysWhatThePageAsksFor() {
+        let one = FileChoiceRules(accept: "", multiple: false, directories: false)
+        let many = FileChoiceRules(accept: "", multiple: true, directories: false)
+        let folder = FileChoiceRules(accept: "", multiple: true, directories: true)
+
+        #expect(FileChoice.message(host: "example.com", rules: one) == "Choose a file for example.com")
+        #expect(FileChoice.message(host: "example.com", rules: many) == "Choose files for example.com")
+        #expect(FileChoice.message(host: "example.com", rules: folder) == "Choose a folder for example.com")
+        #expect(FileChoice.message(host: "", rules: one) == "Choose a file for this page")
+        #expect(FileChoice.prompt == "Choose")
+    }
+
     @MainActor
     @Test func probeTextCheckerOverrideIsProcessLocal() {
         let defaults = UserDefaults.standard
