@@ -921,7 +921,7 @@ final class MergedTurnTests {
         #expect(turned.arrivals == 0)
     }
 
-    @Test func aRowThatTurnsWhileTheWindowIsOutOfSightTakesItsStillForm() throws {
+    @Test func aRowThatTurnsWhileTheWindowIsOutOfSightPlaysItsSweepOnceSeen() throws {
         let made = prs([pull(1), pull(2)])
         let (column, window) = shown(made)
         defer {
@@ -937,6 +937,14 @@ final class MergedTurnTests {
         #expect(turned.mergedLayers == 1)
         #expect(turned.mergedMoving == 0)
         #expect(turned.plays == 0)
+        #expect(tab(made, 1)?.leads == true)
+
+        browser.sightForBench = true
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+
+        #expect(turned.mergedForm == .full)
+        #expect(turned.plays == 1)
+        #expect(turned.mergedMoving > 0)
         #expect(tab(made, 1)?.leads == false)
     }
 

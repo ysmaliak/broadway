@@ -217,7 +217,7 @@ final class MergedPullTests {
 
         #expect(try #require(row(1, in: column)).plays == 0)
         #expect(try #require(row(1, in: column)).mergedForm == .still)
-        #expect(tab(made, 1)?.leads == false)
+        #expect(tab(made, 1)?.leads == true)
     }
 
     @Test func theRowLeavesAfterTheHoldAndDoesNotComeBackOnTheNextRead() async throws {

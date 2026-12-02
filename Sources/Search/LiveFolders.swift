@@ -2265,10 +2265,9 @@ extension Browser {
                         changed = true
                     }
                     if tab.liveItem != item {
-                        if item.label == PullState.merged, tab.liveItem?.label != PullState.merged, live.turning(item.key),
-                           !Motion.reduced, windowSeen {
+                        if item.label == PullState.merged, tab.liveItem?.label != PullState.merged, live.turning(item.key), !Motion.reduced {
                             tab.leads = live.leads(item.key)
-                            tab.arrives = true
+                            tab.arrives = windowSeen
                         }
                         tab.liveItem = item
                     }

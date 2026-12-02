@@ -958,7 +958,11 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 retire(view, covered: true, drift: clip.drift, velocity: clip.velocity, shift: clip.shift, leaving: id)
             } else {
                 let rise = stackFolded(id) || stateFolded(id) ? Self.foldRise : foldRise(before[id])
-                retire(view, rise: rise, fade: rise > 0 ? 0.08 : 0.14)
+                if rise == 0, view.mergedLook || view.closedLook {
+                    collapse(view)
+                } else {
+                    retire(view, rise: rise, fade: rise > 0 ? 0.08 : 0.14)
+                }
             }
             rows[id] = nil
         }
@@ -3061,6 +3065,50 @@ extension SidePageView {
         layer.add(move, forKey: "retire.transform")
         CATransaction.commit()
         (view as? NSView & NSAccessibilityElementProtocol)?.setAccessibilityElement(false)
+    }
+
+    fileprivate func collapse(_ view: TabRowView) {
+        guard animating, view.superview != nil, let layer = view.layer,
+              let fade = settle.animation("opacity", from: (layer.presentation() ?? layer).opacity, to: Swift.Float(0)) else {
+            return retire(view)
+        }
+        let width = view.bounds.width
+        let height = view.bounds.height
+        func band(_ tall: CGFloat) -> NSRect {
+            let rect = view.isFlipped ? NSRect(x: -width, y: 0, width: 3 * width, height: tall)
+                : NSRect(x: -width, y: height - tall, width: 3 * width, height: tall)
+            return view.convertToLayer(rect)
+        }
+        let first = band(height)
+        let last = band(0)
+        leaves += 1
+        let mine = leaves
+        layer.setValue(mine, forKey: "leaving")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let mask = CALayer()
+        mask.backgroundColor = NSColor.black.cgColor
+        mask.frame = last
+        layer.mask = mask
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak view] in
+            guard layer.value(forKey: "leaving") as? Int == mine else { return }
+            layer.setValue(nil, forKey: "leaving")
+            if layer.mask === mask { layer.mask = nil }
+            view?.removeFromSuperview()
+        }
+        for (key, from, to) in [("position", NSValue(point: CGPoint(x: first.midX, y: first.midY)), NSValue(point: CGPoint(x: last.midX, y: last.midY))),
+                                ("bounds.size", NSValue(size: first.size), NSValue(size: last.size))] {
+            guard let shrink = settle.animation(key, from: from, to: to) else { continue }
+            shrink.fillMode = .backwards
+            mask.add(shrink, forKey: key)
+        }
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        layer.add(fade, forKey: "retire.opacity")
+        CATransaction.commit()
+        view.setAccessibilityElement(false)
     }
 
     private func fadeAway(_ view: TabRowView) {

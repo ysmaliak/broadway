@@ -507,6 +507,8 @@ final class TabRowView: KitHoverView {
     private(set) var plays = 0
     private(set) var wornAt: CFTimeInterval?
     private(set) var closedLook = false
+    private(set) var mergedLook = false
+    private var sightWatch: NSObjectProtocol?
     var mergedLayers: Int { wash?.layers.count ?? 0 }
     var mergedBegan: CFTimeInterval? { wash?.began }
     var mergedLasts: CFTimeInterval { wash?.lasts ?? 0 }
@@ -574,6 +576,7 @@ final class TabRowView: KitHoverView {
         let changed = self.tab !== tab
         if changed {
             closedLook = false
+            mergedLook = false
             if let old = self.tab { Bench.rowDisappeared(old.id) ; benchShown = false }
             self.tab = tab
             self.browser = browser
@@ -600,7 +603,9 @@ final class TabRowView: KitHoverView {
     func recycle() {
         forget()
         unwash(fading: false)
+        watchSight(false)
         closedLook = false
+        mergedLook = false
         StackFoldButton.on(self)?.removeFromSuperview()
         ringTab = nil
         shownTab = nil
@@ -673,6 +678,22 @@ final class TabRowView: KitHoverView {
         waning = wash
         wash.wane { [weak self, weak wash] in
             if let self, self.waning === wash { self.waning = nil }
+        }
+    }
+
+    private func watchSight(_ on: Bool) {
+        guard on else {
+            if let sightWatch { NotificationCenter.default.removeObserver(sightWatch) }
+            sightWatch = nil
+            return
+        }
+        guard sightWatch == nil else { return }
+        sightWatch = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil,
+                                                            queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window, note.object as? NSWindow === window else { return }
+                self.refresh()
+            }
         }
     }
 
@@ -1011,6 +1032,7 @@ final class TabRowView: KitHoverView {
             mark.draft = draft
         }
         let merged = tab.liveItem?.label == PullState.merged
+        if tab.liveItem != nil { mergedLook = merged }
         let turning = merged && !editing && (tab.liveItem.map { LiveFolders.shared.turning($0.key) } ?? false)
         if let waning, !waning.fading {
             waning.end()
@@ -1037,7 +1059,8 @@ final class TabRowView: KitHoverView {
             let side = ChecksTint.ground(average, pill: .none, frame: onFrame, dark: dark, lift: lift)
             scene = MergedScene(bounds: bounds, radius: state.radius, ink: ink, under: halo, side: side, pill: pill, dark: dark)
         }
-        if turning, tab.leads, window != nil, !Motion.reduced {
+        let seen = window != nil && browser.windowSeen
+        if turning, tab.leads, seen, !Motion.reduced {
             tab.leads = false
             leading = true
         }
@@ -1203,9 +1226,9 @@ final class TabRowView: KitHoverView {
         toolTip = state.hoverCards ? nil : tab.label
         place()
         if let wash, let scene {
-            if mergedForm == nil {
+            if mergedForm == nil || (leading && mergedForm == .still) {
                 let one = tab.liveKey.map(LiveIdentity.of)
-                var form: MergedForm = Motion.reduced || window == nil ? .still
+                var form: MergedForm = Motion.reduced || !seen ? .still
                     : leading && MergedCrowd.first(one) ? .full : leading ? .quiet : arrived ? .follow : .still
                 let since = form == .follow ? tab.liveKey.flatMap(LiveFolders.shared.followed) : nil
                 let lasts = since.map { MergedWash.lasts(elapsed: CACurrentMediaTime() - $0, hold: LiveFolders.shared.mergedHold) } ?? MergedWash.sweep
@@ -1218,6 +1241,7 @@ final class TabRowView: KitHoverView {
                 wash.fit(scene)
             }
         }
+        watchSight(wash != nil && tab.leads && mergedForm == .still && !Motion.reduced)
         if Store.testing, state.interactive, let frame = benchFrame() { Bench.rowFrames[tab.id] = frame }
     }
 
