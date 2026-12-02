@@ -10,10 +10,11 @@ with where=in they sit inside the element that holds the tiles, and with where=p
 someone presents, so the float shows the shared screen alone. The probe checks
 that each toast shows whole above the call bar at the float's right, at most two
 at once with the newest lowest, that an empty one never shows, that long text
-stops at two lines, that a line Meet cuts with its own ellipsis keeps it, that a chip holding only a count, in a tile or in a layer over one, is never taken for a
-toast, moved or clamped, that the tiles stay inside the float, and that clicking a
-message or its reply arrow brings the tab back with the chat open. Pictures go
-to OUT (default .context/call-chat).
+stops at two lines, that a line Meet cuts with its own ellipsis keeps it, that a
+chip holding only a count, in a tile, in a layer over one or drawn larger than
+it is laid out, is never taken for a toast, moved or clamped, that the tiles
+stay inside the float, and that clicking a message or its reply arrow brings
+the tab back with the chat open. Pictures go to OUT (default .context/call-chat).
 """
 import json
 import os
@@ -71,6 +72,7 @@ aside.open { display: block; }
   border-radius: 16px; background: rgba(60,64,67,.85); color: #fff; font-weight: 600; width: max-content; }
 .chip .count { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip.tally { min-width: 140px; }
+.chip.grown { min-width: 140px; transform: scale(1.25); transform-origin: 0 0; }
 .aside { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .marks { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .raised { position: absolute; box-shadow: 0 0 0 0 transparent; }
@@ -188,7 +190,8 @@ window.chips = () => {
   layer.style.cssText = 'left:' + wrap.offsetLeft + 'px;top:' + wrap.offsetTop + 'px;width:' + wrap.offsetWidth + 'px;height:' + wrap.offsetHeight + 'px';
   layer.appendChild(make('over'));
   const tally = make('tally'); tally.style.left = (wrap.offsetLeft + 8) + 'px'; tally.style.top = (wrap.offsetTop + 48) + 'px';
-  marks.append(layer, tally);
+  const grown = make('grown'); grown.style.left = (wrap.offsetLeft + 8) + 'px'; grown.style.top = (wrap.offsetTop + 92) + 'px';
+  marks.append(layer, tally, grown);
   (WHERE === 'in' ? grid : main).appendChild(marks);
   window.before = chipBoxes();
   return 1;

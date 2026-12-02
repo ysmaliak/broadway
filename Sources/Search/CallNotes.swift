@@ -107,6 +107,15 @@ enum CallNotes {
         }
         return floats && !counted(words(el, true));
       }
+      function tucked(p, c) {
+        for (var at = p; at && at !== c.parentElement; at = at.parentElement) {
+          var s = getComputedStyle(at);
+          if (/hidden|clip/.test(s.overflowX + s.overflowY) && (at.offsetWidth <= 1 || at.offsetHeight <= 1)) return true;
+          if (/absolute|fixed/.test(s.position) && /rect\\(\\s*0(px)?[\\s,]+0(px)?[\\s,]+0(px)?[\\s,]+0(px)?\\s*\\)/.test(s.clip || '')) return true;
+          if (/inset\\(\\s*(50|100)%/.test(s.clipPath || '')) return true;
+        }
+        return false;
+      }
       function words(c, any) {
         var walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT), text = '';
         for (var t = walk.nextNode(); t; t = walk.nextNode()) {
@@ -118,7 +127,7 @@ enum CallNotes {
           var css = getComputedStyle(p);
           if (/symbol|icon/i.test(css.fontFamily) || !p.getClientRects().length) continue;
           var r = p.getBoundingClientRect();
-          if (r.width <= 1 || r.height <= 1) continue;
+          if (r.width <= 1 || r.height <= 1 || tucked(p, c)) continue;
           if (any) { text += ' ' + t.nodeValue; continue; }
           if (css.visibility !== 'visible') continue;
           var faded = false;
