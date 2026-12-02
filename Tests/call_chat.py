@@ -10,7 +10,7 @@ with where=in they sit inside the element that holds the tiles, and with where=p
 someone presents, so the float shows the shared screen alone. The probe checks
 that each toast shows whole above the call bar at the float's right, at most two
 at once with the newest lowest, that an empty one never shows, that long text
-stops at two lines, that a chip holding only a count, in a tile or in a layer over one, is never taken for a
+stops at two lines, that a line Meet cuts with its own ellipsis keeps it, that a chip holding only a count, in a tile or in a layer over one, is never taken for a
 toast, moved or clamped, that the tiles stay inside the float, and that clicking a
 message or its reply arrow brings the tab back with the chat open. Pictures go
 to OUT (default .context/call-chat).
@@ -65,6 +65,8 @@ aside.open { display: block; }
 .notices { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
 .pill { visibility: hidden; background: #e8eaed; color: #202124; padding: 10px 16px; border-radius: 20px; min-width: 200px; min-height: 18px; }
 .pill.open { visibility: visible; }
+.pill.one { height: 38px; box-sizing: border-box; }
+.pill.one .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; box-sizing: border-box;
   border-radius: 16px; background: rgba(60,64,67,.85); color: #fff; font-weight: 600; width: max-content; }
 .chip .count { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -166,6 +168,16 @@ window.shell = () => { const c = document.createElement('div'); c.className = 'c
 window.notice = (text, life) => {
   const p = document.createElement('div'); p.className = 'pill'; p.textContent = text; notices.appendChild(p); return raise(p, life);
 };
+window.oneLine = text => {
+  const p = document.createElement('div'); p.className = 'pill one';
+  const line = document.createElement('div'); line.className = 'line'; line.textContent = text; p.appendChild(line);
+  notices.appendChild(p); return raise(p);
+};
+window.lineOf = n => {
+  const el = document.querySelector('[data-seq="' + n + '"] .line'); if (!el) return JSON.stringify({gone: true});
+  const s = getComputedStyle(el);
+  return JSON.stringify({clamp: el.hasAttribute('data-broadway-tiles-clamp'), ws: s.whiteSpace, cut: el.scrollWidth > el.clientWidth + 1,
+    lines: el.offsetHeight / (parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2), pill: el.parentElement.offsetHeight}); };
 window.chips = () => {
   const tile = document.querySelectorAll('.tile')[6], wrap = tile.parentElement;
   const make = kind => { const c = document.createElement('div'); c.className = 'chip ' + kind;
@@ -208,6 +220,7 @@ window.seen = sel => { const el = document.querySelector(sel); if (!el) return '
 window.chatOpen = () => document.querySelector('aside').classList.contains('open');
 </script>"""
 PAGE = PAGE.replace("__NAMES__", json.dumps(NAMES)).replace("__COLOURS__", json.dumps(COLOURS))
+ONE = "Sam Rowe raised a hand and is waiting to speak about the seed trays for Saturday morning before the beans go in"
 LONG = ("Could someone bring the spare trowels and the seed trays to the garden on Saturday morning, and also check "
         "whether the water butt by the shed still leaks before we plant the beans along the fence")
 
@@ -397,6 +410,15 @@ def round_trip(where, out, idle, meet):
     t.ok(f"{tag}: the captions stay hidden", sv.ev(meet, "seen('.captions')") == "hidden", sv.ev(meet, "seen('.captions')"))
     sv.ev(meet, f"dismiss({joined})")
     sv.ev(meet, f"dismiss({blank})")
+    time.sleep(0.4)
+    hand = sv.ev(meet, f"oneLine({json.dumps(ONE)})")
+    t.ok(f"{tag}: a notice Meet cuts to one line shows", until(lambda: look(meet, hand)["shown"]), look(meet, hand))
+    time.sleep(0.8)
+    line = json.loads(sv.ev(meet, f"lineOf({hand})"))
+    t.ok(f"{tag}: it keeps Meet's one line and Meet's own ellipsis",
+         not line["clamp"] and line["ws"] == "nowrap" and line["cut"] and line["lines"] <= 1.3 and line["pill"] == 38, line)
+    t.ok(f"{tag}: shot with a one-line notice", shoot(out / f"{where}-one-line.png"))
+    sv.ev(meet, f"dismiss({hand})")
 
     for wide in (state["width"], 520, state["largest"]):
         call("size", str(wide))

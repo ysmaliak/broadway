@@ -237,7 +237,9 @@ enum CallNotes {
           var css = getComputedStyle(b);
           if (!/^(block|-webkit-box|flow-root|list-item|inline-block)$/.test(css.display) || /symbol|icon/i.test(css.fontFamily)) continue;
           var line = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.2;
-          var cut = /nowrap|pre/.test(css.whiteSpace) && b.scrollWidth > b.clientWidth + 1;
+          var one = /nowrap|pre/.test(css.whiteSpace);
+          if (one && css.textOverflow === 'ellipsis' && css.overflowX !== 'visible') continue;
+          var cut = one && b.scrollWidth > b.clientWidth + 1;
           if (cut || b.scrollHeight > line * 2.4) b.setAttribute('data-broadway-tiles-clamp', '');
         }
       }
