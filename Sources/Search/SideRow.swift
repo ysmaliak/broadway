@@ -514,6 +514,10 @@ final class TabRowView: KitHoverView {
     var mergedLasts: CFTimeInterval { wash?.lasts ?? 0 }
     var washFrame: NSRect? { wash.map { face.convert($0.frame, to: self) } }
     var washes: Bool { wash != nil || waning != nil }
+    var washGround: (frame: NSRect, colour: CGColor, radius: CGFloat)? {
+        guard let wash, let colour = wash.colour else { return nil }
+        return (face.convert(wash.frame, to: self), colour, wash.radius)
+    }
     var benchLive: Bool? {
         didSet {
             guard let benchLive, state.live != benchLive else { return }
@@ -616,6 +620,8 @@ final class TabRowView: KitHoverView {
         faded = false
         alphaValue = 1
         frame = .zero
+        layer?.mask = nil
+        layer?.removeAnimation(forKey: "enter.transform")
         guard Self.spare.count < 96 else {
             removeFromSuperview()
             return

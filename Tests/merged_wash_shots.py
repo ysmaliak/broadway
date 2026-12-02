@@ -286,6 +286,7 @@ def departure(label, got, number, picked, below):
     t.ok(f"{label}: the merged row is seen leaving", len(going) >= 2, track)
     t.ok(f"{label}: the row below never runs over the leaving row", all(g["y"] + g["h"] <= b + 1.5 or g["alpha"] <= 0.1 for b, g in going),
          [(b, g) for b, g in going])
+    t.ok(f"{label}: the leaving row folds where it stood", all(abs(g["y"] - y) <= 1.5 for _, g in going), (y, [g for _, g in going]))
     folding = [g for _, g in going if 1 < g["h"] < h - 1]
     t.ok(f"{label}: the leaving row folds shut over several frames", len(folding) >= 2 and any(g["h"] < 0.4 * h and g["alpha"] > 0.05 for g in folding),
          [g for _, g in going])
@@ -295,6 +296,21 @@ def departure(label, got, number, picked, below):
 
 
 AWAYCELLS = []
+
+
+def together(label, got, numbers):
+    places = sorted(got["rows"][ms.url(k)][1] for k in numbers)
+    tall = got["rows"][ms.url(numbers[0])][3]
+    pitch = places[1] - places[0]
+    seen = 0
+    for moment in ("left-0.06", "left-0.10"):
+        going = sorted(next(iter(said_at(got, moment).values()), {}).get("leaving", []), key=lambda g: g["y"])
+        if len(going) != len(places):
+            continue
+        seen += 1
+        off = [abs((place - g["y"]) - i * pitch * (1 - g["h"] / tall)) for i, (place, g) in enumerate(zip(places, going))]
+        t.ok(f"{label}: at {moment} each leaving row has risen by the room the leaving rows above it gave up", max(off) <= 2.5, (places, going))
+    t.ok(f"{label}: the rows are seen leaving together", seen >= 1, [f["name"] for f in got["frames"]])
 
 
 def said_at(got, moment):
@@ -482,6 +498,7 @@ def main():
                 mid = [front_of(got, n + k, "0.40")[0] for k in (6, 5, 4)]
                 t.ok(f"stack-{look}: mid-cascade the top row is further on than the bottom one",
                      None not in mid and mid[0] > mid[2], mid)
+                together(f"stack-{look}", got, [n + 6, n + 5, n + 4])
             kept_scene(look)
         sv.cmd({"do": "ui", "look": "light"})
         time.sleep(0.5)
@@ -491,7 +508,8 @@ def main():
             t.ok("a contact sheet of the open row leaving", sheet(OUT / "sheet-away.png", len(AWAY) + 1, AWAYCELLS, width))
         if ONLY != "open":
             scene("hovered", [2], ["full"], moments=few, before=lambda n: sv.cmd({"do": "rowhover", "id": tab_of(n + 2), "on": True}))
-            scene("three", [1, 2, 3], ["full", "quiet", "quiet"], moments=few)
+            got = scene("three", [1, 2, 3], ["full", "quiet", "quiet"], moments=few)
+            together("three", got, got["numbers"])
             turn(reduced=True)
             got = scene("reduced", [2], ["still"], moments=few)
             number = got["numbers"][0]
@@ -499,7 +517,7 @@ def main():
             side = side_of(got, number, REST)
             t.ok("reduced: the ground is there from the first frame", apart(ground_of(got, number, "0.10"), rest) < 0.01,
                  (ground_of(got, number, "0.10"), rest))
-            t.ok("reduced: the row fades as it leaves", apart(ground_of(got, number, "left-0.06"), side) > 0.005, (ground_of(got, number, "left-0.06"), side))
+            t.ok("reduced: the ground fades as the row leaves", apart(ground_of(got, number, "left-0.06"), side) > 0.005, (ground_of(got, number, "left-0.06"), side))
             turn(reduced=None)
             sv.cmd({"do": "space", "action": "look", **TINT})
             for look in ("light", "dark"):

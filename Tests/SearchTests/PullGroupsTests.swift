@@ -237,6 +237,51 @@ final class PullGroupsFolderTests {
         #expect(browser.visibleTabs(in: browser.tabGroups[index]).contains { $0.id == draft.id })
     }
 
+    @Test func aGroupsRowsFoldShutOneUnderAnotherAndOpenTheSameWay() throws {
+        _ = NSApplication.shared
+        let made = filled()
+        let index = try #require(browser.tabGroups.firstIndex { $0.id == made.id })
+        browser.tabGroups[index].collapsed = false
+        browser.select(try #require(browser.tabs.first { $0.groupID == nil }))
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 258, height: 700), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        browser.window = window
+        let column = SideColumnView(browser: browser)
+        window.contentView = column
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        column.layoutSubtreeIfNeeded()
+        let open = browser.tabs(in: made.id).filter { ["1", "4"].contains($0.liveKey?.split(separator: "/").last.map(String.init)) }
+        let before = open.compactMap { tab in column.kitSubviews(of: TabRowView.self).first { $0.tab?.id == tab.id && $0.window != nil } }
+        let pitch = before.count == 2 ? abs(before[1].frame.minY - before[0].frame.minY) : 0
+
+        browser.toggleState(.open, in: made.id)
+        column.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+        let rise = before.map { ($0.layer?.animation(forKey: "retire.transform") as? CABasicAnimation)?.toValue as? NSValue }
+        let masked = before.map { $0.layer?.mask != nil }
+
+        browser.toggleState(.open, in: made.id)
+        column.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+        let after = open.compactMap { tab in
+            column.kitSubviews(of: TabRowView.self).first { $0.tab?.id == tab.id && $0.layer?.animation(forKey: "enter.opacity") != nil }
+        }
+        let fall = after.map { ($0.layer?.animation(forKey: "enter.transform") as? CABasicAnimation)?.fromValue as? NSValue }
+
+        #expect(pitch > 0)
+        #expect(masked == [true, true])
+        #expect(rise.first ?? nil == nil)
+        #expect(abs(abs(rise.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
+        #expect(after.count == 2)
+        #expect(after.allSatisfy { $0.layer?.mask != nil })
+        #expect(fall.first ?? nil == nil)
+        #expect(abs(abs(fall.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
+    }
+
     @Test func aRowCannotBeDraggedIntoAnotherGroup() throws {
         let made = filled()
         let tabs = browser.tabs(in: made.id)

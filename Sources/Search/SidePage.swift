@@ -258,6 +258,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     fileprivate var leaving: [UUID: TabRowView] = [:]
     fileprivate var reclaimed: [UUID: Swift.Float] = [:]
     fileprivate var leaves = 0
+    fileprivate var statesFolded: [UUID: Set<PullGroup>] = [:]
     fileprivate var raisedPlaces: [(id: UUID, rect: CGRect)] = []
     fileprivate var itemPlaces: [(item: Browser.ListItem, rect: CGRect)] = []
     fileprivate var itemDocs: [(item: Browser.ListItem, rect: CGRect)] = []
@@ -733,7 +734,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             let present = Set(made.tabs.map(\.id))
             for (id, view) in rows where !present.contains(id) && id != morphCarried && carry?.tab.id != id {
                 rows[id] = nil
-                if Motion.reduced, sameSpace, view.washes || view.closedLook, view.window != nil {
+                if Motion.reduced, sameSpace, view.washes, view.window != nil {
                     fadeAway(view)
                 } else {
                     view.recycle()
@@ -949,6 +950,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         }
         if animating { dropOpened(before: before, cards: cardsBefore) }
         var foldClips: [UUID: (view: SideFoldClip, velocity: Double)] = [:]
+        var folding: [TabRowView] = []
         for (id, view) in rows where !seenRows.contains(id) {
             view.forget()
             if id == morphCarried {
@@ -958,13 +960,21 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 retire(view, covered: true, drift: clip.drift, velocity: clip.velocity, shift: clip.shift, leaving: id)
             } else {
                 let rise = stackFolded(id) || stateFolded(id) ? Self.foldRise : foldRise(before[id])
-                if rise == 0, view.mergedLook || view.closedLook {
-                    collapse(view)
+                if stateFolded(id) || (rise == 0 && (view.mergedLook || view.closedLook)) {
+                    folding.append(view)
                 } else {
                     retire(view, rise: rise, fade: rise > 0 ? 0.08 : 0.14)
                 }
             }
             rows[id] = nil
+        }
+        for view in folding {
+            let flipped = view.superview?.isFlipped ?? true
+            let above = folding.filter { other in
+                other !== view && other.superview === view.superview
+                    && (flipped ? other.frame.minY < view.frame.minY : other.frame.minY > view.frame.minY)
+            }
+            collapse(view, lift: above.reduce(0) { $0 + $1.frame.height + Self.gap })
         }
         if animating { capKeptRows() }
         for (id, view) in headings where !seenHeadings.contains(id) {
@@ -1459,6 +1469,9 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         var of: [Tab.ID: PullGroup] = [:]
         for section in sections ?? [] { for tab in section.tabs { of[tab.id] = section.group } }
         let foldedStates = PullGroups.folded(group)
+        let opened = animating ? (statesFolded[group.id] ?? []).subtracting(foldedStates) : []
+        statesFolded[group.id] = foldedStates
+        var unfurled: [PullGroup: Int] = [:]
         var headed = Set<PullGroup>()
         func head(through last: PullGroup?) {
             for section in sections ?? [] where !headed.contains(section.group) {
@@ -1477,6 +1490,10 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 view.show(section.group, count: section.tabs.count, folded: foldedStates.contains(section.group))
                 let state = section.group, folder = group.id
                 view.act = { [weak browser] in browser?.toggleState(state, in: folder) }
+                view.menuMaker = { [weak browser] in
+                    guard let browser, let group = browser.tabGroups.first(where: { $0.id == folder }) else { return nil }
+                    return FolderMenus.menu(browser: browser, group: group)
+                }
                 put(view, NSRect(x: x + pad + indent, y: at, width: inner - indent, height: StateHeadingView.height))
                 seenStates.insert(key)
                 headed.insert(section.group)
@@ -1493,7 +1510,13 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             let stack = leaving(tab) ? nil : stackTops[tab.id].map { folded in
                 StackFoldButton.Dress(folded: folded) { [weak browser] in browser?.toggleStack(id, in: folder) }
             }
-            row(tab, frame: frame, into: parent, state: state, rise: rise, stack: stack, close: { [weak browser] in browser?.closeAsking(tab) })
+            let opens = of[tab.id].flatMap { opened.contains($0) && rows[tab.id] == nil ? $0 : nil }
+            row(tab, frame: frame, into: parent, state: state, rise: opens == nil ? rise : 0, stack: stack,
+                close: { [weak browser] in browser?.closeAsking(tab) })
+            if let opens, let view = rows[tab.id] {
+                unfurl(view, lift: CGFloat(unfurled[opens, default: 0]) * (rowHeight + Self.gap))
+                unfurled[opens, default: 0] += 1
+            }
             laid[tab.id] = SideLaid(frame: frame, parent: parent, block: .folder(group.id), index: index, count: members.count)
             seenRows.insert(tab.id)
             if leaving(tab) { rows[tab.id]?.alphaValue = 0; at -= rowHeight + Self.gap }
@@ -3067,20 +3090,18 @@ extension SidePageView {
         (view as? NSView & NSAccessibilityElementProtocol)?.setAccessibilityElement(false)
     }
 
-    fileprivate func collapse(_ view: TabRowView) {
+    fileprivate func collapse(_ view: TabRowView, lift: CGFloat = 0) {
         guard animating, view.superview != nil, let layer = view.layer,
               let fade = settle.animation("opacity", from: (layer.presentation() ?? layer).opacity, to: Swift.Float(0)) else {
             return retire(view)
         }
-        let width = view.bounds.width
-        let height = view.bounds.height
-        func band(_ tall: CGFloat) -> NSRect {
-            let rect = view.isFlipped ? NSRect(x: -width, y: 0, width: 3 * width, height: tall)
-                : NSRect(x: -width, y: height - tall, width: 3 * width, height: tall)
-            return view.convertToLayer(rect)
+        if layer.animation(forKey: "position") != nil, let shown = layer.presentation() {
+            let (at, home) = (shown.position, layer.position)
+            layer.removeAnimation(forKey: "position")
+            view.setFrameOrigin(NSPoint(x: view.frame.minX + at.x - home.x, y: view.frame.minY + at.y - home.y))
         }
-        let first = band(height)
-        let last = band(0)
+        let first = band(view, view.bounds.height)
+        let last = band(view, 0)
         leaves += 1
         let mine = leaves
         layer.setValue(mine, forKey: "leaving")
@@ -3107,32 +3128,82 @@ extension SidePageView {
         fade.fillMode = .forwards
         fade.isRemovedOnCompletion = false
         layer.add(fade, forKey: "retire.opacity")
+        let shown = (layer.presentation() ?? layer).transform
+        let risen = CATransform3DMakeTranslation(0, view.superview?.isFlipped == true ? -lift : lift, 0)
+        if lift != 0, let rise = settle.animation("transform", from: NSValue(caTransform3D: shown), to: NSValue(caTransform3D: risen)) {
+            rise.fillMode = .forwards
+            rise.isRemovedOnCompletion = false
+            layer.add(rise, forKey: "retire.transform")
+        }
         CATransaction.commit()
         view.setAccessibilityElement(false)
     }
 
+    private func band(_ view: NSView, _ tall: CGFloat) -> NSRect {
+        let width = view.bounds.width
+        let rect = view.isFlipped ? NSRect(x: -width, y: 0, width: 3 * width, height: tall)
+            : NSRect(x: -width, y: view.bounds.height - tall, width: 3 * width, height: tall)
+        return view.convertToLayer(rect)
+    }
+
+    fileprivate func unfurl(_ view: TabRowView, lift: CGFloat) {
+        guard animating, view.alphaValue > 0, let layer = view.layer,
+              let fade = settle.animation("opacity", from: Swift.Float(0), to: layer.opacity) else { return }
+        for key in ["position", "enter.opacity"] { layer.removeAnimation(forKey: key) }
+        let first = band(view, 0)
+        let last = band(view, view.bounds.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let mask = CALayer()
+        mask.backgroundColor = NSColor.black.cgColor
+        mask.frame = last
+        layer.mask = mask
+        CATransaction.commit()
+        CATransaction.begin()
+        CATransaction.setCompletionBlock {
+            if layer.mask === mask { layer.mask = nil }
+        }
+        for (key, from, to) in [("position", NSValue(point: CGPoint(x: first.midX, y: first.midY)), NSValue(point: CGPoint(x: last.midX, y: last.midY))),
+                                ("bounds.size", NSValue(size: first.size), NSValue(size: last.size))] {
+            guard let grow = settle.animation(key, from: from, to: to) else { continue }
+            grow.fillMode = .backwards
+            mask.add(grow, forKey: key)
+        }
+        fade.fillMode = .backwards
+        layer.add(fade, forKey: "enter.opacity")
+        let lifted = CATransform3DMakeTranslation(0, view.superview?.isFlipped == true ? -lift : lift, 0)
+        if lift != 0, let fall = settle.animation("transform", from: NSValue(caTransform3D: lifted), to: NSValue(caTransform3D: CATransform3DIdentity)) {
+            fall.fillMode = .backwards
+            layer.add(fall, forKey: "enter.transform")
+        }
+        CATransaction.commit()
+    }
+
     private func fadeAway(_ view: TabRowView) {
         view.forget()
-        guard let layer = view.layer else {
+        guard let parent = view.superview, let ground = view.washGround else {
             view.recycle()
             return
         }
-        let from = (layer.presentation() ?? layer).opacity
-        view.alphaValue = 0
+        let ghost = MergedCanvas(frame: parent.convert(ground.frame, from: view))
+        ghost.layer?.backgroundColor = ground.colour
+        ghost.layer?.cornerRadius = ground.radius
+        ghost.layer?.cornerCurve = .continuous
+        if let lowest = parent.subviews.first(where: { $0 is TabRowView }) {
+            parent.addSubview(ghost, positioned: .below, relativeTo: lowest)
+        } else {
+            parent.addSubview(ghost)
+        }
+        view.recycle()
+        ghost.alphaValue = 0
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = from
+        fade.fromValue = 1
         fade.toValue = 0
         fade.duration = MergedWash.fade
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        fade.fillMode = .forwards
-        fade.isRemovedOnCompletion = false
-        layer.add(fade, forKey: "retire.opacity")
-        DispatchQueue.main.asyncAfter(deadline: .now() + MergedWash.fade) { [weak view] in
-            MainActor.assumeIsolated {
-                guard let view, view.alphaValue == 0, !view.pooled else { return }
-                view.layer?.removeAnimation(forKey: "retire.opacity")
-                view.recycle()
-            }
+        ghost.layer?.add(fade, forKey: "retire.opacity")
+        DispatchQueue.main.asyncAfter(deadline: .now() + MergedWash.fade) { [weak ghost] in
+            MainActor.assumeIsolated { ghost?.removeFromSuperview() }
         }
     }
 }

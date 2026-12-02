@@ -86,9 +86,14 @@ def main():
         time.sleep(0.4)
         hovered = {h["state"]: h["chevron"] for h in prs()["groups"]["heads"]}
         t.ok("hovered, a subheading shows its chevron and the others do not", hovered == {"review": False, "open": True, "draft": False}, hovered)
+        tones = {h["state"]: (h["lit"], h["tone"]) for h in prs()["groups"]["heads"]}
+        t.ok("hovered, its words step up and the others stay quiet",
+             tones["open"][0] and not tones["review"][0] and not tones["draft"][0] and tones["open"][1] != tones["review"][1], tones)
+        shoot("live-groups-hovered-light")
         live("statehover", "PRs", "open", "off")
         time.sleep(0.4)
-        t.ok("the pointer gone, the chevron goes", not any(h["chevron"] for h in prs()["groups"]["heads"]), prs()["groups"]["heads"])
+        t.ok("the pointer gone, the chevron goes and the words are quiet again",
+             not any(h["chevron"] or h["lit"] for h in prs()["groups"]["heads"]), prs()["groups"]["heads"])
 
         def click(state):
             said = live("stateclick", "PRs", state)

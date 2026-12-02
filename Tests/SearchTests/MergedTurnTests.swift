@@ -734,7 +734,7 @@ final class MergedTurnTests {
         #expect(![62, 61].contains { LiveFolders.shared.turning(key($0)) })
     }
 
-    @Test func underReduceMotionALeavingClosedRowFadesOutInPlace() async throws {
+    @Test func underReduceMotionALeavingClosedRowGoesAtOnce() async throws {
         Store.settings.set(true, forKey: "motion.testReduced")
         LiveFolders.shared.closedPause = 0.05
         let made = prs([pull(1), pull(2)])
@@ -748,20 +748,20 @@ final class MergedTurnTests {
         let shut = try #require(row(1, in: column))
 
         try close(1, column: column)
+        var faded = false
         let end = CACurrentMediaTime() + 2
-        while CACurrentMediaTime() < end, !shut.isHidden, shut.layer?.animation(forKey: "retire.opacity") == nil {
+        while CACurrentMediaTime() < end, !shut.pooled {
             settle(column)
+            if shut.layer?.animation(forKey: "retire.opacity") != nil { faded = true }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let fading = shut.layer?.animation(forKey: "retire.opacity") as? CABasicAnimation
-        try await Task.sleep(for: .milliseconds(400))
 
-        #expect(fading?.duration == MergedWash.fade)
+        #expect(!faded)
         #expect(shut.pooled)
         #expect(tab(made, 1) == nil)
     }
 
-    @Test func underReduceMotionALeavingWashedRowFadesOutInPlace() async throws {
+    @Test func underReduceMotionALeavingWashedRowLeavesOnlyItsGroundToFade() async throws {
         Store.settings.set(true, forKey: "motion.testReduced")
         LiveFolders.shared.mergedHold = 0.05
         let made = prs([pull(1), pull(2)])
@@ -776,19 +776,21 @@ final class MergedTurnTests {
 
         merge(1, column: column)
         let worn = turned.mergedForm
+        let home = turned.superview
         let end = CACurrentMediaTime() + 2
-        while CACurrentMediaTime() < end, !turned.isHidden, turned.layer?.animation(forKey: "retire.opacity") == nil {
+        while CACurrentMediaTime() < end, !turned.pooled {
             settle(column)
             try await Task.sleep(for: .milliseconds(10))
         }
-        let fading = (!turned.isHidden, turned.layer?.animation(forKey: "retire.opacity") != nil, turned.alphaValue == 0)
+        let ground = home?.subviews.compactMap { $0 as? MergedCanvas }.first
+        let fading = ground?.layer?.animation(forKey: "retire.opacity") as? CABasicAnimation
         try await Task.sleep(for: .milliseconds(400))
 
         #expect(worn == .still)
-        #expect(fading.0)
-        #expect(fading.1)
-        #expect(fading.2)
         #expect(turned.pooled)
+        #expect(fading?.duration == MergedWash.fade)
+        #expect(ground != nil)
+        #expect(ground?.superview == nil)
         #expect(turned.alphaValue == 1)
         #expect(turned.mergedTraces == 0)
         #expect(tab(made, 1) == nil)

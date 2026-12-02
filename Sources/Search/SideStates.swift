@@ -2,19 +2,23 @@ import AppKit
 
 final class StateHeadingView: KitHoverView {
     static let height: CGFloat = 24
-    static let gap: CGFloat = 4
+    static let gap: CGFloat = 8
     static let size: CGFloat = 11
     static let chevronSize: CGFloat = 8
+    static let hoverTone = 0.82
+    static let pressTone = 0.55
 
     var act: (() -> Void)?
+    var menuMaker: (() -> NSMenu?)?
     var folder: UUID?
     var curve: KitCurve = .none
     var ink: KitInk = .flat { didSet { if ink != oldValue { words.ink = ink; chevron.ink = ink } } }
     private(set) var state = PullGroup.open
     private(set) var count = 0
     private(set) var folded = false
-    private var down = false
+    private var down = false { didSet { if down != oldValue { tone() } } }
 
+    private var pressing = false
     private let words = KitLabel()
     private let chevron = KitSymbol("chevron.right", style: KitSymbol.Style(size: StateHeadingView.chevronSize, weight: .semibold),
                                     tint: Palette.NS.muted)
@@ -72,6 +76,20 @@ final class StateHeadingView: KitHoverView {
 
     override func hoverChanged() {
         reveal()
+        tone()
+    }
+
+    var lit: Bool { down || hovering }
+
+    private func tone() {
+        let colour = lit ? Palette.NS.ink : Palette.NS.muted
+        let level = down ? Self.pressTone : hovering ? Self.hoverTone : SideLook.chevronTone
+        guard words.color != colour || words.opacity != level else { return }
+        if window != nil, Motion.kitQuick.animates { layer?.kitTransition(Motion.kitQuick) }
+        words.color = colour
+        words.opacity = level
+        chevron.tint = colour
+        chevron.opacity = level
     }
 
     override func layout() {
@@ -86,13 +104,26 @@ final class StateHeadingView: KitHoverView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        pressing = true
         down = true
     }
 
+    override func mouseDragged(with event: NSEvent) {
+        guard pressing else { return }
+        down = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
     override func mouseUp(with event: NSEvent) {
-        defer { down = false }
+        defer {
+            down = false
+            pressing = false
+        }
         guard down, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         act?()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuMaker?()
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -105,6 +136,6 @@ final class StateHeadingView: KitHoverView {
         let tall = window?.frame.height ?? 0
         return ["state": state.rawValue, "count": count, "folded": folded, "chevron": !turn.isHidden, "words": words.text,
                 "lead": words.frame.minX, "spoken": accessibilityLabel() ?? "", "expanded": isAccessibilityExpanded(),
-                "center": [Double(frame.midX), Double(tall - frame.midY)]]
+                "lit": lit, "tone": words.opacity, "center": [Double(frame.midX), Double(tall - frame.midY)]]
     }
 }
