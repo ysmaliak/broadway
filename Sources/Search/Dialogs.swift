@@ -248,18 +248,10 @@ extension Browser {
             self.fileChoice = choice
             webView.evaluateJavaScript("window.__broadwayFileInput?.() ?? null", in: frame, in: Web.world) { [weak self, weak choice] result in
                 guard let self, let choice, self.fileChoice === choice, !reply.finished else { return }
-                var rect: NSRect?
                 if case .success(let value) = result, let input = value as? [String: Any] {
                     choice.setAccept(input["accept"] as? String ?? "")
-                    if frame.isMainFrame, let x = input["x"] as? Double, let y = input["y"] as? Double,
-                       let width = input["width"] as? Double, let height = input["height"] as? Double,
-                       width > 0, height > 0 {
-                        rect = NSRect(x: x, y: webView.isFlipped ? y : webView.bounds.height - y - height, width: width, height: height)
-                    }
-                    choice.show(at: rect)
-                } else {
-                    choice.showInFinder()
                 }
+                choice.show()
             }
         }, drop: { reply.finish(nil) })
     }

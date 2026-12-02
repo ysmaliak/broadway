@@ -50,39 +50,6 @@ struct FileChoiceTests {
         }
     }
 
-    @Test @MainActor func recentFilesAreFilteredDeduplicatedAndNewestFirst() throws {
-        try withFiles { _, png, txt in
-            let old = Date(timeIntervalSince1970: 100)
-            let new = Date(timeIntervalSince1970: 200)
-            let rules = FileChoiceRules(accept: "image/*", multiple: false, directories: false)
-            let downloads = [Keep(name: png.lastPathComponent, from: "download.test", path: png.path, date: old),
-                             Keep(name: txt.lastPathComponent, from: "download.test", path: txt.path, date: new)]
-            let uploads = [Upload(name: png.lastPathComponent, site: "upload.test", path: png.path, date: new),
-                           Upload(name: "missing.png", site: "upload.test", path: png.path + "missing.png", date: new)]
-
-            let items = rules.recent(downloads: downloads, uploads: uploads, privateDownloads: [], isPrivate: false)
-
-            #expect(items.count == 1)
-            #expect(items.first?.source == "upload.test")
-        }
-    }
-
-    @Test @MainActor func privateWindowOnlyOffersItsOwnDownloads() throws {
-        try withFiles { _, png, txt in
-            let rules = FileChoiceRules(accept: "", multiple: false, directories: false)
-            let ordinary = Keep(name: png.lastPathComponent, from: "ordinary.test", path: png.path, date: Date())
-            let privateFile = Keep(name: txt.lastPathComponent, from: "private.test", path: txt.path, date: Date())
-            let upload = Upload(name: png.lastPathComponent, site: "upload.test", path: png.path, date: Date())
-
-            let privateItems = rules.recent(downloads: [ordinary], uploads: [upload], privateDownloads: [privateFile], isPrivate: true)
-            let ordinaryItems = rules.recent(downloads: [ordinary], uploads: [upload], privateDownloads: [privateFile], isPrivate: false)
-
-            #expect(privateItems.map(\.path) == [txt.path])
-            #expect(ordinaryItems.map(\.path) == [png.path])
-            #expect(rules.recent(downloads: [ordinary], uploads: [upload], privateDownloads: [], isPrivate: true).isEmpty)
-        }
-    }
-
     @MainActor
     @Test func probeTextCheckerOverrideIsProcessLocal() {
         let defaults = UserDefaults.standard
@@ -138,8 +105,8 @@ struct FileChoiceTests {
         browser.fileChoice = choice
 
         browser.activeID = second.id
-        choice.show(at: nil)
-        choice.showInFinder()
+        choice.show()
+        choice.show()
 
         #expect(reply.finished)
         #expect(answers.count == 1)
@@ -166,7 +133,7 @@ struct FileChoiceTests {
         browser.activeID = second.id
         browser.activeID = first.id
         let cancelledDuringPreparation = reply.finished
-        choice.show(at: nil)
+        choice.show()
         choice.cancel()
 
         #expect(cancelledDuringPreparation)
@@ -189,7 +156,7 @@ struct FileChoiceTests {
                                 rules: FileChoiceRules(accept: "", multiple: false, directories: false), reply: reply)
         browser.fileChoice = choice
 
-        choice.showInFinder()
+        choice.show()
 
         #expect(!reply.finished)
         #expect(choice.ready)

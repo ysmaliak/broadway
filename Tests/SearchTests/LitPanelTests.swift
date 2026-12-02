@@ -25,7 +25,6 @@ struct LitPanelTests {
             ("call window", CallFloat.Panel(contentRect: Self.frame, styleMask: Self.style, backing: .buffered, defer: true)),
             ("meeting alert", MeetingAlertPanel.Lifted(contentRect: Self.frame, styleMask: Self.style, backing: .buffered, defer: true)),
             ("meeting alert that takes keys", MeetingAlertPanel.Keyed(contentRect: Self.frame, styleMask: Self.style, backing: .buffered, defer: true)),
-            ("file choice", FileChoice.ChoicePanel(contentRect: Self.frame, styleMask: Self.style, backing: .buffered, defer: true)),
             ("full screen reminder", ReminderPanel()),
             ("recording pill", PillPanel(indicator: RecordingIndicator())),
             ("full screen sidebar", FullScreenSidePanel(browser: Browser(record: WindowRecord()))),
@@ -44,8 +43,8 @@ struct LitPanelTests {
 
     @Test func aPanelWithTitleBarButtonsLeavesTheActiveLookToAppKit() {
         _ = NSApplication.shared
-        let preview = FileChoice.ChoicePanel(contentRect: Self.frame, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
-                                             backing: .buffered, defer: true)
+        let preview = KitLitPanel(contentRect: Self.frame, styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+                                  backing: .buffered, defer: true)
         let window = NSWindow(contentRect: Self.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: true)
         for made in [preview, window] as [NSWindow] {
