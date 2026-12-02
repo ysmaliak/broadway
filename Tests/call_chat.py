@@ -65,7 +65,7 @@ aside.open { display: block; }
 .notices { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
 .pill { visibility: hidden; background: #e8eaed; color: #202124; padding: 10px 16px; border-radius: 20px; min-width: 200px; min-height: 18px; }
 .pill.open { visibility: visible; }
-.pill.one { height: 38px; box-sizing: border-box; }
+.pill.one { width: 300px; height: 38px; box-sizing: border-box; }
 .pill.one .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; box-sizing: border-box;
   border-radius: 16px; background: rgba(60,64,67,.85); color: #fff; font-weight: 600; width: max-content; }

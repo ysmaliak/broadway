@@ -32,6 +32,7 @@ BLUR = 0.02
 SIGN = 1
 KEPT = [0.1, 0.4, 0.8, 1.2, 1.6, 2.0, 3.0]
 AWAY = [0.02, 0.05, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.4, 0.6, 1.0]
+SHUT = [0.1, 0.5, 0.9, 1.04, 1.08, 1.14, 1.3, 1.6]
 ONLY = os.environ.get("WASH_ONLY", "")
 TINT = {"custom": "3139FB", "intensity": 2.0, "glass": False, "transparency": 0, "grain": 0}
 PALE = {"custom": "FFD3E0", "intensity": 1.0, "glass": False, "transparency": 0, "grain": 0}
@@ -424,6 +425,28 @@ def main():
                 said["scenes"][f"{label}-away"] = departure(label, away, number, n + 1, n + 3)
             said["scenes"][label] = {"left": got["left"], "rest": row, "gone": gone}
 
+        shut = []
+
+        def closed_scene(look):
+            label = f"closed-{look}"
+            n, _ = seed()
+            number = n + 2
+            got = frames(label, [number], number, extra=[n + 3], times=SHUT, after=[], closed=True)
+            x, y, w, h = got["rows"][ms.url(number)]
+            held = said_at(got, "0.50").get(ms.url(number), {})
+            t.ok(f"{label}: the closed row stays for its moment with no wash", held.get("shown") and held.get("drawn") == 0 and not held.get("merging"), held)
+            side, ground = side_of(got, number, "0.50"), ground_of(got, number, "0.50")
+            t.ok(f"{label}: the closed row takes no ground of its own", apart(ground, side) < 0.02, (ground, side))
+            going = [g for moment in ("1.04", "1.08", "1.14") for g in said_at(got, moment).get(ms.url(n + 3), {}).get("leaving", [])]
+            t.ok(f"{label}: the closed row is seen folding shut where it stood",
+                 going and all(abs(g["y"] - y) <= 1.5 for g in going) and any(1 < g["h"] < h - 1 for g in going), (y, h, going))
+            last = said_at(got, f"{SHUT[-1]:.2f}")
+            t.ok(f"{label}: the closed row is gone and the row below has its place",
+                 not last.get(ms.url(number), {}).get("shown") and abs(last.get(ms.url(n + 3), {}).get("y", -9) - y) < 1.5, (y, last))
+            for moment in ["before"] + [f"{m:.2f}" for m in SHUT]:
+                shut.append((f"{label} {moment}", crop(got, label, moment, number)))
+            said["scenes"][label] = {"held": held, "going": going}
+
         def unseen_scene():
             label = "open-unseen"
             n, _ = seed()
@@ -500,10 +523,14 @@ def main():
                      None not in mid and mid[0] > mid[2], mid)
                 together(f"stack-{look}", got, [n + 6, n + 5, n + 4])
             kept_scene(look)
+            if ONLY != "open":
+                closed_scene(look)
         sv.cmd({"do": "ui", "look": "light"})
         time.sleep(0.5)
         unseen_scene()
         t.ok("a contact sheet of the open rows", sheet(OUT / "sheet-open.png", len(KEPT) + 1, opened, width))
+        if shut:
+            t.ok("a contact sheet of the closed rows", sheet(OUT / "sheet-closed.png", len(SHUT) + 1, shut, width))
         if AWAYCELLS:
             t.ok("a contact sheet of the open row leaving", sheet(OUT / "sheet-away.png", len(AWAY) + 1, AWAYCELLS, width))
         if ONLY != "open":

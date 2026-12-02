@@ -95,7 +95,10 @@ enum BenchMergedTurn {
         shoot("before", at: -1)
         start = CACurrentMediaTime()
         if let pick { browser.select(pick) }
-        if request["via"] as? String == "page" {
+        if request["closed"] as? Bool == true {
+            for url in urls { LiveFolders.shared.pageSays(.closed, at: url, space: browser.spaceID) }
+            if !urls.isEmpty { browser.syncLive() }
+        } else if request["via"] as? String == "page" {
             for url in urls {
                 if let tab = browser.tabs.first(where: { $0.liveKey.map(LiveIdentity.of) == LiveIdentity.of(url.absoluteString) }) {
                     browser.livePullState(tab, at: url, said: .merged)
