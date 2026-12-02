@@ -58,6 +58,21 @@ final class LiveOrderTests {
         browser.move(tab(made, number), toGroup: GroupDropTarget(group: made.id, member: member, after: after != nil))
     }
 
+    @Test func aTabWhoseItemLeftKeepsItsSeatUntilItGoes() {
+        let order = [1, 3].map { LiveIdentity.of(pull($0).key) }
+        let keys: [String?] = [1, 2, 3].map { pull($0).key }
+
+        #expect(LiveOrder.seats(keys, by: order) == [0, 1, 2])
+        #expect(LiveOrder.seats(Array(keys.reversed()), by: order) == [2, 1, 0])
+    }
+
+    @Test func seatsFollowTheFoldersOrderAndATabWithNoKeySitsLast() {
+        let order = [3, 1, 2].map { LiveIdentity.of(pull($0).key) }
+        let keys: [String?] = [pull(1).key, nil, pull(2).key, pull(3).key]
+
+        #expect(LiveOrder.seats(keys, by: order) == [3, 0, 2, 1])
+    }
+
     @Test func aFolderNeverMovedKeepsTheSourcesOrder() {
         let made = folder()
         fill(made, [pull(1), pull(2), pull(3)])

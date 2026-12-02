@@ -2286,8 +2286,8 @@ extension Browser {
             }
             let shown = LiveOrder.shown(folder.items, by: folder.order)
             let order = (folder.groupsByStatus ? PullGroups.arranged(shown) : shown).map { LiveIdentity.of($0.key) }
-            let place = { (tab: Tab) in tab.liveKey.flatMap { order.firstIndex(of: LiveIdentity.of($0)) } ?? order.count }
-            let inside = row.filter { $0.groupID == folder.id }.sorted { place($0) < place($1) }
+            let members = row.filter { $0.groupID == folder.id }
+            let inside = LiveOrder.seats(members.map(\.liveKey), by: order).map { members[$0] }
             var next = inside.makeIterator()
             row = row.map { tab in tab.groupID == folder.id ? next.next() ?? tab : tab }
         }

@@ -28,6 +28,23 @@ enum LiveOrder {
         }.flatMap(\.block)
     }
 
+    static func seats(_ keys: [String?], by order: [String]) -> [Int] {
+        let rank = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        var waiting: [Int] = []
+        var ranked: [(index: Int, rank: Int)] = []
+        for (index, key) in keys.enumerated() {
+            let found = key.flatMap { rank[LiveIdentity.of($0)] }
+            if key != nil, found == nil {
+                waiting.append(index)
+            } else {
+                ranked.append((index, found ?? order.count))
+            }
+        }
+        var out = ranked.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.index < $1.index }.map(\.index)
+        for index in waiting { out.insert(index, at: min(index, out.count)) }
+        return out
+    }
+
     static func noted(_ order: [String], items: [LiveItem]) -> [String] {
         merged(identities(shown(items, by: order)), into: order)
     }
