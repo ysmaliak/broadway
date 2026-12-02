@@ -259,8 +259,21 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     fileprivate var reclaimed: [UUID: Swift.Float] = [:]
     fileprivate var leaves = 0
     fileprivate var statesFolded: [UUID: Set<PullGroup>] = [:]
+    fileprivate var stacksFolded: [UUID: Set<String>] = [:]
     fileprivate var shutting: [UUID: TabRowView] = [:]
-    fileprivate var reopened: [UUID: (opacity: Swift.Float, transform: CATransform3D, height: CGFloat)] = [:]
+    fileprivate var reopened: [UUID: SideBand] = [:]
+    fileprivate var stateHeads: [String: SideLaid] = [:]
+    fileprivate var stateHeadsBefore: [String: SideLaid] = [:]
+    fileprivate var stateRows: [UUID: String] = [:]
+    fileprivate var stateRowsBefore: [UUID: String] = [:]
+    fileprivate var stateSorted: [UUID: Bool] = [:]
+    fileprivate var stateSortedBefore: [UUID: Bool] = [:]
+    fileprivate var slots: [UUID: [SideSlot]] = [:]
+    fileprivate var slotsBefore: [UUID: [SideSlot]] = [:]
+    fileprivate var uncovering: [UUID] = []
+    fileprivate var hopped: [(id: UUID, view: TabRowView)] = []
+    fileprivate var arrived = Set<AnyHashable>()
+    fileprivate var staying: [UUID: Set<AnyHashable>] = [:]
     fileprivate var raisedPlaces: [(id: UUID, rect: CGRect)] = []
     fileprivate var itemPlaces: [(item: Browser.ListItem, rect: CGRect)] = []
     fileprivate var itemDocs: [(item: Browser.ListItem, rect: CGRect)] = []
@@ -708,13 +721,26 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         let sameSpace = browser.spaceID == lastSpace
         lastSpace = browser.spaceID
         let shut = Set(browser.tabGroups.filter(\.collapsed).map(\.id)).union(browser.taskFolders.filter(\.folded).map(\.id))
-        settle = animating && lastShut != nil && shut != lastShut ? Motion.kitCover : Motion.kitSettle
+        let turned = browser.tabGroups.contains { group in statesFolded[group.id].map { $0 != PullGroups.folded(group) } ?? false }
+        settle = animating && (lastShut != nil && shut != lastShut || turned) ? Motion.kitCover : Motion.kitSettle
         openedNow = (lastShut ?? []).subtracting(shut)
         closedNow = lastShut.map { shut.subtracting($0) } ?? []
         lastShut = shut
         let before = laid
         laidBefore = before
         laid = [:]
+        stateHeadsBefore = stateHeads
+        stateHeads = [:]
+        stateRowsBefore = stateRows
+        stateRows = [:]
+        stateSortedBefore = stateSorted
+        stateSorted = [:]
+        slotsBefore = slots
+        slots = [:]
+        uncovering = []
+        hopped = []
+        arrived = []
+        staying = [:]
         seenSplits = []
         headingFrames = [:]
         headingDocs = [:]
@@ -948,7 +974,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         }
         if animating { dropOpened(before: before, cards: cardsBefore) }
         var foldClips: [UUID: (view: SideFoldClip, velocity: Double)] = [:]
-        var folding: [(id: UUID, view: TabRowView)] = []
+        var folding: [(slot: AnyHashable, view: NSView)] = hopped.map { ($0.id, $0.view) }
+        var covering: [(id: UUID, view: TabRowView)] = []
         for (id, view) in rows where !seenRows.contains(id) {
             view.forget()
             if id == morphCarried {
@@ -960,8 +987,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 let rise = stackFolded(id) || stateFolded(id) ? Self.foldRise : foldRise(before[id])
                 if stateFolded(id) {
                     shutting[id] = view
-                    folding.append((id, view))
-                } else if rise == 0, view.mergedLook || view.closedLook {
+                    covering.append((id, view))
+                } else if rise == 0, view.mergedLook || view.closedLook || sortedLeave(before[id]) {
                     folding.append((id, view))
                 } else {
                     retire(view, rise: rise, fade: rise > 0 ? 0.08 : 0.14)
@@ -969,14 +996,30 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             }
             rows[id] = nil
         }
-        for (id, view) in folding {
+        for (key, view) in states where !seenStates.contains(key) {
+            states[key] = nil
+            view.act = nil
+            view.menuMaker = nil
+            if let clip = foldClip(stateHeadsBefore[key], view: view, cards: cardsBefore, clips: &foldClips) {
+                retire(view, covered: true, drift: clip.drift, velocity: clip.velocity, shift: clip.shift)
+            } else if animating, let folder = view.folder, slots[folder] != nil, slotsBefore[folder] != nil,
+                      browser.tabGroups.first(where: { $0.id == folder })?.collapsed == false {
+                folding.append((key, view))
+            } else {
+                retire(view)
+            }
+        }
+        for (slot, view) in folding {
             let flipped = view.superview?.isFlipped ?? true
             let above = folding.map(\.view).filter { other in
                 other !== view && other.superview === view.superview
                     && (flipped ? other.frame.minY < view.frame.minY : other.frame.minY > view.frame.minY)
             }
-            collapse(view, lift: above.reduce(0) { $0 + $1.frame.height + Self.gap }, leaving: id)
+            let lift = ghostLift(slot, view: view, before: before) ?? above.reduce(0) { $0 + $1.frame.height + Self.gap }
+            collapse(view, lift: lift, leaving: slot as? UUID)
         }
+        cover(covering, before: before)
+        uncover()
         if animating { capKeptRows() }
         for (id, view) in headings where !seenHeadings.contains(id) {
             browser.hoverCards.leave(.folder(id))
@@ -999,10 +1042,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         for (id, view) in mores where !seenMores.contains(id) {
             retire(view)
             mores[id] = nil
-        }
-        for (key, view) in states where !seenStates.contains(key) {
-            retire(view)
-            states[key] = nil
         }
         for (index, view) in dividers where !seenDividers.contains(index) {
             retire(view)
@@ -1319,7 +1358,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     }
 
     private func row(_ tab: Tab, frame: NSRect, into parent: NSView, state: RowState, rise: CGFloat = 0,
-                     stack: StackFoldButton.Dress? = nil, close: @escaping () -> Void) {
+                     stack: StackFoldButton.Dress? = nil, hops: Bool = false, close: @escaping () -> Void) {
         let fades = animating && laidBefore[tab.id] != nil
         if prefs.splitView, let pair = scene.splits.first(where: { $0.left == tab.id }),
            let right = scene.tabs.first(where: { $0.id == pair.right }) {
@@ -1343,6 +1382,10 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             StackFoldButton.dress(view, stack, lit: false, fades: fades)
             seenSplits.insert(tab.id)
             return
+        }
+        if hops, let old = rows.removeValue(forKey: tab.id) {
+            old.forget()
+            hopped.append((tab.id, old))
         }
         let view = rows[tab.id] ?? reclaim(tab.id, into: parent) ?? reopen(tab.id, into: parent) ?? {
             let made = TabRowView.take(in: parent)
@@ -1443,6 +1486,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         headingFrames[group.id] = parent.convert(headingFrame, to: self)
         headingDocs[group.id] = (parent, headingFrame)
         seenHeadings.insert(group.id)
+        slots[group.id] = [SideSlot(id: group.id, frame: headingFrame)]
         at += GroupHeadingView.height
         if !group.collapsed {
             for child in scene.groups where child.parent == group.id {
@@ -1462,23 +1506,41 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 at += rowHeight
             }
         }
-        let members = scene.visible(group)
-        let order = runOrder(members)
-        let stackTops = !group.live ? [:] : preview == nil ? browser.stackTops(in: group)
-            : Browser.stackTops(scene.tabs.filter { $0.pin == nil && $0.groupID == group.id }, in: group)
         let sections = stateSections(group)
         var of: [Tab.ID: PullGroup] = [:]
         for section in sections ?? [] { for tab in section.tabs { of[tab.id] = section.group } }
+        let listed = scene.visible(group)
+        let members = sections == nil ? listed : listed.enumerated().sorted { one, other in
+            let (a, b) = ((of[one.element.id] ?? .open).rank, (of[other.element.id] ?? .open).rank)
+            return a != b ? a < b : one.offset < other.offset
+        }.map(\.element)
+        let order = runOrder(members)
+        let stackTops = !group.live ? [:] : preview == nil ? browser.stackTops(in: group)
+            : Browser.stackTops(scene.tabs.filter { $0.pin == nil && $0.groupID == group.id }, in: group)
         let foldedStates = PullGroups.folded(group)
         let opened = animating ? (statesFolded[group.id] ?? []).subtracting(foldedStates) : []
         statesFolded[group.id] = foldedStates
-        var unfurled: [PullGroup: Int] = [:]
+        let restacked = stacksFolded[group.id].map { $0 != Set(group.foldedStacks) } ?? false
+        stacksFolded[group.id] = Set(group.foldedStacks)
+        stateSorted[group.id] = sections != nil
+        let wasSorted = stateSortedBefore[group.id]
+        let turning = wasSorted != nil && wasSorted != (sections != nil)
+        let sorts = animating && group.live && !group.collapsed && !openedNow.contains(group.id) && (slotsBefore[group.id]?.count ?? 0) > 1
+            && (sections != nil || wasSorted == true)
+        func stateKey(_ state: PullGroup?) -> String? { state.map { group.id.uuidString + "." + $0.rawValue } }
+        let moved = Set(members.filter { tab in stateRowsBefore[tab.id].map { $0 != stateKey(of[tab.id]) } ?? false }.map(\.id))
+        let hops = sorts && (turning || !moved.isEmpty) ? hopping(members, in: group.id, moved: turning ? [] : moved) : []
+        var stays = Set(members.filter { !hops.contains($0.id) }.map { AnyHashable($0.id) })
+        stays.insert(AnyHashable(group.id))
+        for section in sections ?? [] { stays.insert(AnyHashable(group.id.uuidString + "." + section.group.rawValue)) }
+        staying[group.id] = stays
         var headed = Set<PullGroup>()
         func head(through last: PullGroup?) {
             for section in sections ?? [] where !headed.contains(section.group) {
                 if let last, section.group.rank > last.rank { break }
                 at += Self.gap + (headed.isEmpty ? 0 : StateHeadingView.gap)
                 let key = group.id.uuidString + "." + section.group.rawValue
+                let fresh = states[key] == nil
                 let view = states[key] ?? {
                     let made = StateHeadingView()
                     states[key] = made
@@ -1486,6 +1548,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 }()
                 if view.superview !== parent { parent.addSubview(view) }
                 view.folder = group.id
+                view.greys = ground.greys
                 view.ink = ground.ink
                 view.curve = animating ? settle : .none
                 view.show(section.group, count: section.tabs.count, folded: foldedStates.contains(section.group))
@@ -1495,7 +1558,14 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                     guard let browser, let group = browser.tabGroups.first(where: { $0.id == folder }) else { return nil }
                     return FolderMenus.menu(browser: browser, group: group)
                 }
-                put(view, NSRect(x: x + pad + indent, y: at, width: inner - indent, height: StateHeadingView.height))
+                let frame = NSRect(x: x + pad + indent, y: at, width: inner - indent, height: StateHeadingView.height)
+                put(view, frame)
+                if fresh, sorts {
+                    unfurl(view, lift: arrivalLift(in: group.id, top: frame.minY))
+                    arrived.insert(key)
+                }
+                stateHeads[key] = SideLaid(frame: frame, parent: parent, block: .folder(group.id), index: 0, count: 0)
+                slots[group.id]?.append(SideSlot(id: key, frame: frame))
                 seenStates.insert(key)
                 headed.insert(section.group)
                 at += StateHeadingView.height
@@ -1511,13 +1581,20 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             let stack = leaving(tab) ? nil : stackTops[tab.id].map { folded in
                 StackFoldButton.Dress(folded: folded) { [weak browser] in browser?.toggleStack(id, in: folder) }
             }
-            let opens = of[tab.id].flatMap { opened.contains($0) && rows[tab.id] == nil ? $0 : nil }
-            row(tab, frame: frame, into: parent, state: state, rise: opens == nil ? rise : 0, stack: stack,
+            let opens = of[tab.id].map { opened.contains($0) && rows[tab.id] == nil } ?? false
+            let hop = hops.contains(tab.id)
+            let arrives = !opens && sorts && carry?.tab.id != tab.id
+                && (hop || !restacked && rows[tab.id] == nil && shutting[tab.id] == nil && leaving[tab.id] == nil && laidBefore[tab.id] == nil)
+            row(tab, frame: frame, into: parent, state: state, rise: opens || arrives ? 0 : rise, stack: stack, hops: hop,
                 close: { [weak browser] in browser?.closeAsking(tab) })
-            if let opens, let view = rows[tab.id] {
-                unfurl(view, lift: CGFloat(unfurled[opens, default: 0]) * (rowHeight + Self.gap), from: reopened.removeValue(forKey: tab.id))
-                unfurled[opens, default: 0] += 1
+            if opens {
+                uncovering.append(tab.id)
+            } else if arrives, let view = rows[tab.id] {
+                unfurl(view, lift: arrivalLift(in: group.id, top: frame.minY))
+                arrived.insert(tab.id)
             }
+            stateRows[tab.id] = stateKey(of[tab.id])
+            if !leaving(tab) { slots[group.id]?.append(SideSlot(id: tab.id, frame: frame)) }
             laid[tab.id] = SideLaid(frame: frame, parent: parent, block: .folder(group.id), index: index, count: members.count)
             seenRows.insert(tab.id)
             if leaving(tab) { rows[tab.id]?.alphaValue = 0; at -= rowHeight + Self.gap }
@@ -2875,20 +2952,20 @@ extension SidePageView {
     fileprivate func dropOpened(before: [UUID: SideLaid], cards: [UUID: NSRect]) {
         var shut = Set<UUID>()
         for (_, was) in before { if case .folder(let id) = was.block { shut.insert(id) } }
-        for (id, now) in laid where before[id] == nil {
+        func drop(_ view: NSView?, _ now: SideLaid, back: Swift.Float?, lifted: CGFloat?) {
             guard case .folder(let group) = now.block, !shut.contains(group) || openedNow.contains(group), let parent = now.parent,
                   parent.isFlipped,
-                  let view = rows[id], view.superview === parent, let old = cards[group], let card = cardFrames[group],
-                  let heading = headingFrames[group] else { continue }
+                  let view, view.superview === parent, let old = cards[group], let card = cardFrames[group],
+                  let heading = headingFrames[group] else { return }
             let shown = cardsShown[group] ?? (old, 0)
             let top = parent.convert(heading, from: self).maxY
             let from = max(top, parent.convert(shown.frame, from: self).maxY)
             let to = parent.convert(card, from: self).maxY
-            let back = reclaimed.removeValue(forKey: id)
-            let lift = reclaimedLift.removeValue(forKey: id) ?? -capped(keptShift(group))
-            reveal(view, frame: now.frame, from: from, to: to, top: top, lift: lift,
+            reveal(view, frame: now.frame, from: from, to: to, top: top, lift: lifted ?? -capped(keptShift(group)),
                    velocity: to - from > 0.01 ? shown.speed / Double(to - from) : 0, opacity: back ?? 0)
         }
+        for (id, now) in laid where before[id] == nil { drop(rows[id], now, back: reclaimed[id], lifted: reclaimedLift[id]) }
+        for (key, now) in stateHeads where stateHeadsBefore[key] == nil { drop(states[key], now, back: nil, lifted: nil) }
         reclaimed = [:]
         reclaimedLift = [:]
     }
@@ -3091,7 +3168,7 @@ extension SidePageView {
         (view as? NSView & NSAccessibilityElementProtocol)?.setAccessibilityElement(false)
     }
 
-    fileprivate func collapse(_ view: TabRowView, lift: CGFloat = 0, leaving id: UUID? = nil) {
+    fileprivate func collapse(_ view: NSView, lift: CGFloat = 0, leaving id: UUID? = nil) {
         guard animating, view.superview != nil, let layer = view.layer,
               let fade = settle.animation("opacity", from: (layer.presentation() ?? layer).opacity, to: Swift.Float(0)) else {
             if let id, shutting[id] === view { shutting[id] = nil }
@@ -3153,8 +3230,7 @@ extension SidePageView {
 
     fileprivate func reopen(_ id: UUID, into parent: NSView) -> TabRowView? {
         guard let view = shutting.removeValue(forKey: id), animating, view.superview === parent, let layer = view.layer else { return nil }
-        let shown = layer.presentation() ?? layer
-        reopened[id] = (shown.opacity, shown.transform, layer.mask.map { ($0.presentation() ?? $0).bounds.height } ?? 0)
+        reopened[id] = shownBand(view)
         layer.setValue(nil, forKey: "leaving")
         for key in ["retire.opacity", "retire.transform"] { layer.removeAnimation(forKey: key) }
         layer.mask = nil
@@ -3163,12 +3239,11 @@ extension SidePageView {
         return view
     }
 
-    fileprivate func unfurl(_ view: TabRowView, lift: CGFloat,
-                            from was: (opacity: Swift.Float, transform: CATransform3D, height: CGFloat)? = nil) {
+    fileprivate func unfurl(_ view: NSView, lift: CGFloat) {
         guard animating, view.alphaValue > 0, let layer = view.layer,
-              let fade = settle.animation("opacity", from: was?.opacity ?? 0, to: layer.opacity) else { return }
-        for key in was == nil ? ["position", "enter.opacity"] : ["enter.opacity"] { layer.removeAnimation(forKey: key) }
-        let first = band(view, min(view.bounds.height, was?.height ?? 0))
+              let fade = settle.animation("opacity", from: Swift.Float(0), to: layer.opacity) else { return }
+        for key in ["position", "enter.opacity"] { layer.removeAnimation(forKey: key) }
+        let first = band(view, 0)
         let last = band(view, view.bounds.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -3189,13 +3264,234 @@ extension SidePageView {
         }
         fade.fillMode = .backwards
         layer.add(fade, forKey: "enter.opacity")
-        let lifted = was?.transform ?? CATransform3DMakeTranslation(0, view.superview?.isFlipped == true ? -lift : lift, 0)
+        let lifted = CATransform3DMakeTranslation(0, view.superview?.isFlipped == true ? -lift : lift, 0)
         if !CATransform3DIsIdentity(lifted), let fall = settle.animation("transform", from: NSValue(caTransform3D: lifted), to: NSValue(caTransform3D: CATransform3DIdentity)) {
             fall.fillMode = .backwards
             layer.add(fall, forKey: "enter.transform")
         }
         CATransaction.commit()
     }
+
+    fileprivate func hopping(_ members: [Tab], in folder: UUID, moved: Set<UUID>) -> Set<UUID> {
+        let places = members.compactMap { tab -> (id: UUID, was: Int)? in
+            guard !moved.contains(tab.id), let was = laidBefore[tab.id], was.block == .folder(folder) else { return nil }
+            return (tab.id, was.index)
+        }
+        guard places.count > 1 else { return moved }
+        var long = [Int](repeating: 1, count: places.count)
+        var back = [Int](repeating: -1, count: places.count)
+        for at in places.indices {
+            for under in 0..<at where places[under].was < places[at].was && long[under] + 1 > long[at] {
+                long[at] = long[under] + 1
+                back[at] = under
+            }
+        }
+        var at = long.indices.max { long[$0] < long[$1] } ?? -1
+        var stays = Set<UUID>()
+        while at >= 0 {
+            stays.insert(places[at].id)
+            at = back[at]
+        }
+        return Set(places.map(\.id)).subtracting(stays).union(moved)
+    }
+
+    fileprivate func sortedLeave(_ was: SideLaid?) -> Bool {
+        guard animating, case .folder(let folder)? = was?.block, slots[folder] != nil, slotsBefore[folder] != nil,
+              stateSorted[folder] == true || stateSortedBefore[folder] == true else { return false }
+        return browser.tabGroups.first { $0.id == folder }?.collapsed == false
+    }
+
+    fileprivate func ghostLift(_ slot: AnyHashable, view: NSView, before: [UUID: SideLaid]) -> CGFloat? {
+        let folder: UUID?
+        if let id = slot as? UUID, case .folder(let found)? = before[id]?.block { folder = found } else { folder = (view as? StateHeadingView)?.folder }
+        guard let folder, let old = slotsBefore[folder], let now = slots[folder], view.superview?.isFlipped == true,
+              let at = old.firstIndex(where: { $0.id == slot }) else { return nil }
+        let gone = Set(hopped.map(\.id))
+        for entry in old[..<at].reversed() {
+            if let tab = entry.id as? UUID, gone.contains(tab) { continue }
+            guard let kept = now.first(where: { $0.id == entry.id }) else { continue }
+            return view.frame.minY - (kept.frame.maxY + Self.gap)
+        }
+        return nil
+    }
+
+    fileprivate func arrivalLift(in folder: UUID, top: CGFloat) -> CGFloat {
+        guard let old = slotsBefore[folder], let now = slots[folder] else { return 0 }
+        let stays = staying[folder] ?? []
+        for entry in now.reversed() where !arrived.contains(entry.id) {
+            guard let at = old.firstIndex(where: { $0.id == entry.id }) else { continue }
+            var foot = old[at].frame.maxY
+            for ghost in old[(at + 1)...] {
+                if stays.contains(ghost.id) { break }
+                foot = ghost.frame.maxY
+            }
+            return top - (foot + Self.gap)
+        }
+        return 0
+    }
+
+    private func stripe(_ view: NSView, top: CGFloat, upper: CGFloat, lower: CGFloat) -> NSRect {
+        let width = view.bounds.width
+        let from = upper - top
+        let tall = max(0, lower - upper)
+        let rect = view.isFlipped ? NSRect(x: -width, y: from, width: 3 * width, height: tall)
+            : NSRect(x: -width, y: view.bounds.height - from - tall, width: 3 * width, height: tall)
+        return view.convertToLayer(rect)
+    }
+
+    fileprivate func shownBand(_ view: NSView) -> SideBand? {
+        guard let layer = view.layer, view.superview?.isFlipped == true else { return nil }
+        let shown = layer.presentation() ?? layer
+        let lift = -shown.transform.m42
+        let top = view.frame.minY - lift
+        guard let mask = layer.mask else {
+            return SideBand(opacity: shown.opacity, lift: lift, upper: top - 4000, lower: top + view.frame.height + 4000)
+        }
+        let seen = view.convertFromLayer((mask.presentation() ?? mask).frame)
+        let upper = view.isFlipped ? seen.minY : view.bounds.height - seen.maxY
+        return SideBand(opacity: shown.opacity, lift: lift, upper: top + upper, lower: top + upper + seen.height)
+    }
+
+    private func span(_ key: String, in parent: NSView) -> SideSpan? {
+        guard let head = stateHeads[key]?.frame else { return nil }
+        let headWas = stateHeadsBefore[key]?.frame ?? head
+        var out = SideSpan(headWas: headWas.maxY, head: head.maxY, footWas: headWas.maxY, foot: head.maxY, shift: 0)
+        for (id, other) in stateRowsBefore where other == key {
+            guard let was = laidBefore[id], was.parent === parent else { continue }
+            out.footWas = max(out.footWas, was.frame.maxY)
+        }
+        var kept = false
+        for (id, other) in stateRows where other == key {
+            guard let now = laid[id], now.parent === parent else { continue }
+            out.foot = max(out.foot, now.frame.maxY)
+            guard !kept, stateRowsBefore[id] == key, let was = laidBefore[id], was.parent === parent else { continue }
+            kept = true
+            out.shift = (was.frame.minY - headWas.maxY) - (now.frame.minY - head.maxY)
+        }
+        return out
+    }
+
+    fileprivate func cover(_ rows: [(id: UUID, view: TabRowView)], before: [UUID: SideLaid]) {
+        var spans: [String: SideSpan] = [:]
+        for (id, view) in rows {
+            guard animating, let parent = view.superview, parent.isFlipped, before[id]?.parent === parent, let layer = view.layer,
+                  let key = stateRowsBefore[id], let span = spans[key] ?? span(key, in: parent), let start = shownBand(view),
+                  let fade = settle.animation("opacity", from: start.opacity, to: Swift.Float(0)) else {
+                collapse(view, leaving: id)
+                continue
+            }
+            spans[key] = span
+            let shown = (layer.presentation() ?? layer).transform
+            for key in ["enter.opacity", "enter.transform"] { layer.removeAnimation(forKey: key) }
+            if layer.animation(forKey: "position") != nil, let now = layer.presentation() {
+                let (at, home) = (now.position, layer.position)
+                layer.removeAnimation(forKey: "position")
+                view.setFrameOrigin(NSPoint(x: view.frame.minX + at.x - home.x, y: view.frame.minY + at.y - home.y))
+            }
+            let rise = span.shift + span.headWas - span.head
+            let masked = layer.mask != nil
+            let first = stripe(view, top: view.frame.minY - start.lift, upper: masked ? start.upper : span.headWas,
+                               lower: masked ? start.lower : span.footWas)
+            let last = stripe(view, top: view.frame.minY - rise, upper: span.head, lower: span.foot)
+            leaves += 1
+            let mine = leaves
+            layer.setValue(mine, forKey: "leaving")
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let mask = CALayer()
+            mask.backgroundColor = NSColor.black.cgColor
+            mask.frame = last
+            layer.mask = mask
+            CATransaction.commit()
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self, weak view] in
+                guard layer.value(forKey: "leaving") as? Int == mine else { return }
+                layer.setValue(nil, forKey: "leaving")
+                if layer.mask === mask { layer.mask = nil }
+                if let view, self?.shutting[id] === view { self?.shutting[id] = nil }
+                view?.removeFromSuperview()
+            }
+            for (key, from, to) in [("position", NSValue(point: CGPoint(x: first.midX, y: first.midY)), NSValue(point: CGPoint(x: last.midX, y: last.midY))),
+                                    ("bounds.size", NSValue(size: first.size), NSValue(size: last.size))] {
+                guard let edge = settle.animation(key, from: from, to: to) else { continue }
+                edge.fillMode = .backwards
+                mask.add(edge, forKey: key)
+            }
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
+            layer.add(fade, forKey: "retire.opacity")
+            let risen = CATransform3DMakeTranslation(0, -rise, 0)
+            if rise != 0 || !CATransform3DIsIdentity(shown),
+               let ride = settle.animation("transform", from: NSValue(caTransform3D: shown), to: NSValue(caTransform3D: risen)) {
+                ride.fillMode = .forwards
+                ride.isRemovedOnCompletion = false
+                layer.add(ride, forKey: "retire.transform")
+            }
+            CATransaction.commit()
+            view.setAccessibilityElement(false)
+        }
+    }
+
+    fileprivate func uncover() {
+        var spans: [String: SideSpan] = [:]
+        for id in uncovering {
+            let was = reopened.removeValue(forKey: id)
+            guard animating, let view = rows[id], view.alphaValue > 0, let layer = view.layer, let parent = view.superview, parent.isFlipped,
+                  let key = stateRows[id], let span = spans[key] ?? span(key, in: parent) else { continue }
+            spans[key] = span
+            let start = was ?? SideBand(opacity: 0, lift: span.head - span.headWas - span.shift, upper: span.headWas, lower: span.footWas)
+            guard let fade = settle.animation("opacity", from: start.opacity, to: layer.opacity) else { continue }
+            for key in was == nil ? ["position", "enter.opacity"] : ["enter.opacity"] { layer.removeAnimation(forKey: key) }
+            let first = stripe(view, top: view.frame.minY - start.lift, upper: start.upper, lower: start.lower)
+            let last = stripe(view, top: view.frame.minY, upper: span.head, lower: span.foot)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let mask = CALayer()
+            mask.backgroundColor = NSColor.black.cgColor
+            mask.frame = last
+            layer.mask = mask
+            CATransaction.commit()
+            CATransaction.begin()
+            CATransaction.setCompletionBlock {
+                if layer.mask === mask { layer.mask = nil }
+            }
+            for (key, from, to) in [("position", NSValue(point: CGPoint(x: first.midX, y: first.midY)), NSValue(point: CGPoint(x: last.midX, y: last.midY))),
+                                    ("bounds.size", NSValue(size: first.size), NSValue(size: last.size))] {
+                guard let edge = settle.animation(key, from: from, to: to) else { continue }
+                edge.fillMode = .backwards
+                mask.add(edge, forKey: key)
+            }
+            fade.fillMode = .backwards
+            layer.add(fade, forKey: "enter.opacity")
+            let lifted = CATransform3DMakeTranslation(0, -start.lift, 0)
+            if !CATransform3DIsIdentity(lifted),
+               let fall = settle.animation("transform", from: NSValue(caTransform3D: lifted), to: NSValue(caTransform3D: CATransform3DIdentity)) {
+                fall.fillMode = .backwards
+                layer.add(fall, forKey: "enter.transform")
+            }
+            CATransaction.commit()
+        }
+    }
+}
+
+struct SideBand {
+    var opacity: Swift.Float
+    var lift: CGFloat
+    var upper: CGFloat
+    var lower: CGFloat
+}
+
+struct SideSpan {
+    var headWas: CGFloat
+    var head: CGFloat
+    var footWas: CGFloat
+    var foot: CGFloat
+    var shift: CGFloat
+}
+
+struct SideSlot {
+    let id: AnyHashable
+    let frame: NSRect
 }
 
 final class SideFoldClip: KitFlippedView {

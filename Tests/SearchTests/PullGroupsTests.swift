@@ -263,7 +263,7 @@ final class PullGroupsFolderTests {
         CATransaction.flush()
     }
 
-    @Test func aGroupsRowsFoldShutOneUnderAnotherAndOpenTheSameWay() async throws {
+    @Test func aGroupsRowsStandStillWhileOneEdgeClosesOverThemAndOpensTheSameWay() async throws {
         let made = filled()
         let (column, window, open) = try column(made)
         defer {
@@ -274,8 +274,11 @@ final class PullGroupsFolderTests {
         let pitch = before.count == 2 ? abs(before[1].frame.minY - before[0].frame.minY) : 0
 
         toggle(.open, made, column)
-        let rise = before.map { ($0.layer?.animation(forKey: "retire.transform") as? CABasicAnimation)?.toValue as? NSValue }
+        let moved = before.map { $0.layer?.animation(forKey: "retire.transform") != nil }
         let masked = before.map { $0.layer?.mask != nil }
+        let edges = before.map { $0.layer?.mask?.animation(forKey: "bounds.size") as? CABasicAnimation }
+        let from = edges.map { ($0?.fromValue as? NSValue)?.sizeValue.height ?? 0 }
+        let to = edges.map { ($0?.toValue as? NSValue)?.sizeValue.height ?? -1 }
         let end = CACurrentMediaTime() + 3
         while CACurrentMediaTime() < end, before.contains(where: { $0.superview != nil }) {
             try await Task.sleep(for: .milliseconds(20))
@@ -284,17 +287,18 @@ final class PullGroupsFolderTests {
 
         toggle(.open, made, column)
         let after = shown(open, in: column)
-        let fall = after.map { ($0.layer?.animation(forKey: "enter.transform") as? CABasicAnimation)?.fromValue as? NSValue }
+        let opening = after.map { (($0.layer?.mask?.animation(forKey: "bounds.size") as? CABasicAnimation)?.fromValue as? NSValue)?.sizeValue.height ?? -1 }
 
         #expect(pitch > 0)
         #expect(masked == [true, true])
-        #expect(rise.first ?? nil == nil)
-        #expect(abs(abs(rise.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
+        #expect(moved == [false, false])
+        #expect(from.allSatisfy { abs($0 - 2 * pitch) < 0.5 })
+        #expect(to == [0, 0])
         #expect(gone)
         #expect(after.count == 2)
         #expect(after.allSatisfy { $0.layer?.mask != nil && $0.layer?.animation(forKey: "enter.opacity") != nil })
-        #expect(fall.first ?? nil == nil)
-        #expect(abs(abs(fall.last??.caTransform3DValue.m42 ?? 0) - pitch) < 0.5)
+        #expect(after.allSatisfy { $0.layer?.animation(forKey: "enter.transform") == nil })
+        #expect(opening == [0, 0])
     }
 
     @Test func aFoldTurnedBackHalfwayOpensTheSameRowsAgain() throws {
@@ -331,16 +335,80 @@ final class PullGroupsFolderTests {
         browser.select(open[1])
         column.layoutSubtreeIfNeeded()
         let before = shown(open, in: column)
+        let pitch = before.count == 2 ? abs(before[1].frame.minY - before[0].frame.minY) : 0
 
         toggle(.open, made, column)
+        let rise = ((before.first?.layer?.animation(forKey: "retire.transform") as? CABasicAnimation)?.toValue as? NSValue)?.caTransform3DValue.m42 ?? 0
 
         #expect(before.count == 2)
+        #expect(pitch > 0)
+        #expect(abs(abs(rise) - pitch) < 0.5)
         #expect(before.first?.layer?.mask != nil)
         #expect(before.first?.layer?.animation(forKey: "retire.opacity") != nil)
         #expect(before.last?.layer?.mask == nil)
         #expect(before.last?.layer?.animation(forKey: "retire.opacity") == nil)
         #expect(before.last?.isAccessibilityElement() == true)
         #expect(browser.visibleTabs(in: try #require(browser.tabGroups.first { $0.id == made.id })).contains { $0.id == open[1].id })
+    }
+
+    private func redraw(_ column: NSView) {
+        for page in column.kitSubviews(of: SidePageView.self) { page.needsLayout = true }
+        column.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+    }
+
+    @Test func aRowThatChangesGroupFoldsShutThereAndOpensInItsNewPlace() throws {
+        let made = filled()
+        let (column, window, _) = try column(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let draft = try #require(browser.tabs(in: made.id).first { $0.liveKey?.hasSuffix("/3") == true })
+        let old = try #require(shown([draft], in: column).first)
+
+        LiveFolders.shared.apply(.items([row(1, .created), row(2, .reviewRequests), row(3, .created), row(4, .assigned), row(5, .changed)], nil),
+                                 to: made.id)
+        browser.syncLive()
+        redraw(column)
+        let new = shown([draft], in: column).first { $0 !== old }
+
+        #expect(keys(made.id) == ["2", "5", "1", "3", "4"])
+        #expect(old.superview != nil)
+        #expect(old.layer?.mask != nil)
+        #expect(old.layer?.animation(forKey: "retire.opacity") != nil)
+        #expect(new != nil)
+        #expect(new?.layer?.mask != nil)
+        #expect(new?.layer?.animation(forKey: "enter.opacity") != nil)
+        #expect(new?.layer?.animation(forKey: "position") == nil)
+        #expect(column.kitSubviews(of: StateHeadingView.self).filter { $0.window != nil && $0.isAccessibilityElement() }.count == 2)
+    }
+
+    @Test func groupingTurnedOnDrawsTheRowsInTheirGroupsAtOnce() throws {
+        let made = filled()
+        LiveFolders.shared.setGroupsByStatus(made.id, false)
+        browser.syncLive()
+        let (column, window, _) = try column(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let tabs = browser.tabs(in: made.id)
+        let flat = keys(made.id)
+
+        LiveFolders.shared.setGroupsByStatus(made.id, true)
+        redraw(column)
+        let drawn = tabs.compactMap { tab -> (String, CGFloat)? in
+            guard let view = shown([tab], in: column).first(where: { $0.layer?.animation(forKey: "retire.opacity") == nil }) else { return nil }
+            return (String(tab.liveKey?.split(separator: "/").last ?? ""), view.frame.minY)
+        }.sorted { $0.1 < $1.1 }.map(\.0)
+        let heads = column.kitSubviews(of: StateHeadingView.self).filter { $0.window != nil }
+
+        #expect(flat != ["2", "5", "1", "4", "3"])
+        #expect(keys(made.id) == flat)
+        #expect(drawn == ["2", "5", "1", "4", "3"])
+        #expect(heads.count == 3)
+        #expect(heads.allSatisfy { $0.layer?.mask != nil })
     }
 
     @Test func aSubheadingOpensItsFoldersMenu() throws {

@@ -1005,8 +1005,9 @@ final class LiveFolders {
     func setOrder(_ id: UUID, _ order: [String]?) { change(id) { $0.order = order } }
 
     func setGroupsByStatus(_ id: UUID, _ on: Bool) {
-        guard folder(id)?.source.pullLists != nil else { return }
+        guard let found = folder(id), found.source.pullLists != nil else { return }
         change(id) { $0.byStatus = on ? nil : false }
+        for browser in Browsers.all where browser.spaceID == found.space { browser.syncLive() }
     }
 
     func setLists(_ id: UUID, _ lists: [PullList], now: Date = Date()) {

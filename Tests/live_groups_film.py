@@ -156,6 +156,10 @@ def main():
             ("front", front),
             ("front-fold", lambda: live("stateclick", "PRs", "open")),
             ("front-unfold", lambda: live("stateclick", "PRs", "open")),
+            ("stack-fold", lambda: live("stack")),
+            ("stack-unfold", lambda: live("stack")),
+            ("folder-fold", lambda: live("fold", "PRs")),
+            ("folder-unfold", lambda: live("unfold", "PRs")),
         ]
         for name, act in scenes:
             folder = film(pid, number, name, act)

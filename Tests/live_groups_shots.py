@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -67,9 +68,15 @@ def main():
         t.ok("the rows go To review, then Open, then Draft, a stack kept whole", order == REVIEW + OPEN + DRAFT, order)
         heads = [(h["state"], h["count"], h["folded"]) for h in groups["heads"]]
         t.ok("three subheadings with their counts, none folded", heads == [("review", 3, False), ("open", 5, False), ("draft", 2, False)], heads)
-        t.ok("a subheading reads its name and count", [h["words"] for h in groups["heads"]] == ["To review 3", "Open 5", "Draft 2"], groups["heads"])
+        t.ok("a subheading reads its name", [h["words"] for h in groups["heads"]] == ["To review", "Open", "Draft"], groups["heads"])
         t.ok("a subheading is a button that says its count", groups["heads"][0]["spoken"] == "To review, 3 pull requests", groups["heads"][0])
-        t.ok("no chevron shows until hovered or folded", not any(h["chevron"] for h in groups["heads"]), groups["heads"])
+        t.ok("every subheading shows its chevron, turned down",
+             all(h["chevron"] and abs(h["angle"] - math.pi / 2) < 0.01 for h in groups["heads"]), groups["heads"])
+        t.ok("the chevron follows the name as a folder's does",
+             all(h["chevronLead"] > h["lead"] and h["chevronLead"] < 120 for h in groups["heads"]), groups["heads"])
+        t.ok("an open group shows no count", not any(h["chip"] for h in groups["heads"]), groups["heads"])
+        t.ok("a subheading is as tall as a folder's heading and starts where a row does",
+             all(h["height"] == 28 and h["lead"] == 9 for h in groups["heads"]), groups["heads"])
         bylines = live("bylines")["bylines"]
         said["bylines"] = bylines
         t.ok("To review and Draft are not repeated on the rows", not any("To review" in b or b.endswith("Draft") for b in bylines), bylines)
@@ -84,16 +91,14 @@ def main():
             shoot(f"live-groups-{look}")
         live("statehover", "PRs", "open", "on")
         time.sleep(0.4)
-        hovered = {h["state"]: h["chevron"] for h in prs()["groups"]["heads"]}
-        t.ok("hovered, a subheading shows its chevron and the others do not", hovered == {"review": False, "open": True, "draft": False}, hovered)
-        tones = {h["state"]: (h["lit"], h["tone"]) for h in prs()["groups"]["heads"]}
-        t.ok("hovered, its words step up and the others stay quiet",
-             tones["open"][0] and not tones["review"][0] and not tones["draft"][0] and tones["open"][1] != tones["review"][1], tones)
+        hovered = {h["state"]: (h["lit"], h["ground"]) for h in prs()["groups"]["heads"]}
+        t.ok("hovered, a subheading lights its ground as a row does and the others stay plain",
+             hovered == {"review": (False, False), "open": (True, True), "draft": (False, False)}, hovered)
         shoot("live-groups-hovered-dark")
         live("statehover", "PRs", "open", "off")
         time.sleep(0.4)
-        t.ok("the pointer gone, the chevron goes and the words are quiet again",
-             not any(h["chevron"] or h["lit"] for h in prs()["groups"]["heads"]), prs()["groups"]["heads"])
+        t.ok("the pointer gone, the ground goes",
+             not any(h["ground"] or h["lit"] for h in prs()["groups"]["heads"]), prs()["groups"]["heads"])
 
         def click(state):
             said = live("stateclick", "PRs", state)
@@ -108,6 +113,10 @@ def main():
         heads = [(h["state"], h["folded"], h["chevron"]) for h in groups["heads"]]
         said["folded"] = groups
         t.ok("Draft folds and keeps its subheading with a chevron", heads[-1] == ("draft", True, True) and groups["folded"] == ["draft"], heads)
+        t.ok("folded, its chevron points right and its count shows at the right edge",
+             abs(groups["heads"][-1]["angle"]) < 0.01 and groups["heads"][-1]["chip"] and groups["heads"][-1]["chipText"] == "2"
+             and groups["heads"][-1]["chipTrail"] == 10, groups["heads"][-1])
+        t.ok("the open groups still show no count", not any(h["chip"] for h in groups["heads"][:-1]), groups["heads"])
         t.ok("folded drafts leave the folder's rows", not drafts & set(groups["visible"]), groups)
         t.ok("and tab cycling and number shortcuts skip them", not drafts & set(groups["shown"]) and not drafts & set(groups["numbered"]), groups)
         t.ok("a folded subheading says it is collapsed", groups["heads"][-1]["expanded"] is False and groups["heads"][0]["expanded"] is True, groups["heads"])
