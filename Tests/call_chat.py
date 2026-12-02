@@ -10,7 +10,8 @@ with where=in they sit inside the element that holds the tiles, and with where=p
 someone presents, so the float shows the shared screen alone. The probe checks
 that each toast shows whole above the call bar at the float's right, at most two
 at once with the newest lowest, that an empty one never shows, that long text
-stops at two lines, that the tiles stay inside the float, and that clicking a
+stops at two lines, that a chip holding only a count, in a tile or in a layer over one, is never taken for a
+toast, moved or clamped, that the tiles stay inside the float, and that clicking a
 message or its reply arrow brings the tab back with the chat open. Pictures go
 to OUT (default .context/call-chat).
 """
@@ -64,6 +65,13 @@ aside.open { display: block; }
 .notices { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
 .pill { visibility: hidden; background: #e8eaed; color: #202124; padding: 10px 16px; border-radius: 20px; min-width: 200px; min-height: 18px; }
 .pill.open { visibility: visible; }
+.chip { position: absolute; left: 8px; top: 8px; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; box-sizing: border-box;
+  border-radius: 16px; background: rgba(60,64,67,.85); color: #fff; font-weight: 600; width: max-content; }
+.chip .count { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip.tally { min-width: 140px; }
+.aside { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.marks { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.raised { position: absolute; box-shadow: 0 0 0 0 transparent; }
 .captions { position: absolute; left: 20%; right: 20%; bottom: 24px; background: #000c; padding: 8px; border-radius: 6px; }
 </style>
 <div class=app>
@@ -158,6 +166,26 @@ window.shell = () => { const c = document.createElement('div'); c.className = 'c
 window.notice = (text, life) => {
   const p = document.createElement('div'); p.className = 'pill'; p.textContent = text; notices.appendChild(p); return raise(p, life);
 };
+window.chips = () => {
+  const tile = document.querySelectorAll('.tile')[6], wrap = tile.parentElement;
+  const make = kind => { const c = document.createElement('div'); c.className = 'chip ' + kind;
+    c.innerHTML = '<i class=gs>back_hand</i><span class=count>1</span><span class=aside>Sam Rowe raised a hand</span>'; return c; };
+  tile.appendChild(make('own'));
+  const marks = document.createElement('div'); marks.className = 'marks';
+  const layer = document.createElement('div'); layer.className = 'raised';
+  layer.style.cssText = 'left:' + wrap.offsetLeft + 'px;top:' + wrap.offsetTop + 'px;width:' + wrap.offsetWidth + 'px;height:' + wrap.offsetHeight + 'px';
+  layer.appendChild(make('over'));
+  const tally = make('tally'); tally.style.left = (wrap.offsetLeft + 8) + 'px'; tally.style.top = (wrap.offsetTop + 48) + 'px';
+  marks.append(layer, tally);
+  (WHERE === 'in' ? grid : main).appendChild(marks);
+  window.before = chipBoxes();
+  return 1;
+};
+window.chipBoxes = () => JSON.stringify([...document.querySelectorAll('.chip')].map(c => { const n = c.querySelector('.count');
+  return {kind: c.className, pos: getComputedStyle(c).position, x: c.offsetLeft, y: c.offsetTop, w: c.offsetWidth, h: c.offsetHeight,
+    note: !!c.closest('[data-broadway-tiles-note]'), clamp: !!c.querySelector('[data-broadway-tiles-clamp]'), ws: getComputedStyle(n).whiteSpace,
+    cut: n.scrollWidth > n.clientWidth + 1}; }));
+window.unchip = () => { document.querySelectorAll('.chip, .marks').forEach(el => el.remove()); return 1; };
 window.dismiss = n => {
   const el = document.querySelector('[data-seq="' + n + '"]'); if (!el) return 0;
   el.classList.remove('open'); setTimeout(() => el.remove(), 250); return 1;
@@ -303,12 +331,28 @@ def press(state, x, y):
         sv.cmd({"do": "ui", "windowPointer": [x, y], "pointerPhase": phase, "pointerWindow": state["window"]})
 
 
+def chips(meet, tag, out, where):
+    before = json.loads(sv.ev(meet, "window.before"))
+    now = json.loads(sv.ev(meet, "chipBoxes()"))
+    for was, chip in zip(before, now):
+        name = f"{tag}: a count chip ({chip['kind']})"
+        t.ok(f"{name} is not taken for a toast", not chip["note"], chip)
+        same = chip["pos"] == was["pos"] and all(abs(chip[k] - was[k]) <= 4 for k in ("x", "y"))
+        t.ok(f"{name} stays where Meet put it", same, (was, chip))
+        t.ok(f"{name} keeps its one line, not clamped", not chip["clamp"] and chip["ws"] == "nowrap" and not chip["cut"], chip)
+    t.ok(f"{tag}: the count chip inside a tile shows", sv.ev(meet, "seen('.chip.own')") == "shown", sv.ev(meet, "seen('.chip.own')"))
+    t.ok(f"{tag}: shot with count chips", shoot(out / f"{where}-chips.png"))
+    sv.ev(meet, "unchip()")
+
+
 def round_trip(where, out, idle, meet):
     tag = f"where={where}"
     sv.ev(meet, "chat(false), 1")
+    sv.ev(meet, "chips()")
     t.ok(f"{tag}: the call floats", float_it(idle, meet), call())
     time.sleep(1.2)
     state = call()
+    chips(meet, tag, out, where)
     k = lambda box: box["W"] / state["width"]
     first = sv.ev(meet, "say('Sam Rowe', 'Is the plan for the beds ready?')")
     t.ok(f"{tag}: a message shows in the float", until(lambda: look(meet, first)["shown"]), look(meet, first))
