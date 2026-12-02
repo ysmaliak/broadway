@@ -434,7 +434,7 @@ def main():
             got = frames(label, [number], number, extra=[n + 3], times=SHUT, after=[], closed=True)
             x, y, w, h = got["rows"][ms.url(number)]
             held = said_at(got, "0.50").get(ms.url(number), {})
-            t.ok(f"{label}: the closed row stays for its moment with no wash", held.get("shown") and held.get("drawn") == 0 and not held.get("merging"), held)
+            t.ok(f"{label}: the closed row stays for its moment with no wash", held.get("shown") and held.get("drawn") == 0 and not held.get("form"), held)
             side, ground = side_of(got, number, "0.50"), ground_of(got, number, "0.50")
             t.ok(f"{label}: the closed row takes no ground of its own", apart(ground, side) < 0.02, (ground, side))
             going = [g for moment in ("1.04", "1.08", "1.14") for g in said_at(got, moment).get(ms.url(n + 3), {}).get("leaving", [])]

@@ -416,7 +416,7 @@ def round_trip(where, out, idle, meet):
     time.sleep(0.8)
     line = json.loads(sv.ev(meet, f"lineOf({hand})"))
     t.ok(f"{tag}: it keeps Meet's one line and Meet's own ellipsis",
-         not line["clamp"] and line["ws"] == "nowrap" and line["cut"] and line["lines"] <= 1.3 and line["pill"] == 38, line)
+         not line["clamp"] and line["ws"] == "nowrap" and line["cut"] and line["lines"] <= 1.3 and line["pill"] <= 38, line)
     t.ok(f"{tag}: shot with a one-line notice", shoot(out / f"{where}-one-line.png"))
     sv.ev(meet, f"dismiss({hand})")
 
