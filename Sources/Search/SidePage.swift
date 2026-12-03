@@ -164,8 +164,45 @@ final class SideScrollView: NSScrollView {
 }
 
 final class SideDocumentView: NSView {
+    var standIns: (() -> [Any])?
+
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
+
+    override func accessibilityChildren() -> [Any]? {
+        let own = super.accessibilityChildren() ?? []
+        guard let more = standIns?(), !more.isEmpty else { return own }
+        func frame(_ item: Any) -> NSRect { (item as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero }
+        return (own + more).sorted { one, other in
+            let (a, b) = (frame(one), frame(other))
+            return abs(a.maxY - b.maxY) > 0.5 ? a.maxY > b.maxY : a.minX < b.minX
+        }
+    }
+}
+
+final class SideRowStandIn: NSAccessibilityElement {
+    weak var page: SidePageView?
+    let id: UUID
+
+    init(page: SidePageView, id: UUID) {
+        self.page = page
+        self.id = id
+        super.init()
+        setAccessibilityRole(.button)
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityFrame() -> NSRect { page?.standInFrame(id) ?? .zero }
+    override func accessibilityPerformPress() -> Bool { page?.pressStandIn(id) ?? false }
+}
+
+struct SideRowPlan {
+    let tab: Tab
+    let frame: NSRect
+    weak var parent: NSView?
+    let state: RowState
+    let stack: StackFoldButton.Dress?
+    let close: () -> Void
 }
 
 enum SideKey: Hashable {
@@ -200,6 +237,13 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private var newTabTop: QuietRowView
 
     private var rows: [UUID: TabRowView] = [:]
+    fileprivate var plans: [UUID: SideRowPlan] = [:]
+    fileprivate var seenBefore: ClosedRange<CGFloat>?
+    fileprivate var seenAfter: ClosedRange<CGFloat>?
+    fileprivate var widening = false
+    fileprivate var trimHeld: CFTimeInterval = 0
+    fileprivate var standIns: [UUID: SideRowStandIn] = [:]
+    fileprivate var fillReads: [KitReads] = []
     private var pins: [UUID: PinSquareView] = [:]
     private var headings: [UUID: GroupHeadingView] = [:]
     private var tasks: [UUID: TaskFolderHeadingView] = [:]
@@ -333,6 +377,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         strip.menuMaker = { [weak browser] in browser.map { PlusMenu.column(for: $0) } ?? NSMenu() }
         addSubview(pinsView)
         listScroll.documentView = listDocument
+        if preview == nil { listDocument.standIns = { [weak self] in self?.standInChildren() ?? [] } }
         listDocument.addSubview(listReader)
         raisedDivider.isHidden = true
         listDocument.addSubview(raisedDivider)
@@ -409,7 +454,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    var drawnTabs: [Tab.ID] { scene.tabs.filter { rows[$0.id] != nil && $0.pin == nil }.map(\.id) }
+    var drawnTabs: [Tab.ID] { scene.tabs.filter { (rows[$0.id] != nil || plans[$0.id] != nil) && $0.pin == nil }.map(\.id) }
 
     var listOffset: CGFloat { listScroll.contentView.bounds.minY }
 
@@ -437,6 +482,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     func frame(of id: Tab.ID) -> NSRect? {
         if let pin = pins[id], pin.superview != nil { return pin.convert(pin.bounds, to: self) }
         if let row = rows[id], let parent = row.superview { return parent.convert(row.frame, to: self) }
+        if let plan = plans[id], let parent = plan.parent { return parent.convert(plan.frame, to: self) }
         return nil
     }
 
@@ -447,6 +493,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 out.append((tab, pin.convert(pin.bounds, to: self), Metrics.pinRadius))
             } else if let row = rows[tab.id], !row.isHidden, row.alphaValue > 0, let parent = row.superview {
                 out.append((tab, parent.convert(row.frame, to: self), row.state.radius))
+            } else if rows[tab.id] == nil, let plan = plans[tab.id], let parent = plan.parent {
+                out.append((tab, parent.convert(plan.frame, to: self), plan.state.radius))
             }
         }
         return out
@@ -503,7 +551,9 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     }
 
     @objc private func scrolled() {
+        fill(nearNow)
         guard preview == nil else { return edges() }
+        widen()
         guard rested, browser.spaceNext == nil, !browser.makingSpace else { clipList(); return edges() }
         browser.columnMemory.note(.list, value: listScroll.contentView.bounds.minY, in: browser.spaceID)
         placeHeld()
@@ -517,6 +567,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     func giveRowsBack() {
         let given = rows.values
         rows = [:]
+        plans = [:]
+        standIns = [:]
         for view in given {
             view.recycle()
             view.removeFromSuperview()
@@ -602,7 +654,11 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         return rowHeight + Self.gap + 8 + SideAir.span(blocks)
     }
 
-    private var blankLeads: Bool { looseTabs.contains(where: \.isBlank) }
+    private var leadsBlank: Bool?
+    private var blankLeads: Bool {
+        if let arrangingScene { return arrangingScene.loose.contains(where: \.isBlank) }
+        return leadsBlank ?? looseTabs.contains(where: \.isBlank)
+    }
     private var newTabBelow: Bool { !blankLeads }
     private var heldLead = Metrics.sideGap
     private var heldRoom: CGFloat { newTabBelow ? rowHeight + heldLead : 0 }
@@ -670,12 +726,17 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private func layoutNow() {
         let clock = CACurrentMediaTime()
         defer { FrameGaps.shared.note(preview == nil ? (embedded ? "page.embedded" : "page.live") : "page.preview", from: clock) }
+        fillReads = []
         super.layout()
         if isHidden, preview == nil, !embedded, window != nil {
             waitingToShow = true
             return
         }
         arrange()
+        seenBefore = nil
+        seenAfter = nil
+        fill(nearNow)
+        widen()
     }
 
     private func settleHover(headings scrolled: Bool = false) {
@@ -718,6 +779,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         let before = laid
         laidBefore = before
         laid = [:]
+        plans = [:]
         stateHeadsBefore = stateHeads
         stateHeads = [:]
         stateRowsBefore = stateRows
@@ -747,6 +809,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         itemDocs = []
         let made = preview.map { SideScene.parked($0.row, prefs: prefs) } ?? SideScene.live(browser)
         arrangingScene = made
+        leadsBlank = made.loose.contains(where: \.isBlank)
         if !animating {
             let present = Set(made.tabs.map(\.id))
             for (id, view) in rows where !present.contains(id) && id != morphCarried && carry?.tab.id != id {
@@ -816,6 +879,14 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         listTopNow = y
         let floor = bounds.height - ColumnEdges.clear
         var viewport = max(0, floor - listTop)
+        if recycles {
+            let offset = listScroll.contentView.bounds.minY
+            seenBefore = sight(offset, viewport)
+            seenAfter = sight(min(offset, max(0, list - viewport)), viewport)
+        } else {
+            seenBefore = nil
+            seenAfter = nil
+        }
         var at: CGFloat = 0
         var flow = SideFlow()
         var blocks: [(kind: String, rect: CGRect)] = []
@@ -1371,19 +1442,67 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             old.forget()
             hopped.append((tab.id, old))
         }
+        plans[tab.id] = SideRowPlan(tab: tab, frame: frame, parent: parent, state: state, stack: stack, close: close)
+        var quiet = false
+        if let after = seenAfter {
+            let kept = rows[tab.id]
+            let held = holds(tab.id) || leaving[tab.id] != nil || shutting[tab.id] != nil
+            let shows = Self.meets(doc(frame, in: parent), after)
+            let showed = kept.map { view in view.superview.map { Self.meets(doc(view.frame, in: $0), seenBefore ?? after) } ?? false } ?? false
+            if !held, !shows, !showed {
+                let wide = (after.lowerBound - Self.wide * listViewportNow)...(after.upperBound + Self.wide * listViewportNow)
+                guard kept != nil, Self.meets(doc(frame, in: parent), wide) else {
+                    if let kept {
+                        rows[tab.id] = nil
+                        kept.recycle()
+                    }
+                    return
+                }
+                quiet = true
+            }
+        }
+        let fresh = rows[tab.id] == nil && leaving[tab.id] == nil && shutting[tab.id] == nil
         let view = rows[tab.id] ?? reclaim(tab.id, into: parent) ?? reopen(tab.id, into: parent) ?? {
             let made = TabRowView.take(in: parent)
             made.host = self
             rows[tab.id] = made
             return made
         }()
+        view.settleFromPool()
         if view.superview !== parent { parent.addSubview(view) }
+        if fresh, animating, let was = laidBefore[tab.id], was.parent === parent, view.frame == .zero {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            view.frame = view.kitSnapped(was.frame)
+            CATransaction.commit()
+        }
         view.alphaValue = morphCarried == tab.id || veiled == tab.id ? 0 : 1
-        if carry?.tab.id != tab.id { put(view, frame, rise: rise) }
+        if carry?.tab.id != tab.id {
+            if quiet { still { put(view, frame) } } else { put(view, frame, rise: rise) }
+        }
         view.close = close
         view.show(tab, in: browser, state: state)
+        view.leavePool()
+        StackFoldButton.dress(view, stack, lit: view.isHovering, fades: fades && !quiet)
+    }
+
+    private func place(_ plan: SideRowPlan) {
+        guard let parent = plan.parent else { return }
+        let tab = plan.tab
+        let view = rows[tab.id] ?? {
+            let made = TabRowView.take(in: parent)
+            made.host = self
+            rows[tab.id] = made
+            return made
+        }()
         view.settleFromPool()
-        StackFoldButton.dress(view, stack, lit: view.isHovering, fades: fades)
+        if view.superview !== parent { parent.addSubview(view) }
+        view.alphaValue = morphCarried == tab.id || veiled == tab.id ? 0 : 1
+        if carry?.tab.id != tab.id { put(view, plan.frame) }
+        view.close = plan.close
+        view.show(tab, in: browser, state: plan.state)
+        view.leavePool()
+        StackFoldButton.dress(view, plan.stack, lit: view.isHovering, fades: false)
     }
 
     private func card(_ group: TabGroup, depth: Int, x: CGFloat, y: CGFloat, width: CGFloat, into parent: NSView,
@@ -2444,7 +2563,7 @@ extension SidePageView {
 
     private func dressLanding(_ tab: Tab) {
         guard morphCarried == tab.id, tab.pin == nil, let morphView, Self.morphLanding.animates,
-              let state = rows[tab.id]?.state, state.interactive, state.picked else { return }
+              let state = rows[tab.id]?.state ?? plans[tab.id]?.state, state.interactive, state.picked else { return }
         morphView.land(picked: state.ground.greys.picked, join: state.join, radius: state.radius, live: state.live, curve: Self.morphLanding)
     }
 
@@ -2588,6 +2707,11 @@ extension SidePageView {
         var y = clip.bounds.minY
         if row.minY < y + fade { y = row.minY - fade } else if row.maxY > y + floor - fade { y = row.maxY - floor + fade } else { return }
         let target = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: y), size: clip.bounds.size)).origin
+        if recycles {
+            let pad = Self.near * rowStep
+            fill(min(clip.bounds.minY, target.y) - pad...max(clip.bounds.minY, target.y) + clip.bounds.height + pad)
+            trimHeld = CACurrentMediaTime() + 0.8
+        }
         if Store.testing || !Motion.kitSettle.animates {
             clip.scroll(to: target)
         } else {
@@ -2706,6 +2830,127 @@ extension SidePageView {
 }
 
 extension SidePageView {
+    static let near: CGFloat = 2
+    static let wide: CGFloat = 1
+    static let far: CGFloat = 1.5
+
+    fileprivate var recycles: Bool { !embedded && window != nil }
+
+    fileprivate var listViewportNow: CGFloat { listScroll.frame.height }
+
+    fileprivate var rowStep: CGFloat { rowHeight + Self.gap }
+
+    fileprivate func sight(_ offset: CGFloat, _ viewport: CGFloat) -> ClosedRange<CGFloat> {
+        let pad = Self.near * rowStep
+        return (offset - pad)...(offset + viewport + pad)
+    }
+
+    fileprivate static func meets(_ rect: NSRect, _ range: ClosedRange<CGFloat>) -> Bool {
+        rect.maxY >= range.lowerBound && rect.minY <= range.upperBound
+    }
+
+    fileprivate func doc(_ rect: NSRect, in parent: NSView) -> NSRect {
+        parent === listDocument ? rect : parent.convert(rect, to: listDocument)
+    }
+
+    fileprivate var nearNow: ClosedRange<CGFloat> { sight(listScroll.contentView.bounds.minY, listViewportNow) }
+
+    fileprivate func sightNow(screens: CGFloat) -> ClosedRange<CGFloat> {
+        let offset = listScroll.contentView.bounds.minY
+        let tall = listViewportNow
+        return (offset - screens * tall)...(offset + tall + screens * tall)
+    }
+
+    fileprivate func holds(_ id: UUID) -> Bool {
+        carry?.tab.id == id || morphCarried == id || browser.editingTab == id || (pending.map { $0.view === rows[id] } ?? false)
+    }
+
+    fileprivate func still(_ work: () -> Void) {
+        let was = animating
+        animating = false
+        work()
+        animating = was
+    }
+
+    @discardableResult
+    fileprivate func fill(_ sight: ClosedRange<CGFloat>, most: Int = .max, paint: Bool = false) -> Bool {
+        guard recycles, !arranging, !plans.isEmpty else { return false }
+        let middle = (sight.lowerBound + sight.upperBound) / 2
+        var wanted: [(plan: SideRowPlan, away: CGFloat)] = []
+        for (id, plan) in plans where rows[id] == nil {
+            guard let parent = plan.parent, parent.window != nil else { continue }
+            let rect = doc(plan.frame, in: parent)
+            guard Self.meets(rect, sight) else { continue }
+            wanted.append((plan, abs(rect.midY - middle)))
+        }
+        guard !wanted.isEmpty else { return false }
+        wanted.sort { $0.away < $1.away }
+        let reads = KitReads(now: true) { [weak self] in self?.changed() }
+        reads.track {
+            still {
+                for entry in wanted.prefix(most) { place(entry.plan) }
+            }
+        }
+        fillReads.append(reads)
+        if paint {
+            for entry in wanted.prefix(most) {
+                guard let view = rows[entry.plan.tab.id] else { continue }
+                view.layoutSubtreeIfNeeded()
+                view.displayIfNeeded()
+            }
+        }
+        return wanted.count > most
+    }
+
+    fileprivate func widen() {
+        guard recycles, preview == nil, !widening else { return }
+        widening = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.widening = false
+            guard self.recycles, !self.arranging else { return }
+            let more = self.fill(self.sightNow(screens: Self.wide), most: 6, paint: true)
+            self.trim()
+            if more { self.widen() }
+        }
+    }
+
+    fileprivate func trim() {
+        guard recycles, !arranging, CACurrentMediaTime() >= trimHeld else { return }
+        let sight = sightNow(screens: Self.far)
+        for (id, view) in rows {
+            guard let plan = plans[id], let parent = plan.parent, view.superview === parent, !holds(id),
+                  !Self.meets(doc(plan.frame, in: parent), sight), (view.layer?.animationKeys() ?? []).isEmpty,
+                  view.layer?.mask == nil else { continue }
+            rows[id] = nil
+            view.recycle()
+        }
+    }
+
+    fileprivate func standInChildren() -> [Any] {
+        guard recycles, preview == nil else { return [] }
+        var kept: [UUID: SideRowStandIn] = [:]
+        for (id, plan) in plans where rows[id] == nil && plan.parent != nil {
+            let made = standIns[id] ?? SideRowStandIn(page: self, id: id)
+            made.setAccessibilityLabel(plan.tab.label)
+            made.setAccessibilityParent(listDocument)
+            kept[id] = made
+        }
+        standIns = kept
+        return Array(kept.values)
+    }
+
+    func standInFrame(_ id: UUID) -> NSRect {
+        guard let plan = plans[id], let parent = plan.parent, let window else { return .zero }
+        return window.convertToScreen(parent.convert(plan.frame, to: nil))
+    }
+
+    func pressStandIn(_ id: UUID) -> Bool {
+        guard let tab = plans[id]?.tab else { return false }
+        browser.select(tab)
+        return true
+    }
+
     static let foldRise: CGFloat = 14
 
     fileprivate func stackFolded(_ id: UUID) -> Bool {
@@ -3753,7 +3998,7 @@ extension SidePageView {
         }
         let id = tab.id
         shortcut.show(tab, ground: ground, titleSize: prefs.sideTitle, icons: true,
-                      radius: rows[id]?.state.radius ?? Metrics.sideRadius)
+                      radius: rows[id]?.state.radius ?? plans[id]?.state.radius ?? Metrics.sideRadius)
         let across = listDocument.convert(row, to: self)
         let band = SelectedShortcut.band(edge, offset: 0, visible: listVisible, height: rowHeight, gap: Self.gap)
         let frame = kitSnap(NSRect(x: across.minX, y: listScroll.frame.minY + band.minY, width: across.width, height: rowHeight))

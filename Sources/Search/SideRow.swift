@@ -627,9 +627,12 @@ final class TabRowView: KitHoverView {
         Self.spare.append(self)
     }
 
+    func leavePool() {
+        pooled = false
+    }
+
     func settleFromPool() {
         guard pooled else { return }
-        pooled = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let spinning = ring.layer
