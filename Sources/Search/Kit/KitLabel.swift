@@ -13,10 +13,10 @@ final class KitLabel: NSView {
     }
 
     var runs: [Run] = [] { didSet { if runs != oldValue { changed() } } }
-    var color: NSColor = KitColor.ink { didSet { if color != oldValue { needsDisplay = true } } }
-    var opacity: Double = 1 { didSet { if opacity != oldValue { needsDisplay = true } } }
-    var ink: KitInk = .flat { didSet { if ink != oldValue { needsDisplay = true } } }
-    var alignment: NSTextAlignment = .natural { didSet { if alignment != oldValue { needsDisplay = true } } }
+    var color: NSColor = KitColor.ink { didSet { if color != oldValue { restyled() } } }
+    var opacity: Double = 1 { didSet { if opacity != oldValue { restyled() } } }
+    var ink: KitInk = .flat { didSet { if ink != oldValue { restyled() } } }
+    var alignment: NSTextAlignment = .natural { didSet { if alignment != oldValue { restyled() } } }
     var overflow: Overflow = .tail { didSet { if overflow != oldValue { changed() } } }
     var lines = 1 { didSet { if lines != oldValue { changed() } } }
     var rolled: LabelRoll?
@@ -92,6 +92,7 @@ final class KitLabel: NSView {
     }
 
     private var natural: NSSize?
+    private var made: (dark: Bool, glass: Bool, string: NSAttributedString)?
 
     func measure(width: CGFloat) -> NSSize {
         let unbounded = width == .greatestFiniteMagnitude
@@ -102,8 +103,14 @@ final class KitLabel: NSView {
         return size
     }
 
+    private func restyled() {
+        made = nil
+        needsDisplay = true
+    }
+
     private func changed() {
         natural = nil
+        made = nil
         setAccessibilityValue(text)
         invalidateIntrinsicContentSize()
         needsLayout = true
@@ -117,6 +124,8 @@ final class KitLabel: NSView {
     }
 
     private func attributed(dark: Bool) -> NSAttributedString {
+        let glass = kitOnGlass
+        if let made, made.dark == dark, made.glass == glass { return made.string }
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = alignment
         switch overflow {
@@ -126,12 +135,13 @@ final class KitLabel: NSView {
         case .fade: paragraph.lineBreakMode = .byClipping
         }
         let out = NSMutableAttributedString()
-        let ink = ink.onGlass(kitOnGlass)
+        let ink = ink.onGlass(glass)
         for run in runs {
             let base = run.color ?? color
             let resolved = ink.color(base, KitColor.kind(of: base), opacity: opacity, dark: dark)
             out.append(NSAttributedString(string: run.text, attributes: [.font: run.font, .foregroundColor: resolved, .paragraphStyle: paragraph]))
         }
+        made = (dark, glass, out)
         return out
     }
 
