@@ -34,10 +34,6 @@ enum SideSigns {
         SplitSignView(browser: browser, left: left, right: right, height: height)
     }
 
-    static func liveMore(browser: Browser, id: UUID) -> NSView {
-        LiveMoreView(browser: browser, id: id)
-    }
-
     static func liveNote(browser: Browser, id: UUID, height: CGFloat, interactive: Bool) -> NSView {
         LiveNoteView(browser: browser, id: id, height: height, interactive: interactive)
     }
@@ -780,57 +776,6 @@ final class LiveNoteView: NSView, SideGrounded {
 
     private func paint(animated: Bool) {
         line.ground = ground
-    }
-
-    override func layout() {
-        super.layout()
-        line.frame = bounds
-    }
-}
-
-final class LiveMoreView: NSView, SideGrounded {
-    let browser: Browser
-    let id: UUID
-    var ground = RowGround() { didSet { if ground != oldValue { line.ground = ground } } }
-    private let line = LiveNoteLine()
-    private var watch: AnyCancellable?
-
-    init(browser: Browser, id: UUID) {
-        self.browser = browser
-        self.id = id
-        super.init(frame: .zero)
-        wantsLayer = true
-        addSubview(line)
-        line.press = { [weak self] in self?.pressed() }
-        watch = kitTrack { [weak self] in self?.refresh() }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var isFlipped: Bool { true }
-
-    static func words(_ folder: LiveFolder) -> String { "More on \(folder.source.siteName)" }
-
-    private func pressed() {
-        guard let page = LiveFolders.shared.folder(id)?.more.flatMap(URL.init(string:)) else { return }
-        browser.open(page, foreground: true)
-    }
-
-    private func refresh() {
-        guard let folder = LiveFolders.shared.folder(id), folder.more != nil else {
-            line.isHidden = true
-            return
-        }
-        line.isHidden = false
-        let words = Self.words(folder)
-        line.show(symbol: "arrow.up.right", text: words, strong: false)
-        line.button = true
-        line.enabled = true
-        line.setAccessibilityLabel(words)
-        line.setAccessibilityRole(.button)
-        line.toolTip = "Opens the rest of this list on \(folder.source.siteName)"
-        needsLayout = true
     }
 
     override func layout() {

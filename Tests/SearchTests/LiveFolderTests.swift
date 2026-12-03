@@ -105,7 +105,7 @@ final class LiveFolderTests {
         #expect(Set(safe.map { $0.name }) == ["site", "safe"])
     }
 
-    @Test func aFeedKeepsTwelveAndForgetsWhatWasOpenedADayAgo() {
+    @Test func aFeedKeepsEveryEntryAndForgetsWhatWasOpenedADayAgo() {
         let now = Date()
         var start = folder(items: [LiveItem(key: "old", title: "Old", opened: now.addingTimeInterval(-90_000)),
                                    LiveItem(key: "new", title: "New", opened: now.addingTimeInterval(-3_600))])
@@ -115,7 +115,7 @@ final class LiveFolderTests {
 
         let next = LiveMerge.merged(start, fetched: fetched, now: now)
 
-        #expect(next.items.count == 12)
+        #expect(next.items.count == 21)
         #expect(next.items.first?.key == "new")
         #expect(next.items.first?.opened != nil)
         #expect(next.hidden.contains("old"))

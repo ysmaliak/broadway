@@ -5,7 +5,7 @@ Build first (`./build.sh`), then run `python3 Tests/live_statuses.py [OUT_DIR]`.
 A server on 127.0.0.1 answers like Linear's session API and, like Linear, honours
 the folder's `nin` filter on state type. Its invented workspace holds 32 Backlog
 issues, all newer than one Triage, one Todo and one In Progress issue, so a
-request that did not leave Backlog out would spend its 30 rows on Backlog.
+request that did not leave Backlog out would fill its first page with Backlog.
 
 - a new My Issues folder leaves Backlog out, in the request and in its rows
 - its settings page has a Statuses section, pictured from the probe's own
@@ -148,7 +148,7 @@ def run(base):
     mine = folder(live("update", "My Issues"), "My Issues")
     check("it chooses Triage, Todo and In Progress", mine["statuses"] == ["triage", "unstarted", "started"], mine["statuses"])
     check("Linear is asked to leave Backlog out", asked and '"backlog"' in asked[-1] and '"completed"' in asked[-1], asked[-1:])
-    check("so Backlog uses none of the 30 rows and the three others show",
+    check("so Backlog takes none of the rows and the three others show",
           [i["title"] for i in mine["items"]] == ["Sort the new reports", "Speed up the search page", "Draw the export button"],
           [i["title"] for i in mine["items"]])
 
@@ -168,10 +168,10 @@ def run(base):
     before = len(asked)
     pressed = sv.cmd({"do": "ui", "settingsPress": "settings.live.status.backlog"})
     check("the Backlog switch presses", "error" not in pressed, pressed)
-    mine = wait(lambda: (lambda f: f if len(f["items"]) == 30 else None)(folder(live("state"), "My Issues")))
+    mine = wait(lambda: (lambda f: f if len(f["items"]) == 35 else None)(folder(live("state"), "My Issues")))
     check("Backlog is chosen and kept on the folder", mine and mine["statuses"] == ["triage", "backlog", "unstarted", "started"], mine and mine["statuses"])
     check("it read again at once, asking for Backlog", len(asked) > before and '"backlog"' not in asked[-1], asked[before:])
-    check("and Backlog rows fill the folder", mine and sum(i["label"] == "Backlog" for i in mine["items"]) == 30, mine and [i["label"] for i in mine["items"]][:5])
+    check("and every Backlog row shows with the others", mine and sum(i["label"] == "Backlog" for i in mine["items"]) == 32, mine and [i["label"] for i in mine["items"]][:5])
     picture("statuses-backlog-on")
     stored = Path(sv.SUPPORT) / "live-folders.json"
     saved = wait(lambda: next((f for f in json.loads(stored.read_text()) if f["name"] == "My Issues" and f["source"].get("statuses")), None)

@@ -142,7 +142,7 @@ final class DraftReviewsTests {
         #expect(noReview.page(.reviewRequests) == PullList.reviewRequests.page(hidingDrafts: false))
     }
 
-    @Test func everyListReadAndTheMoreLinkAskWithTheSwitch() async {
+    @Test func everyListReadAsksWithTheSwitchAndKeepsEveryRow() async {
         pulls = table
         _ = await read([.reviewRequests, .teamReviews, .created], hides: true)
         let on = asked.compactMap { GitHubAPI.search(for: $0) }
@@ -156,7 +156,7 @@ final class DraftReviewsTests {
         #expect(on.filter { $0.contains("review-requested:@me") }.allSatisfy { $0.contains("draft:false") })
         #expect(on.filter { $0.contains("author:@me") }.allSatisfy { !$0.contains("draft:") })
         #expect(off.allSatisfy { !$0.contains("draft:") })
-        #expect(full.more?.contains("draft%3Afalse") == true)
+        #expect(full.items.count == 40)
     }
 
     @Test func anAddressFolderAsksWithoutDraftsAndKeepsItsAddress() {

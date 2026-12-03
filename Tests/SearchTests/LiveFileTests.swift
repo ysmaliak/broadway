@@ -142,9 +142,19 @@ struct LiveFileEntryTests {
     @Test func aFileInTodaysShapeLoads() throws {
         var folder = LiveFolder(space: space, name: "PRs", source: .pullRequests)
         folder.good = Date(timeIntervalSince1970: 1_800_000_000)
-        folder.more = "https://github.com/pulls?page=2"
 
         let loaded = try #require(LiveFile.read(try JSONEncoder().encode([folder]), retiredKinds: []))
+
+        #expect(loaded.kept == [folder])
+        #expect(loaded.foreign.isEmpty)
+    }
+
+    @Test func aFileThatStillSaysThereIsMoreLoads() throws {
+        let folder = LiveFolder(space: space, name: "PRs", source: .pullRequests)
+        var saved = try #require(try JSONSerialization.jsonObject(with: try JSONEncoder().encode(folder)) as? [String: Any])
+        saved["more"] = "https://github.com/pulls?page=2"
+
+        let loaded = try #require(LiveFile.read(try JSONSerialization.data(withJSONObject: [saved]), retiredKinds: []))
 
         #expect(loaded.kept == [folder])
         #expect(loaded.foreign.isEmpty)

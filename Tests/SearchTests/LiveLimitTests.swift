@@ -20,47 +20,75 @@ struct LiveLimitTests {
          "state": ["name": "Todo", "type": "unstarted", "position": 1]]
     }
 
-    @Test func aPageWithMoreBehindItSaysSoAsItsLastRow() {
-        let folder = LiveFolder(space: UUID(), name: "PRs", source: .pullRequests)
-        var read = LiveRead(items: pulls(1...3, list: .created), marked: true)
-        read.more = "https://github.com/pulls?page=2"
-
-        let next = LiveTrust.after(folder, .read(read), now: now)
-        let plain = LiveTrust.after(next, .read(LiveRead(items: pulls(1...3, list: .created), marked: true)), now: now)
-
-        #expect(next.more == "https://github.com/pulls?page=2")
-        #expect(LiveMoreView.words(next) == "More on GitHub")
-        #expect(plain.more == nil)
+    private func page(_ numbers: ClosedRange<Int>, next: String?) -> LiveReader.Answer {
+        var read = LiveRead(items: pulls(numbers, list: .created), marked: true)
+        read.next = next
+        return .read(read)
     }
 
-    @Test func aMergeThatCutsRowsSaysThereIsMore() {
-        let folder = LiveFolder(space: UUID(), name: "Feed", source: LiveSource(kind: .feed, address: "https://example.com/feed"))
-        let many = (1...40).map { LiveItem(key: "https://example.com/\($0)", title: "\($0)") }
-
-        let next = LiveTrust.after(folder, .items(many, nil), now: now)
-
-        #expect(next.items.count == folder.source.cap)
-        #expect(next.more == "https://example.com/feed")
+    private func followed(_ pages: [String: LiveReader.Answer], from first: String = "https://github.com/pulls?page=1") async -> (LiveReader.Answer, [String]) {
+        var asked: [String] = []
+        let answer = await LiveReader.followed(URL(string: first)!) { url in
+            asked.append(url.absoluteString)
+            return pages[url.absoluteString] ?? .failed
+        }
+        return (answer, asked)
     }
 
-    @Test func listsShareTheLimitInTurn() {
-        let answers: [(PullList, [LiveItem])] = [(.reviewRequests, pulls(1...20, list: .reviewRequests)),
-                                                 (.created, pulls(101...120, list: .created))]
+    @Test func aLongListKeepsEveryRow() {
+        let feed = LiveFolder(space: UUID(), name: "Feed", source: LiveSource(kind: .feed, address: "https://example.com/feed"))
+        let pullRequests = LiveFolder(space: UUID(), name: "PRs", source: .pullRequests)
 
-        let shared = PullList.shared(answers, cap: 30)
+        let read = LiveTrust.after(feed, .items((1...40).map { LiveItem(key: "https://example.com/\($0)", title: "\($0)") }, nil), now: now)
+        let listed = LiveTrust.after(pullRequests, .read(LiveRead(items: pulls(1...300, list: .created), marked: true)), now: now)
 
-        #expect(shared.answers[0].1.count == 15)
-        #expect(shared.answers[1].1.count == 15)
-        #expect(shared.cut == [.reviewRequests, .created])
-        #expect(PullList.shared([(.created, pulls(1...5, list: .created))], cap: 30).cut.isEmpty)
+        #expect(read.items.count == 40)
+        #expect(listed.items.count == 300)
     }
 
-    @Test func aRowOnTwoListsCountsOnceTowardsTheLimit() {
-        let both = pulls(1...10, list: .reviewRequests)
+    @Test func nextPagesAreReadToTheEndOfTheList() async {
+        let (answer, asked) = await followed([
+            "https://github.com/pulls?page=1": page(1...25, next: "https://github.com/pulls?page=2"),
+            "https://github.com/pulls?page=2": page(26...50, next: "https://github.com/pulls?page=3"),
+            "https://github.com/pulls?page=3": page(51...60, next: nil),
+        ])
 
-        let shared = PullList.shared([(.reviewRequests, both), (.created, both)], cap: 10)
+        guard case .read(let read) = answer else { Issue.record("\(answer)"); return }
+        #expect(read.items.count == 60)
+        #expect(read.whole && read.marked && read.next == nil)
+        #expect(asked.count == 3)
+    }
 
-        #expect(shared.cut.isEmpty)
+    @Test func aPageThatComesBackOrAddsNothingEndsTheList() async {
+        let (looped, loopAsked) = await followed([
+            "https://github.com/pulls?page=1": page(1...25, next: "https://github.com/pulls?page=2"),
+            "https://github.com/pulls?page=2": page(26...50, next: "https://github.com/pulls?page=1"),
+        ])
+        let (same, sameAsked) = await followed([
+            "https://github.com/pulls?page=1": page(1...25, next: "https://github.com/pulls?page=2"),
+            "https://github.com/pulls?page=2": page(1...25, next: "https://github.com/pulls?page=3"),
+            "https://github.com/pulls?page=3": page(26...50, next: nil),
+        ])
+
+        #expect(looped.found?.count == 50 && loopAsked.count == 2)
+        #expect(same.found?.count == 25 && sameAsked.count == 2)
+    }
+
+    @Test func aNextPageOnAnotherSiteIsNotRead() async {
+        let (answer, asked) = await followed([
+            "https://github.com/pulls?page=1": page(1...25, next: "https://example.com/pulls?page=2"),
+        ])
+
+        #expect(answer.found?.count == 25 && asked.count == 1)
+    }
+
+    @Test func aLaterPageThatIsLimitedLimitsTheWholeList() async {
+        let (answer, _) = await followed([
+            "https://github.com/pulls?page=1": page(1...25, next: "https://github.com/pulls?page=2"),
+            "https://github.com/pulls?page=2": .missed(LiveMiss(cause: .limited, wait: 60)),
+        ])
+
+        #expect(answer == .missed(LiveMiss(cause: .limited, wait: 60)))
     }
 
     @Test func todayStartsAtMidnightWhereThePersonIs() {
@@ -83,6 +111,8 @@ struct LiveLimitTests {
         #expect(page.cursor == "c1")
         #expect(String(decoding: LinearAPI.body(for: .assigned), as: UTF8.self).contains("pageInfo { hasNextPage endCursor }"))
         #expect(String(decoding: LinearAPI.body(for: .inbox, after: "c1"), as: UTF8.self).contains(#""after":"c1""#))
+        #expect(String(decoding: LinearAPI.body(for: .assigned, after: "c1"), as: UTF8.self).contains(#""after":"c1""#))
+        #expect(String(decoding: LinearAPI.body(for: .cycle("ENG"), after: "c1"), as: UTF8.self).contains(#""after":"c1""#))
     }
 
     @Test func aTeamNotFoundIsAFailedReadAndACycleNotRunningIsSaid() throws {

@@ -178,11 +178,11 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         var sso: LiveSSO? = nil
         var nothing: Bool? = nil
         var limit: Bool? = nil
-        var more: Bool? = nil
+        var next: String? = nil
     }
 
     static let script = #"""
-    (function (pattern, cap, marker) {
+    (function (pattern, marker) {
       const re = pattern ? new RegExp(pattern) : null;
       const here = location.host, seen = {}, links = [], stamps = {};
       let pending = 0;
@@ -223,7 +223,6 @@ final class LiveReader: NSObject, WKNavigationDelegate {
                      checks: !row ? null : has('.octicon-x, [aria-label*="fail" i]') ? 'failing'
                        : has('.octicon-dot-fill, [aria-label*="pending" i]') ? 'pending'
                        : has('.octicon-check, [aria-label*="success" i]') ? 'passing' : null });
-        if (links.length >= cap) break;
       }
       let sso = null;
       for (const el of document.querySelectorAll('a[href*="/sso"], form[action*="/sso"]')) {
@@ -251,11 +250,16 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         }
       }
       const limit = !links.length && /rate limit|too many requests/i.test(((document.body && document.body.innerText) || '').slice(0, 4000));
-      const more = !!document.querySelector('a[rel="next"], a.next_page, a[aria-label="Next Page" i], a[aria-label="Next" i][href*="page="]');
+      let next = null;
+      for (const a of document.querySelectorAll('a[rel="next"], a.next_page, a[aria-label="Next Page" i], a[aria-label="Next" i][href*="page="]')) {
+        const href = a.getAttribute('href');
+        if (!href || a.getAttribute('aria-disabled') === 'true') continue;
+        try { next = new URL(href, location.href).href; break; } catch (e) {}
+      }
       const login = document.querySelector('meta[name="user-login"]');
       const signInLink = !!document.querySelector('a[href*="ServiceLogin"], a[href*="/login"], a[href*="/signin"], a[href*="/sign_in"]');
       return JSON.stringify({ links, password: !!document.querySelector('input[type=password]'), href: location.href,
-                              user: login ? login.getAttribute('content') || '' : null, signInLink, pending, sso, nothing, limit, more });
+                              user: login ? login.getAttribute('content') || '' : null, signInLink, pending, sso, nothing, limit, next });
     })
     """#
 
@@ -286,11 +290,11 @@ final class LiveReader: NSObject, WKNavigationDelegate {
                                          again: again, keep: keep, fetch: pages.fetch)
         } : nil
         let answer = folder.source.pullLists != nil
-            ? await readLists(folder.source, before: folder.items, known: known, judge: judge) { await readPage(staged($0), source: folder.source, store: store) }
-            : await LiveTrust.looked(folder.items, known: known) { await readPage(url, source: folder.source, store: store) }.more(asked)
+            ? await readLists(folder.source, before: folder.items, known: known, judge: judge) { await readPages(staged($0), source: folder.source, store: store) }
+            : await LiveTrust.looked(folder.items, known: known) { await readPages(url, source: folder.source, store: store) }
         guard let pages, let items = answer.found else { return answer }
         let branched = judging ? items
-            : await LiveRefs.filled(items, previous: folder.items, space: folder.space, host: pages.host, also: pages.also, limit: folder.source.cap,
+            : await LiveRefs.filled(items, previous: folder.items, space: folder.space, host: pages.host, also: pages.also,
                                     again: again, keep: keep, fetch: pages.fetch)
         LiveFolders.shared.pagesRead()
         switch answer {
@@ -357,7 +361,6 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         var missed: [PullList: LiveMiss] = [:]
         var signedOut: Set<PullList> = []
         var whole = true
-        var more: String?
         var sso: LiveSSO?
         let lists = source.pullLists ?? []
         for list in PullList.reading(lists) {
@@ -370,7 +373,6 @@ final class LiveReader: NSObject, WKNavigationDelegate {
                 } else {
                     found.append((list, read.items))
                     whole = whole && read.whole
-                    if read.more != nil, more == nil, list != .changed { more = source.page(list).absoluteString }
                 }
             case .signIn: signedOut.insert(list)
             case .sso(let asked, let items):
@@ -382,16 +384,14 @@ final class LiveReader: NSObject, WKNavigationDelegate {
             if !signedOut.isEmpty, found.isEmpty, sso == nil { return .signIn }
         }
         found.sort { PullList.allCases.firstIndex(of: $0.0) ?? 0 < PullList.allCases.firstIndex(of: $1.0) ?? 0 }
-        if let sso { return .sso(sso, PullList.merged(await PullList.judged(found, cap: source.cap, judge: nil), keepsState: true)) }
+        if let sso { return .sso(sso, PullList.merged(await PullList.judged(found, judge: nil), keepsState: true)) }
         if found.isEmpty {
             if !signedOut.isEmpty { return .signIn }
             return .missed(lists.lazy.compactMap { missed[$0] }.first ?? LiveMiss())
         }
-        found = await PullList.judged(found, cap: source.cap, judge: judge)
-        let shared = PullList.shared(found, cap: source.cap)
-        if more == nil, let cut = shared.cut.first { more = source.page(cut).absoluteString }
-        return .read(LiveRead(items: PullList.merged(shared.answers, keepsState: true), missed: missed, signedOut: signedOut, whole: whole,
-                              marked: true, more: more))
+        found = await PullList.judged(found, judge: judge)
+        return .read(LiveRead(items: PullList.merged(found, keepsState: true), missed: missed, signedOut: signedOut, whole: whole,
+                              marked: true))
     }
 
     private static func readFeed(_ url: URL, source: LiveSource, store: WKWebsiteDataStore) async -> Answer {
@@ -475,6 +475,31 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         return await LiveConditional.exchange(request, delegate: LiveRedirects())
     }
 
+    static func readPages(_ url: URL, source: LiveSource, store: WKWebsiteDataStore) async -> Answer {
+        guard source.followsPages else { return await readPage(url, source: source, store: store) }
+        return await followed(url) { await readPage($0, source: source, store: store) }
+    }
+
+    static func followed(_ first: URL, page: (URL) async -> Answer) async -> Answer {
+        let answer = await page(first)
+        guard case .read(var read) = answer else { return answer }
+        var asked: Set<String> = [first.absoluteString]
+        var seen = Set(read.items.map { LiveIdentity.of($0.key) })
+        var next = read.next
+        read.next = nil
+        while let address = next, let url = URL(string: address), url.host()?.lowercased() == first.host()?.lowercased(),
+              asked.insert(url.absoluteString).inserted {
+            let later = await page(url)
+            guard case .read(let more) = later else { return later }
+            let fresh = more.items.filter { seen.insert(LiveIdentity.of($0.key)).inserted }
+            guard !fresh.isEmpty else { break }
+            read.items += fresh
+            read.whole = read.whole && more.whole
+            next = more.next
+        }
+        return .read(read)
+    }
+
     static func readPage(_ url: URL, source: LiveSource, store: WKWebsiteDataStore) async -> Answer {
         let reader = LiveReader()
         running.append(reader)
@@ -537,7 +562,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         if items.isEmpty, let miss = LiveLimit.miss(status: status, headers: headers, page: scan.limit == true) { return .missed(miss) }
         if signedOut(scan, asked: asked, status: status, source: source) { return .signIn }
         if LiveLabels.broken(status: status, found: scan.links.count) { return .failed }
-        return .read(LiveRead(items: items, whole: !growing, marked: scan.nothing == true, more: scan.more == true ? asked.absoluteString : nil))
+        return .read(LiveRead(items: items, whole: !growing, marked: scan.nothing == true, next: scan.next))
     }
 
     static func answer(scanned json: String, asked: URL, status: Int? = 200, headers: [String: String] = [:], source: LiveSource,
@@ -573,7 +598,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
 
     private func scan(_ web: WKWebView, source: LiveSource) async -> Scan? {
         let pattern = source.pattern.map { #"'\#($0.replacingOccurrences(of: #"\"#, with: #"\\"#))'"#} ?? "null"
-        let call = "\(LiveReader.script)(\(pattern), \(source.cap * 3), \(LiveEmptyMarker.json(for: source)))"
+        let call = "\(LiveReader.script)(\(pattern), \(LiveEmptyMarker.json(for: source)))"
         guard let text = try? await web.evaluateJavaScript(call, contentWorld: .defaultClient) as? String else { return nil }
         return try? JSONDecoder().decode(Scan.self, from: Data(text.utf8))
     }

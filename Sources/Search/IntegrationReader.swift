@@ -110,10 +110,10 @@ enum IntegrationReader {
         var items: [LiveItem] = []
         var seen = Set<String>()
         var cursor: String?
-        var more = false
+        var cursors = Set<String>()
         var noCycle = false
-        let unread = list == .inbox || list == .mentions
-        for step in 0..<(unread ? LinearAPI.pages : 1) {
+        let filtered = list == .inbox || list == .mentions
+        while true {
             let answer = await sessionCall(LinearAPI.body(for: list, leaving: folder.source.leftOut, after: cursor), space: folder.space,
                                            workspace: workspace, cookies: jar, transport: integrations.exchange)
             guard let answer else { return .failed }
@@ -121,11 +121,11 @@ enum IntegrationReader {
             if status == 429 || LinearAPI.limited(data) { return .missed(LiveMiss(cause: .limited, wait: LiveLimit.retryAfter(headers))) }
             guard (200..<300).contains(status) else { return .failed }
             guard let page = LinearAPI.page(from: data, list: list) else { return .missed(LiveMiss(cause: .unread)) }
-            for item in page.items where seen.insert(LiveIdentity.of(item.key)).inserted { items.append(item) }
+            let fresh = page.items.filter { seen.insert(LiveIdentity.of($0.key)).inserted }
+            items += fresh
             noCycle = page.noCycle
-            more = page.more
-            cursor = page.cursor
-            guard unread, page.more, page.cursor != nil, step + 1 < LinearAPI.pages else { break }
+            guard page.more, let next = page.cursor, cursors.insert(next).inserted, filtered || !fresh.isEmpty || page.items.isEmpty else { break }
+            cursor = next
         }
         var moved: LiveSource?
         if workspace == nil, let user = asker(space: folder.space, workspace: nil), !user.workspace.isEmpty {
@@ -133,7 +133,6 @@ enum IntegrationReader {
             pinned.address = LinearAPI.address(for: list, workspace: user.workspace)
             moved = pinned
         }
-        let page = (moved ?? folder.source).address
-        return .read(LiveRead(items: items, source: moved, marked: true, more: more ? page : nil, noCycle: noCycle))
+        return .read(LiveRead(items: items, source: moved, marked: true, noCycle: noCycle))
     }
 }

@@ -99,12 +99,12 @@ enum PullList: String, Codable, CaseIterable, Identifiable {
         ordered(lists).filter { $0 != .changed } + (lists.contains(.changed) ? [.changed] : [])
     }
 
-    static func judged(_ found: [(PullList, [LiveItem])], cap: Int, judge: (([LiveItem], [LiveItem]) async -> [LiveItem])?) async -> [(PullList, [LiveItem])] {
+    static func judged(_ found: [(PullList, [LiveItem])], judge: (([LiveItem], [LiveItem]) async -> [LiveItem])?) async -> [(PullList, [LiveItem])] {
         guard let at = found.firstIndex(where: { $0.0 == .changed }) else { return found }
         let others = found.filter { $0.0 != .changed }
         let elsewhere = Set(others.flatMap { $0.1.map { LiveIdentity.of($0.key) } })
-        let asked = Array(found[at].1.filter { !elsewhere.contains(LiveIdentity.of($0.key)) }.prefix(cap))
-        let read = await judge?(merged(shared(others, cap: cap).answers, keepsState: true), asked) ?? asked
+        let asked = found[at].1.filter { !elsewhere.contains(LiveIdentity.of($0.key)) }
+        let read = await judge?(merged(others, keepsState: true), asked) ?? asked
         let by = Dictionary(read.map { (LiveIdentity.of($0.key), $0) }, uniquingKeysWith: { first, _ in first })
         return found.map { list, rows in
             (list, rows.compactMap { row in
@@ -124,28 +124,6 @@ enum PullList: String, Codable, CaseIterable, Identifiable {
         next.pageRead = read.pageRead
         next.back = read.back
         return next
-    }
-
-    static func shared(_ answers: [(PullList, [LiveItem])], cap: Int) -> (answers: [(PullList, [LiveItem])], cut: [PullList]) {
-        var chosen = Set<String>()
-        var all = Set<String>()
-        for (_, found) in answers { for item in found { all.insert(LiveIdentity.of(item.key)) } }
-        guard all.count > cap else { return (answers, []) }
-        var round = 0
-        let longest = answers.map(\.1.count).max() ?? 0
-        while chosen.count < cap, round < longest {
-            for (_, found) in answers where round < found.count && chosen.count < cap {
-                chosen.insert(LiveIdentity.of(found[round].key))
-            }
-            round += 1
-        }
-        var cut: [PullList] = []
-        let kept = answers.map { list, found in
-            let left = found.filter { chosen.contains(LiveIdentity.of($0.key)) }
-            if left.count < found.count { cut.append(list) }
-            return (list, left)
-        }
-        return (kept, cut)
     }
 
     static func ordered(_ lists: [PullList]) -> [PullList] {

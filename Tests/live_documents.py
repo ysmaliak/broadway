@@ -8,8 +8,7 @@ serves Drive's recent view as `/stage/drive.google.com/drive/recent`: three
 invented files, then a redirect to an invented sign-in page, then a page in a
 shape the reader does not know. Nothing is asked of Google: every request the
 world makes to the server is checked to be a staged one, and the rows are never
-opened. The folder with its three rows and a More on Google Drive row, signed
-out, quiet after one failed read, and Out of date after three hours without a
+opened. The folder with its three rows, signed out, quiet after one failed read, and Out of date after three hours without a
 good one are pictured by the window's own id, light and dark, into
 .context/live-documents/.
 """
@@ -189,9 +188,6 @@ def main():
         drawn_lines = live("bylines")["bylines"]
         t.ok("and each drawn row shows that line", drawn_lines == ["Doc · Edited 2 hours ago", "Sheet · Edited 5 hours ago", "PDF · Edited 30 hours ago"],
              drawn_lines)
-        live("force", NAME, "more")
-        time.sleep(0.6)
-        t.ok("past the cap the folder says More on Google Drive, at the recent view", folder()["more"] == RECENT, folder()["more"])
         pictures("rows")
 
         got = read("out")

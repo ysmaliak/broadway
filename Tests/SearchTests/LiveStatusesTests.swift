@@ -106,10 +106,10 @@ final class LiveStatusesTests {
 
     @Test func theRequestLeavesOutWhatTheFolderLeavesOut() {
         #expect(body(.assigned).contains(#"filter: { state: { type: { nin: [\"completed\", \"canceled\"] } } }"#))
-        #expect(body(.assigned, leaving: [.backlog]).contains(#"assignedIssues(first: 30, orderBy: updatedAt, filter: { state: { type: { nin: [\"completed\", \"canceled\", \"backlog\"] } } })"#))
-        #expect(body(.created, leaving: [.backlog, .triage]).contains(#"createdIssues(first: 30, orderBy: updatedAt, filter: { state: { type: { nin: [\"completed\", \"canceled\", \"triage\", \"backlog\"] } } })"#))
-        #expect(body(.cycle("ENG")).contains("activeCycle { issues(first: 50, orderBy: updatedAt) { nodes"))
-        #expect(body(.cycle("ENG"), leaving: [.backlog]).contains(#"activeCycle { issues(first: 50, orderBy: updatedAt, filter: { state: { type: { nin: [\"backlog\"] } } }) { nodes"#))
+        #expect(body(.assigned, leaving: [.backlog]).contains(#"assignedIssues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { nin: [\"completed\", \"canceled\", \"backlog\"] } } })"#))
+        #expect(body(.created, leaving: [.backlog, .triage]).contains(#"createdIssues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { nin: [\"completed\", \"canceled\", \"triage\", \"backlog\"] } } })"#))
+        #expect(body(.cycle("ENG")).contains("activeCycle { issues(first: 50, after: $after, orderBy: updatedAt) { nodes"))
+        #expect(body(.cycle("ENG"), leaving: [.backlog]).contains(#"activeCycle { issues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { nin: [\"backlog\"] } } }) { nodes"#))
         #expect(!body(.inbox, leaving: [.backlog]).contains("backlog"))
         #expect(body(.inbox, leaving: [.backlog]) == body(.inbox))
     }

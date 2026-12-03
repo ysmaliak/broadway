@@ -70,7 +70,7 @@ struct LiveDriveTests {
         #expect(LiveDocuments.byline(read.items[0], now: Self.now) == "Doc · Edited 2 hours ago")
         #expect(LiveDocuments.byline(read.items[2], now: Self.now) == "PDF · Edited 30 hours ago")
         #expect(LiveDocuments.spoken(read.items[1], now: Self.now) == "Sheet, edited 5 hours ago")
-        #expect(read.whole && !read.marked && read.more == nil)
+        #expect(read.whole && !read.marked)
     }
 
     @Test func eitherQuoteAndNoSpacesAreTheSameAssignment() {
@@ -91,12 +91,11 @@ struct LiveDriveTests {
         #expect(read.items.isEmpty && read.marked)
     }
 
-    @Test func aListPastTheCapSaysMoreOnGoogleDrive() {
+    @Test func aLongListKeepsEveryFile() {
         let many = (0..<15).map { Self.entry(String(format: "1LongListOfFilesNumber%014d", $0), "Logbook page \($0)", "application/vnd.google-apps.document",
                                              hoursAgo: Double($0) + 1) }
         guard case .read(let read) = Self.answer(Self.look(Self.script(many))) else { Issue.record("not a read"); return }
-        #expect(read.items.count == Self.source.cap)
-        #expect(read.more == LiveDrive.recent)
+        #expect(read.items.count == 15)
         #expect(read.items.first?.title == "Logbook page 0")
     }
 

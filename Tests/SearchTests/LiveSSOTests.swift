@@ -35,7 +35,7 @@ final class LiveSSOTests {
         web.loadHTMLString(html, baseURL: asked)
         try await loaded.wait()
         let pattern = try #require(source.pattern).replacingOccurrences(of: #"\"#, with: #"\\"#)
-        let json = try await web.evaluateJavaScript("\(LiveReader.script)('\(pattern)', 90)", contentWorld: .defaultClient) as? String
+        let json = try await web.evaluateJavaScript("\(LiveReader.script)('\(pattern)')", contentWorld: .defaultClient) as? String
         return try #require(json)
     }
 

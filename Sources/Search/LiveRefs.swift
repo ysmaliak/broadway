@@ -201,7 +201,7 @@ enum LiveRefs {
     private static func line(_ repository: String, _ branch: String) -> String { "\(repository.lowercased())\u{0}\(branch)" }
 
     @MainActor
-    static func filled(_ items: [LiveItem], previous: [LiveItem], space: UUID? = nil, host: String? = nil, also: String? = nil, limit: Int = .max, at now: Date = Date(), width: Int = width,
+    static func filled(_ items: [LiveItem], previous: [LiveItem], space: UUID? = nil, host: String? = nil, also: String? = nil, at now: Date = Date(), width: Int = width,
                        budget: TimeInterval = budget, again: Set<String> = [], keep: TimeInterval = stale, only: Bool = false,
                        fetch: @escaping @Sendable (URL) async -> (Data, Int)?) async -> [LiveItem] {
         let before = Dictionary(previous.map { (LiveIdentity.of($0.key), $0) }, uniquingKeysWith: { first, _ in first })
@@ -210,7 +210,7 @@ enum LiveRefs {
         var listed: [Want] = []
         var held: [Int: Held] = [:]
         var hard: [Int] = []
-        for (index, item) in items.enumerated() where index < limit {
+        for (index, item) in items.enumerated() {
             guard open(item), let place = place(of: item.key), let url = URL(string: item.key),
                   host == nil || url.host() == host || also != nil && url.host() == also else { continue }
             listed.append(Want(index: index, url: url, repository: place.repository))
@@ -348,7 +348,7 @@ enum LiveRefs {
 
     static func read(_ wanted: [(URL, String)], width: Int, budget: TimeInterval,
                      fetch: @escaping @Sendable (URL) async -> (Data, Int)?) async -> [URL: Page] {
-        await withTaskGroup(of: (URL, Page?)?.self) { group in
+        await withTaskGroup(of: (URL, Page?, Bool)?.self) { group in
             var found: [URL: Page] = [:]
             var next = 0
             var running = 0
@@ -356,11 +356,12 @@ enum LiveRefs {
                 try? await Task.sleep(for: .seconds(budget))
                 return nil
             }
-            func one(_ url: URL, _ repository: String) -> @Sendable () async -> (URL, Page?)? {
+            func one(_ url: URL, _ repository: String) -> @Sendable () async -> (URL, Page?, Bool)? {
                 {
-                    guard let (data, status) = await fetch(url), status == 200 else { return (url, nil) }
+                    guard let (data, status) = await fetch(url) else { return (url, nil, false) }
+                    guard status == 200 else { return (url, nil, status == 429) }
                     return (url, page(in: String(decoding: data, as: UTF8.self), repository: repository,
-                                      number: place(of: url.absoluteString)?.number))
+                                      number: place(of: url.absoluteString)?.number), false)
                 }
             }
             while next < wanted.count, running < max(1, width) {
@@ -369,7 +370,7 @@ enum LiveRefs {
                 running += 1
             }
             while let result = await group.next() {
-                guard let (url, page) = result else { break }
+                guard let (url, page, limited) = result, !limited else { break }
                 running -= 1
                 if let page { found[url] = page }
                 if next < wanted.count {

@@ -11,8 +11,8 @@ bench: its rows, its note, its age and that every tab it had is still
 there. Nothing that failed may take a row or a tab.
 
 With SHOTS_DIR, a GitHub folder that is never read is given invented rows
-and then each state in turn (offline, limited, couldn't read, old, more on
-the site) and pictured light and dark. The app draws its own window
+and then each state in turn (offline, limited, couldn't read, old) and
+pictured light and dark. The app draws its own window
 offscreen (`picture`), so the world stays hidden, and glass shows without
 what would be behind it.
 """
@@ -164,7 +164,6 @@ def pictures():
         "limited": ("failure", "GitHub is limiting requests. Trying again in 10 minutes."),
         "unread": ("failure", "Couldn't read GitHub"),
         "old": ("said", ""),
-        "more": ("more", "https://github.com/pulls?q=is%3Aopen+is%3Apr+author%3A%40me+archived%3Afalse"),
     }
     for look in ("light", "dark"):
         sv.cmd({"do": "ui", "look": look})

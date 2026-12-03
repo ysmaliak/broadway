@@ -146,12 +146,11 @@ final class ReviewAgainTests {
         #expect(judged?.items.first?.list == .changed)
     }
 
-    @Test func rowsThatStayAwayUseNoSlotOfTheCap() async throws {
+    @Test func rowsThatStayAwayAreLeftOutOfTheList() async throws {
         let read = try #require(await lists([.reviewRequests, .changed], reviews: Array(1...29), reviewed: Array(100...105), back: [105]))
 
         #expect(read.items.count == 30)
         #expect(numbers(read.items).contains(105))
-        #expect(read.more == nil)
     }
 
     @Test func aRowOnAnotherListStillShowsThroughThatList() async throws {

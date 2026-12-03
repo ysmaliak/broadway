@@ -205,10 +205,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private var tasks: [UUID: TaskFolderHeadingView] = [:]
     private var cards: [SideKey: KitPlate] = [:]
     private var notes: [UUID: NSView] = [:]
-    private var mores: [UUID: NSView] = [:]
     private var states: [String: StateHeadingView] = [:]
     private var seenStates = Set<String>()
-    private var seenMores = Set<UUID>()
     private var ghost: LiveGhostView?
     fileprivate var fillingFrom: (id: UUID, frame: NSRect)?
     private var splitRows: [UUID: (view: NSView, right: UUID)] = [:]
@@ -550,16 +548,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private var listItems: [Browser.ListItem] { scene.items }
 
     private func noteHeight(_ group: TabGroup) -> CGFloat {
-        let note = group.live && !group.collapsed && LiveFolders.shared.folder(group.id).flatMap(LiveQuiet.note) != nil ? rowHeight + Self.gap : 0
-        return note + moreHeight(group)
-    }
-
-    private func showsMore(_ group: TabGroup) -> Bool {
-        preview == nil && group.live && !group.collapsed && LiveFolders.shared.folder(group.id)?.more != nil
-    }
-
-    private func moreHeight(_ group: TabGroup) -> CGFloat {
-        showsMore(group) ? rowHeight + Self.gap : 0
+        group.live && !group.collapsed && LiveFolders.shared.folder(group.id).flatMap(LiveQuiet.note) != nil ? rowHeight + Self.gap : 0
     }
 
     private func folderHeight(_ group: TabGroup, depth: Int) -> CGFloat {
@@ -774,7 +763,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         var seenTasks = Set<UUID>()
         var seenCards = Set<SideKey>()
         var seenNotes = Set<UUID>()
-        seenMores = []
         seenStates = []
         var seenDividers = Set<Int>()
 
@@ -1038,10 +1026,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         for (id, view) in notes where !seenNotes.contains(id) {
             retire(view)
             notes[id] = nil
-        }
-        for (id, view) in mores where !seenMores.contains(id) {
-            retire(view)
-            mores[id] = nil
         }
         for (index, view) in dividers where !seenDividers.contains(index) {
             retire(view)
@@ -1601,16 +1585,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             at += rowHeight
         }
         if sections != nil { head(through: nil) }
-        if showsMore(group) {
-            at += Self.gap
-            let more = mores[group.id] ?? SideSigns.liveMore(browser: browser, id: group.id)
-            if mores[group.id] == nil { mores[group.id] = more }
-            if more.superview !== parent { parent.addSubview(more) }
-            SideSigns.update(more, colour: .ink, ground: ground)
-            put(more, NSRect(x: x + pad + indent, y: at, width: inner - indent, height: rowHeight))
-            seenMores.insert(group.id)
-            at += rowHeight
-        }
         return height
     }
 

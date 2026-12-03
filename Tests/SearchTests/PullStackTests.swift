@@ -179,14 +179,18 @@ struct PullStackTests {
         #expect(await counter.most <= 4)
     }
 
-    @Test func theFetchLimitStopsAtTheFoldersCap() async {
+    @Test func aLimitedAnswerStopsTheRestOfTheReads() async {
         LiveRefs.known = [:]
         let counter = Counter()
-        let heads = Dictionary(uniqueKeysWithValues: (1...5).map { ($0, ("main", "b\($0)")) })
+        let limited: @Sendable (URL) async -> (Data, Int)? = { url in
+            await counter.begin(url)
+            await counter.end()
+            return (Data(), 429)
+        }
 
-        _ = await LiveRefs.filled((1...5).map { pull($0) }, previous: [], limit: 2, fetch: served(heads, counter: counter))
+        _ = await LiveRefs.filled((1...20).map { pull($0) }, previous: [], width: 1, fetch: limited)
 
-        #expect(await counter.asked.count == 2)
+        #expect(await counter.asked.count == 1)
     }
 
     @Test func everyChecksMarkKeepsThreeToOneOnEveryGround() {

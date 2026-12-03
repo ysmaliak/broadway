@@ -137,8 +137,6 @@ enum LinearAPI {
         var noCycle = false
     }
 
-    static let pages = 3
-
     private static let issue = """
     fragment Row on Issue {
       identifier title url updatedAt state { name type position }
@@ -157,8 +155,8 @@ enum LinearAPI {
 
     private static func cycleIssues(leaving: [LinearStatus]) -> String {
         let left = LinearStatus.ordered(leaving)
-        guard !left.isEmpty else { return "issues(first: 50, orderBy: updatedAt)" }
-        return "issues(first: 50, orderBy: updatedAt, filter: { state: { type: { nin: \(types(left.map(\.rawValue))) } } })"
+        guard !left.isEmpty else { return "issues(first: 50, after: $after, orderBy: updatedAt)" }
+        return "issues(first: 50, after: $after, orderBy: updatedAt, filter: { state: { type: { nin: \(types(left.map(\.rawValue))) } } })"
     }
 
     private static let paged = "pageInfo { hasNextPage endCursor }"
@@ -166,20 +164,26 @@ enum LinearAPI {
     static func body(for list: List, leaving: [LinearStatus] = [], after cursor: String? = nil) -> Data {
         switch list {
         case .assigned:
-            return GraphQL.body("query { viewer { id assignedIssues(first: 30, orderBy: updatedAt, \(open(leaving: leaving))) { nodes { ...Row } \(paged) } } }\n\(issue)")
+            return GraphQL.body("query($after: String) { viewer { id assignedIssues(first: 50, after: $after, orderBy: updatedAt, \(open(leaving: leaving))) { nodes { ...Row } \(paged) } } }\n\(issue)",
+                                variables: after(cursor))
         case .created:
-            return GraphQL.body("query { viewer { id createdIssues(first: 30, orderBy: updatedAt, \(open(leaving: leaving))) { nodes { ...Row } \(paged) } } }\n\(issue)")
+            return GraphQL.body("query($after: String) { viewer { id createdIssues(first: 50, after: $after, orderBy: updatedAt, \(open(leaving: leaving))) { nodes { ...Row } \(paged) } } }\n\(issue)",
+                                variables: after(cursor))
         case .inbox, .mentions:
             return GraphQL.body("""
             query($after: String) { viewer { id } notifications(first: 50, after: $after) { nodes { id type createdAt readAt archivedAt ... on IssueNotification { issue { ...Row } } } \(paged) } }
             \(issue)
-            """, variables: cursor.map { ["after": $0] } ?? [:])
+            """, variables: after(cursor))
         case .cycle(let team):
             return GraphQL.body("""
-            query($key: String!) { viewer { id } teams(first: 1, filter: { key: { eq: $key } }) { nodes { id activeCycle { \(cycleIssues(leaving: leaving)) { nodes { ...Row } \(paged) } } } } }
+            query($key: String!, $after: String) { viewer { id } teams(first: 1, filter: { key: { eq: $key } }) { nodes { id activeCycle { \(cycleIssues(leaving: leaving)) { nodes { ...Row } \(paged) } } } } }
             \(issue)
-            """, variables: ["key": team])
+            """, variables: after(cursor).merging(["key": team]) { _, key in key })
         }
+    }
+
+    private static func after(_ cursor: String?) -> [String: Any] {
+        cursor.map { ["after": $0] } ?? [:]
     }
 
     private static func next(_ value: Any?) -> (more: Bool, cursor: String?) {

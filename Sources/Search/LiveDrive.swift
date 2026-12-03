@@ -195,10 +195,7 @@ enum LiveDrive {
         if signedOut(look.landed) { return .signIn }
         guard look.landed?.host()?.lowercased() == "drive.google.com", let status = look.status, (200..<300).contains(status),
               let script = look.script, let files = files(in: script, now: now) else { return .failed }
-        let all = items(files)
-        let cap = source.cap
-        return .read(LiveRead(items: Array(all.prefix(cap)), whole: true, marked: files.isEmpty,
-                              more: all.count > cap ? source.address : nil))
+        return .read(LiveRead(items: items(files), whole: true, marked: files.isEmpty))
     }
 
     @MainActor

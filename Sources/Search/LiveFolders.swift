@@ -136,7 +136,7 @@ struct LiveSource: Codable, Equatable {
     }
 
     var keepsFew: Bool { kind == .feed || kind == .subscriptions || kind == .page }
-    var cap: Int { keepsFew ? 12 : 30 }
+    var followsPages: Bool { !keepsFew }
 
     var pattern: String? {
         switch kind {
@@ -517,7 +517,6 @@ struct LiveFolder: Codable, Identifiable, Equatable {
     var cause: String? = nil
     var limitedUntil: Date? = nil
     var limitWait: Double? = nil
-    var more: String? = nil
     var noCycle: Bool? = nil
     var byStatus: Bool? = nil
 
@@ -691,7 +690,7 @@ enum LiveMerge {
         hidden = Array(hidden.suffix(300))
         missing = missing.filter { hidden.contains($0.key) }
         removed = removed.filter { hidden.contains($0.key) }
-        next.items = Array(items.prefix(folder.source.cap))
+        next.items = items
         next.hidden = hidden
         next.hiddenMissing = missing.isEmpty ? nil : missing
         if signed || folder.hiddenAt != nil { next.hiddenAt = removed.isEmpty ? nil : removed }
@@ -700,15 +699,6 @@ enum LiveMerge {
         next.read = now
         next.noticing = true
         return next
-    }
-
-    static func cuts(_ folder: LiveFolder, fetched: [LiveItem]) -> Bool {
-        var seen = Set<String>()
-        let shown = fetched.filter { item in
-            let identity = LiveIdentity.of(item.key)
-            return !folder.hides(item.key) && !folder.source.leavesOut(item) && seen.insert(identity).inserted
-        }
-        return shown.count > folder.source.cap
     }
 
     static func without(_ identity: String, in items: [LiveItem]) -> [LiveItem] {

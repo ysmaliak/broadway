@@ -274,7 +274,7 @@ enum TabsBench {
                  "stuck": LiveQuietClock.shared.since[folder.id].map { Date().timeIntervalSince($0) } ?? -1,
                  "detail": LiveQuiet.detail(folder, reading: live.reading.contains(folder.id), now: Date(), online: live.online),
                  "help": LiveQuiet.help(folder, now: Date(), online: live.online), "every": live.every(), "online": live.online,
-                 "cause": folder.cause ?? "", "more": folder.more ?? "",
+                 "cause": folder.cause ?? "",
                  "failure": folder.state == .failed ? LiveWords.failure(folder, now: Date()) : "",
                  "good": folder.good.map { $0.timeIntervalSince1970 } ?? 0, "lost": live.lost,
                  "order": folder.order ?? [],
@@ -373,7 +373,7 @@ enum TabsBench {
             live.setStatuses(folder.id, args[2].split(separator: ",").compactMap { LinearStatus.named(String($0)) })
         case "force":
             guard Store.testing, args.count == 3 || args.count == 4, let folder = live.folders.first(where: { $0.name == args[1] }) else {
-                answer(["error": "live force NAME waiting|fine|signIn|sso [ORG]|failed|offline|limited|unread|old|more|rows|paused, test runs only"]); return
+                answer(["error": "live force NAME waiting|fine|signIn|sso [ORG]|failed|offline|limited|unread|old|rows|paused, test runs only"]); return
             }
             switch args[2] {
             case "fine": live.apply(.items([], nil), to: folder.id)
@@ -387,8 +387,6 @@ enum TabsBench {
             case "limited": live.apply(.missed(LiveMiss(cause: .limited, wait: 600)), to: folder.id)
             case "unread": live.apply(.missed(LiveMiss(cause: .unread)), to: folder.id)
             case "old": live.apply(.items(folder.items, nil), to: folder.id, now: Date().addingTimeInterval(-3 * 3600))
-            case "more":
-                live.apply(.read(LiveRead(items: folder.items, marked: true, more: folder.source.address)), to: folder.id)
             case "rows":
                 let rows = [(41, "Cache the build graph", "dana"), (52, "Retry uploads on 502", "lee"), (57, "Teach the rocket to count", "sam")]
                 live.apply(.items(rows.map { number, title, author in
@@ -399,7 +397,7 @@ enum TabsBench {
                     answer(["error": "live force NAME grouped [ready|fewer|more|undrafted]"]); return
                 }
                 live.apply(.items(rows, nil), to: folder.id)
-            default: answer(["error": "live force NAME waiting|fine|signIn|failed|offline|limited|unread|old|more|rows|grouped"]); return
+            default: answer(["error": "live force NAME waiting|fine|signIn|failed|offline|limited|unread|old|rows|grouped"]); return
             }
             browser.syncLive()
         case "unfold":

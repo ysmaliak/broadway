@@ -359,7 +359,7 @@ final class IntegrationTests {
         #expect(session.real.map { $0.value(forHTTPHeaderField: "user") } == ["u-acme", "u-acme"])
     }
 
-    @Test func unreadNotificationsAreFoundPastTheFirstPage() async throws {
+    @Test func notificationsAreReadUntilTheCursorRunsOut() async throws {
         let made = Integrations()
         var pages = 0
         made.transport = { [weak self] request in
@@ -373,7 +373,7 @@ final class IntegrationTests {
                                            "archivedAt": NSNull(),
                                            "issue": ["identifier": "ENG-\(pages)", "title": "Issue \(pages)", "url": "https://linear.app/acme/issue/ENG-\(pages)/x",
                                                      "updatedAt": "2027-01-15T08:00:00.000Z", "state": ["name": "Todo", "type": "unstarted", "position": 1]]]
-                let info: [String: Any] = ["hasNextPage": true, "endCursor": "p\(pages + 1)"]
+                let info: [String: Any] = ["hasNextPage": pages < 7, "endCursor": "p\(pages + 1)"]
                 let data = try? JSONSerialization.data(withJSONObject: ["data": ["viewer": ["id": "me"], "notifications": ["nodes": [node], "pageInfo": info]]])
                 return (data ?? Data(), 200)
             }
@@ -382,10 +382,55 @@ final class IntegrationTests {
 
         let answer = await IntegrationReader.read(folder(.linear(.inbox, workspace: "acme")), with: made)
 
-        #expect(pages == LinearAPI.pages)
-        #expect(answer?.found?.count == LinearAPI.pages)
-        guard case .read(let read)? = answer else { Issue.record("\(String(describing: answer))"); return }
-        #expect(read.more == "https://linear.app/acme/inbox")
+        #expect(pages == 7)
+        #expect(answer?.found?.count == 7)
+    }
+
+    @Test func anInboxPageThatOnlyRepeatsAnIssueDoesNotEndTheRead() async throws {
+        let made = Integrations()
+        var pages = 0
+        made.transport = { [weak self] request in
+            guard let self else { return nil }
+            return session.answer(request) { _ in
+                pages += 1
+                let number = pages == 2 ? 1 : pages
+                let node: [String: Any] = ["id": "n-\(pages)", "type": "issueMention", "createdAt": "2027-01-15T08:00:00.000Z", "readAt": NSNull(),
+                                           "archivedAt": NSNull(),
+                                           "issue": ["identifier": "ENG-\(number)", "title": "Issue \(number)", "url": "https://linear.app/acme/issue/ENG-\(number)/x",
+                                                     "updatedAt": "2027-01-15T08:00:00.000Z", "state": ["name": "Todo", "type": "unstarted", "position": 1]]]
+                let info: [String: Any] = ["hasNextPage": pages < 3, "endCursor": "p\(pages + 1)"]
+                let data = try? JSONSerialization.data(withJSONObject: ["data": ["viewer": ["id": "me"], "notifications": ["nodes": [node], "pageInfo": info]]])
+                return (data ?? Data(), 200)
+            }
+        }
+        IntegrationReader.cookies = { _ in [HTTPCookie(properties: [.domain: ".linear.app", .path: "/", .name: "session", .value: "fixture"])!] }
+
+        let answer = await IntegrationReader.read(folder(.linear(.inbox, workspace: "acme")), with: made)
+
+        #expect(pages == 3)
+        #expect(answer?.found?.map(\.title) == ["Issue 1", "Issue 3"])
+    }
+
+    @Test func aCursorThatComesBackEndsTheRead() async throws {
+        let made = Integrations()
+        var pages = 0
+        made.transport = { [weak self] request in
+            guard let self else { return nil }
+            return session.answer(request) { _ in
+                pages += 1
+                let node: [String: Any] = ["identifier": "ENG-\(pages)", "title": "Issue \(pages)", "url": "https://linear.app/acme/issue/ENG-\(pages)/x",
+                                           "updatedAt": "2027-01-15T08:00:00.000Z", "state": ["name": "Todo", "type": "unstarted", "position": 1]]
+                let info: [String: Any] = ["hasNextPage": true, "endCursor": "again"]
+                let data = try? JSONSerialization.data(withJSONObject: ["data": ["viewer": ["id": "me", "assignedIssues": ["nodes": [node], "pageInfo": info]]]])
+                return (data ?? Data(), 200)
+            }
+        }
+        IntegrationReader.cookies = { _ in [HTTPCookie(properties: [.domain: ".linear.app", .path: "/", .name: "session", .value: "fixture"])!] }
+
+        let answer = await IntegrationReader.read(folder(.linear(.assigned, workspace: "acme")), with: made)
+
+        #expect(pages == 2)
+        #expect(answer?.found?.count == 2)
     }
 
     @Test func shorthandsMakeTheRightFolders() {

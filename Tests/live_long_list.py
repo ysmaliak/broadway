@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""A pull request list of 300 rows (COUNT) over pages of 25, read to its end and scrolled.
+
+Build first (`./build.sh`), then `python3 Tests/live_long_list.py`. A hidden
+test copy in a world of its own reads a fake signed-in list on 127.0.0.1:
+twelve pages of 25 invented pull requests in acme/widgets, each page linking
+the next with rel="next", the last with none. Nothing reaches github.com.
+
+The folder must hold all 300 rows with no row saying there is more, each page
+must be asked for, and none past the last. Unfolded, the column scrolls to the
+last row. The longest main thread turn while it scrolls, folds and unfolds is
+printed, not judged: COUNT=30 is today's folder for comparison. WAIT=SECONDS
+waits before scrolling, SAMPLE=1 samples the app into /tmp/live-long-*.txt.
+"""
+import os
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import split_view as sv  # noqa: E402
+import pr_rows as pr  # noqa: E402
+
+sv.use("live-long-list")
+t = sv.T()
+COUNT = int(os.environ.get("COUNT", "300"))
+PER = 25
+PAGES = -(-COUNT // PER)
+ASKED = []
+
+
+def rows(number):
+    first = (number - 1) * PER + 1
+    return [(n, f"Widget change {n}", "someone", "open", "Review required", "passing") for n in range(first, min(first + PER, COUNT + 1))]
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/long/pulls":
+            number = int(parse_qs(url.query).get("page", ["1"])[0])
+            ASKED.append(number)
+            body = pr.page(rows(number), BASE, late=False)
+            if number < PAGES:
+                body += f'<nav><a rel="next" class="next_page" href="/long/pulls?page={number + 1}">Next</a></nav>'.encode()
+        else:
+            body = f"<!doctype html><title>{url.path.strip('/')}</title>".encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/html")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f"http://127.0.0.1:{srv.server_port}"
+pr.BASE = BASE
+
+
+def live(*args):
+    return sv.cmd({"do": "live", "args": list(args)})
+
+
+def folder():
+    return next((f for f in live("list")["folders"] if f["name"] == "Widgets"), None)
+
+
+def col(**f):
+    return sv.cmd({"do": "columnscroll", **f})
+
+
+def frames():
+    return sv.cmd({"do": "rowframes"})["rows"]
+
+
+def wheel(dy):
+    c = col()
+    return col(wheel=dy, y=c["height"] / 2)
+
+
+def sampled(name, seconds):
+    if not os.environ.get("SAMPLE"):
+        return None
+    pid = sv.pids()[0]
+    return subprocess.Popen(["sample", str(pid), str(seconds), "-file", f"/tmp/live-long-{name}.txt"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+
+
+def main():
+    try:
+        sv.setup(**{"sidebar": True, "layout.cards": True, "live.on": True, "start.fresh": False})
+        sv.launch()
+        sv.cmd({"do": "window"})
+        live("add-page", "Widgets", "pullRequests", f"{BASE}/long/pulls")
+        live("update", "Widgets")
+        got = None
+        for _ in range(240):
+            got = folder()
+            if got and len(got["items"]) >= COUNT and got["state"] == "fine" and not got["reading"]:
+                break
+            time.sleep(0.5)
+        items = got["items"] if got else []
+        t.ok(f"all {COUNT} rows are read", len(items) == COUNT, len(items))
+        t.ok("in the list's own order", [i["title"] for i in items[:2]] == ["Widget change 1", "Widget change 2"]
+             and items[-1]["title"] == f"Widget change {COUNT}" if items else False, [i["title"] for i in items[-2:]])
+        t.ok("and no row says there is more", got is not None and "more" not in got, sorted(got or {}))
+        t.ok("every page is asked for, none past the last", set(ASKED) == set(range(1, PAGES + 1)), sorted(set(ASKED)))
+
+        live("unfold", "Widgets")
+        time.sleep(1.0)
+        tabs = [tab["id"] for tab in folder()["tabs"]]
+        t.ok("a tab for every row", len(tabs) == COUNT, len(tabs))
+        time.sleep(float(os.environ.get("WAIT", "0")))
+        began = time.time()
+        col()
+        print(f"  ..   one column report {1000 * (time.time() - began):.0f} ms", flush=True)
+        worst = {"scroll": 0, "fold": 0, "unfold": 0}
+        sampling = sampled("scroll", 8)
+        steps = 0
+        while steps < 40:
+            sv.cmd({"do": "idle", "action": "frames"})
+            began = time.time()
+            c = wheel(600)
+            took = time.time() - began
+            gaps = sv.cmd({"do": "idle", "action": "gaps"})
+            worst["scroll"] = max(worst["scroll"], gaps["longestMs"])
+            print(f"  ..   wheel 600: {took * 1000:.0f} ms, longest {gaps['longestMs']} ms, hitches {gaps['hitches']}, "
+                  f"offset {c.get('offset')} of {c.get('content')}", flush=True)
+            steps += 1
+            if c.get("offset", 0) + c.get("visible", 0) >= c.get("content", 0) - 1:
+                break
+        time.sleep(0.6)
+        c = col()
+        seen = frames()
+        last = seen.get(tabs[-1]) if tabs else None
+        t.ok("scrolled to the end, the last row is drawn", last is not None and last[3] > 0, last)
+        if last:
+            t.ok("and whole inside the column", 0 <= last[1] and last[1] + last[3] <= c["height"], (last, c["height"]))
+        if sampling:
+            sampling.wait()
+        for name in ("fold", "unfold"):
+            sampling = sampled(name, 2)
+            sv.cmd({"do": "idle", "action": "frames"})
+            live(name, "Widgets")
+            time.sleep(1.0)
+            gaps = sv.cmd({"do": "idle", "action": "gaps"})
+            worst[name] = gaps["longestMs"]
+            if sampling:
+                sampling.wait()
+            print(f"  ..   {name}: longest {gaps['longestMs']} ms, hitches {gaps['hitches']}, gaps {gaps['gapsMs']}, spans {gaps['spansAt'][:12]}", flush=True)
+        print(f"  ..   worst main thread spans {worst}", flush=True)
+    finally:
+        sv.finish()
+    t.done()
+    sys.exit(1 if t.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

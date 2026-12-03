@@ -19,7 +19,7 @@ struct LiveRead: Equatable {
     var whole = true
     var marked = false
     var feed: Feed? = nil
-    var more: String? = nil
+    var next: String? = nil
     var noCycle = false
 }
 
@@ -30,12 +30,6 @@ extension LiveReader.Answer {
         case .read(let read): return read.items
         case .signIn, .sso, .failed, .missed: return nil
         }
-    }
-
-    func more(_ page: URL) -> LiveReader.Answer {
-        guard case .read(var read) = self, read.more != nil else { return self }
-        read.more = page.absoluteString
-        return .read(read)
     }
 
     var whole: Bool {
@@ -107,11 +101,9 @@ enum LiveTrust {
         switch answer {
         case .items(let items, let source):
             if let source { next.source = source }
-            let cut = LiveMerge.cuts(next, fetched: items)
             next = LiveMerge.merged(next, fetched: items, now: now)
             next.notFeeds = nil
             next.emptyFeeds = nil
-            next.more = cut ? next.source.reading(at: now)?.absoluteString : nil
             next.noCycle = nil
         case .read(let read):
             next = taken(folder, read, now: now, online: online)
@@ -207,11 +199,9 @@ enum LiveTrust {
         var next = folder
         if let source = read.source { next.source = source }
         let complete = read.whole && read.missed.isEmpty && read.signedOut.isEmpty
-        let cut = LiveMerge.cuts(next, fetched: fetched)
         next = LiveMerge.merged(next, fetched: fetched, now: now, complete: complete)
         next.notFeeds = notFeeds
         next.emptyFeeds = emptyFeeds
-        next.more = read.more ?? (cut ? next.source.reading(at: now)?.absoluteString : complete ? nil : folder.more)
         next.noCycle = read.noCycle && next.items.isEmpty ? true : nil
         if !read.signedOut.isEmpty {
             next.state = .signIn
