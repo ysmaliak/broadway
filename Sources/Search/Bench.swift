@@ -3881,6 +3881,9 @@ final class Bench {
             }
             answer(["steps": steps, "autorecalculates": window.autorecalculatesKeyViewLoop])
 
+        case "sidewalk":
+            BenchSideWalk.run(request, browser: browser, answer)
+
         case "axaudit":
             guard Store.testing else { answer(["error": "axaudit is for test runs"]); return }
             var windows: [[String: Any]] = []

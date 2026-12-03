@@ -13,6 +13,7 @@ printed, not judged: COUNT=30 is today's folder for comparison. WAIT=SECONDS
 waits before scrolling, SAMPLE=1 samples the app into /tmp/live-long-*.txt.
 """
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -86,6 +87,10 @@ def wheel(dy):
     return col(wheel=dy, y=c["height"] / 2)
 
 
+def numbers(labels):
+    return [int(m.group(1)) for m in (re.search(r"Widget change (\d+)", l) for l in labels) if m]
+
+
 def sampled(name, seconds):
     if not os.environ.get("SAMPLE"):
         return None
@@ -118,6 +123,13 @@ def main():
         time.sleep(1.0)
         tabs = [tab["id"] for tab in folder()["tabs"]]
         t.ok("a tab for every row", len(tabs) == COUNT, len(tabs))
+        walked = sv.cmd({"do": "sidewalk"})
+        named = [label for label in walked.get("labels", []) if "Widget change" in label]
+        t.ok("VoiceOver reaches every row, built or not", len(named) == COUNT, (len(named), walked.get("built")))
+        t.ok("in the list's order", numbers(named) == list(range(1, COUNT + 1)), numbers(named)[:12])
+        t.ok("and AppKit serves them to the accessibility server", walked.get("served", 0) >= COUNT, walked.get("served"))
+        if COUNT > 110:
+            t.ok("only the rows near the screen are built", walked.get("built", COUNT) <= 110, walked.get("built"))
         time.sleep(float(os.environ.get("WAIT", "0")))
         began = time.time()
         col()
@@ -146,6 +158,11 @@ def main():
             t.ok("and whole inside the column", 0 <= last[1] and last[1] + last[3] <= c["height"], (last, c["height"]))
         if sampling:
             sampling.wait()
+        far = sv.cmd({"do": "sidewalk"})
+        t.ok("scrolled, VoiceOver still reads them in order",
+             numbers([l for l in far.get("labels", []) if "Widget change" in l]) == list(range(1, COUNT + 1)))
+        if COUNT > 110:
+            t.ok("rows scrolled past are given back", far.get("built", COUNT) <= 110, far.get("built"))
         for name in ("fold", "unfold"):
             sampling = sampled(name, 2)
             sv.cmd({"do": "idle", "action": "frames"})
@@ -157,6 +174,21 @@ def main():
                 sampling.wait()
             print(f"  ..   {name}: longest {gaps['longestMs']} ms, hitches {gaps['hitches']}, gaps {gaps['gapsMs']}, spans {gaps['spansAt'][:12]}", flush=True)
         print(f"  ..   worst main thread spans {worst}", flush=True)
+        time.sleep(0.6)
+        c = col()
+        seen = frames()
+        shown = [i for i, tab in enumerate(tabs) if tab in seen and seen[tab][3] > 0 and 0 <= seen[tab][1] < c["height"]]
+        t.ok("unfolded again, the rows in view are drawn", len(shown) > 5, shown[:3])
+        if len(tabs) > 60:
+            label = next((l for l in sv.cmd({"do": "sidewalk"}).get("labels", [])
+                          if re.search(rf"Widget change {COUNT - 3}(\D|$)", l)), None)
+            pressed = sv.cmd({"do": "sidewalk", "press": label}) if label else {}
+            t.ok("a row off screen answers an accessibility press", pressed.get("pressed") is True and pressed.get("standIn") is True, pressed)
+            time.sleep(0.8)
+            seen = frames()
+            c = col()
+            far = seen.get(tabs[COUNT - 4])
+            t.ok("and comes into view, drawn", far is not None and far[3] > 0 and 0 <= far[1] and far[1] + far[3] <= c["height"], (far, c["height"]))
     finally:
         sv.finish()
     t.done()
