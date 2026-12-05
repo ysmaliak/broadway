@@ -45,6 +45,7 @@ struct PersonHintsTests {
             return "\(said) is no command"
         }
         guard let routed else { return nil }
+        if routed.verb.local { return nil }
         guard PersonCommands.find(routed.noun.name, routed.verb.name) != nil else { return "\(said) is not in PersonCommands.table" }
         if routed.noun.name == "settings", routed.verb.name == "set", words.count > 2, words[2] != words[2].uppercased(), SettingsIndex.item(words[2]) == nil {
             return "\(said) names no setting"
@@ -74,6 +75,9 @@ struct PersonHintsTests {
         #expect(Self.problem(["find"]) == nil)
         #expect(Self.problem(["space"]) == nil)
         #expect(Self.problem(["zoom", "125"]) == nil)
+        #expect(Self.problem(["agents", "token", "create"]) == nil)
+        #expect(Self.problem(["agents", "listen", "on"]) == nil)
+        #expect(Self.problem(["agents", "tokens"]) != nil)
     }
 
     @Test func theGuideTeachesSettingBroadwayUp() {
