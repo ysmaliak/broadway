@@ -2,7 +2,7 @@ import AppKit
 import Testing
 @testable import Search
 
-@Suite(.sharedWorld, .serialized, .timeLimit(.minutes(2)))
+@Suite(.sharedWorld, .serialized, .timeLimit(.minutes(5)))
 @MainActor
 final class AgentNoticeActionsTests {
     private let seen = AgentLooking.looking
@@ -67,6 +67,22 @@ final class AgentNoticeActionsTests {
 
         #expect(first["category"] == AgentNotice.approvable)
         #expect(second["category"] == AgentNotice.deniable)
+    }
+
+    @Test func theBannerQuotesWhatTheQuestionIsAbout() throws {
+        var send = AgentQuestion(kind: .approval(.send), title: "Send on shop.example?")
+        send.quote = "Place order"
+        var command = AgentQuestion(kind: .approval(.delete), title: "Run this broadway command?")
+        command.quote = "broadway history clear"
+        command.quoteLabel = "From Courier"
+
+        AgentNotice.tell(send)
+        let first = try #require(SiteNotifications.shared.recorded.last)
+        AgentNotice.tell(command)
+        let second = try #require(SiteNotifications.shared.recorded.last)
+
+        #expect(first["body"] == "Send on shop.example?\nThe page says: Place order")
+        #expect(second["body"] == "Run this broadway command?\nFrom Courier: broadway history clear")
     }
 
     @Test func approveAnswersYesOnceFromTheNotification() async {

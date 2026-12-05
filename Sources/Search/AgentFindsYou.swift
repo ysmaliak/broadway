@@ -134,7 +134,7 @@ enum AgentNotice {
         var info: [String: Any] = ["search.kind": "agent", "search.question": question.id.uuidString]
         if let tab = question.tab { info["search.tab"] = tab.uuidString }
         SiteNotifications.shared.authorize()
-        SiteNotifications.shared.post(id: question.id.uuidString, title: link?.needsYouLine ?? "An agent needs you", body: firstLine(question.title),
+        SiteNotifications.shared.post(id: question.id.uuidString, title: link?.needsYouLine ?? "An agent needs you", body: body(question),
                                       origin: question.site.map { "https://\($0)" } ?? "broadway://agents", tag: "", info: info, category: category(question))
     }
 
@@ -176,6 +176,11 @@ enum AgentNotice {
         let no = UNNotificationAction(identifier: deny, title: "Deny", options: [])
         return [UNNotificationCategory(identifier: approvable, actions: [yes, no], intentIdentifiers: [], options: []),
                 UNNotificationCategory(identifier: deniable, actions: [no], intentIdentifiers: [], options: [])]
+    }
+
+    static func body(_ question: AgentQuestion) -> String {
+        let quote = question.quote.isEmpty ? nil : "\(question.quoteLabel): \(question.quote)"
+        return [firstLine(question.title), quote].compactMap { $0 }.joined(separator: "\n")
     }
 
     static func firstLine(_ text: String) -> String {
