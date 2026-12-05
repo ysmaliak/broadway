@@ -9,6 +9,7 @@ final class FakeApp {
     private var said: [[String: Any]] = []
     private var heard: [[String: Any]] = []
     private var clients: [Int32] = []
+    var silent = false
 
     init(path: String) {
         self.path = path
@@ -77,7 +78,9 @@ final class FakeApp {
                     greeted = true
                     lock.lock()
                     said.append(object)
+                    let quiet = silent
                     lock.unlock()
+                    if quiet { continue }
                     send(client, ["mcp": true, "link": UUID().uuidString.lowercased()])
                     continue
                 }
