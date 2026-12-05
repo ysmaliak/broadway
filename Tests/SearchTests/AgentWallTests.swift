@@ -306,4 +306,47 @@ final class AgentWallTests {
         #expect(localSaw.contains(later))
         #expect(localSaw.contains(mine))
     }
+
+    private func called(_ request: [String: Any]) async throws -> [String: Any] {
+        let (connection, fd) = try pair()
+        socket.handle(request, on: connection)
+        return try #require(await next(fd))
+    }
+
+    @Test func aTabbedCommandFromANamedBotWithNoSessionNeverReachesThePersonsTab() async {
+        let agent: [String: Any] = ["id": "Courier"]
+
+        let bare = await shell("page", "info", agent: agent, link: nil)
+        let named = await shell("page", "info", ["tab": theirs], agent: agent, link: nil)
+        let front = await shell("page", "info", ["tab": "front"], agent: agent, link: nil)
+
+        #expect(code(bare) == "no_tab")
+        #expect(code(named) == "not_yours")
+        #expect(code(front) == "refused")
+        #expect(![bare, named, front].contains { String(describing: $0).contains("Private Plans") })
+    }
+
+    @Test func aToolCallOverTheSocketWithOnlyADeclaredIdIsWalled() async throws {
+        let all = try await called(["op": "call", "tool": "tabs", "arguments": ["all": true], "agent": ["id": "courier"]])
+        let read = try await called(["op": "call", "tool": "snapshot", "arguments": [String: Any](), "agent": ["id": "courier"]])
+        let named = try await called(["op": "call", "tool": "snapshot", "arguments": ["tab": theirs], "agent": ["id": "courier"]])
+        if let made = AgentLinks.shared.liveLink(for: .named("courier")) { self.made.append(made.id) }
+
+        #expect(code(all) == "refused")
+        #expect(code(read) == "no_tab")
+        #expect(code(named) == "not_yours")
+        #expect(![all, read, named].contains { String(describing: $0).contains("Private Plans") })
+    }
+
+    @Test func aDeclaredIdThatNamesALocalSessionIsStillWalled() async throws {
+        let local = session(.named("session:\(UUID().uuidString)"), name: "Claude Code")
+        let borrowed = String(local.uuidString.prefix(8)).lowercased()
+
+        let all = try await called(["op": "call", "tool": "tabs", "arguments": ["all": true], "agent": ["id": borrowed]])
+        let listed = await shell("tabs", "list", ["all": true], agent: ["id": borrowed], link: local)
+
+        #expect(!AgentWall.walled(local))
+        #expect(code(all) == "refused")
+        #expect(code(listed) == "refused")
+    }
 }

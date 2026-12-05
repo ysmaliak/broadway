@@ -424,7 +424,9 @@ extension AgentSocket {
                 defer { AgentLinks.shared.called(link) }
                 var reply = await AgentClock.$current.withValue(clock) {
                     await AgentPatience.$asked.withValue(AgentPatience.wanted(request)) {
-                        await self.batch(request["arguments"] as? [String: Any] ?? [:], browser: browser, link: link)
+                        await AgentWall.$asked.withValue(AgentWall.walled(request)) {
+                            await self.batch(request["arguments"] as? [String: Any] ?? [:], browser: browser, link: link)
+                        }
                     }
                 }
                 AgentTally.shared.count(name, reply: reply)
@@ -460,7 +462,9 @@ extension AgentSocket {
             var reply = await AgentClock.$current.withValue(clock) {
                 await AgentSecretHand.$secret.withValue(secret) {
                     await AgentPatience.$asked.withValue(AgentPatience.wanted(request)) {
-                        await self.perform(name, spec: spec, arguments: arguments, browser: browser, link: link, preferred: preferred)
+                        await AgentWall.$asked.withValue(AgentWall.walled(request)) {
+                            await self.perform(name, spec: spec, arguments: arguments, browser: browser, link: link, preferred: preferred)
+                        }
                     }
                 }
             }
@@ -527,7 +531,7 @@ extension AgentSocket {
         guard AgentWall.walled(link) else { return await reach(named, browser: browser, link: link, reads: reads) }
         let notYours = TabRefusal(code: "not_yours", message: AgentWall.notYours(named ?? ""), hint: AgentWall.ownHint)
         if named?.lowercased() == "front" { return .failure(TabRefusal(code: "refused", message: AgentWall.ownOnly, hint: AgentWall.ownHint)) }
-        if let named, AgentWorkTabs.named(named, link: link, in: box).map({ owns(AgentWorkTabs.short($0.id), link: link) }) != true {
+        if let named, AgentWorkTabs.named(named, link: link, in: box).map({ AgentWall.owns($0, link) }) != true {
             let wanted = String(named.lowercased().prefix(8))
             let own = AgentWorkTabs.tabs(of: link, in: box).map { AgentWorkTabs.short($0.tab.id) }.filter { !wanted.isEmpty && $0.hasPrefix(wanted) }
             if own.count > 1 { return .failure(TabRefusal(code: "ambiguous_tab", message: "\(named) fits \(own.count) of your tabs: give more of its id")) }
@@ -535,7 +539,7 @@ extension AgentSocket {
         }
         let found = await reach(named, browser: browser, link: link, reads: false)
         switch found {
-        case .success(let id) where owns(id, link: link):
+        case .success(let id) where box.find(["tab": id]).map({ AgentWall.owns($0.tab, link) }) == true:
             return found
         case .success:
             return .failure(named == nil ? TabRefusal(code: "no_tab", message: AgentWall.noTab) : notYours)

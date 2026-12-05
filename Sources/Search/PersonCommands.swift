@@ -208,6 +208,13 @@ enum PersonCommands {
 
     static func perform(_ request: [String: Any], browser: Browser, socket: AgentSocket, channel: PersonChannel,
                         link: () -> AgentLink?) async -> [String: Any] {
+        await AgentWall.$asked.withValue(AgentWall.asked || AgentWall.walled(request)) {
+            await performing(request, browser: browser, socket: socket, channel: channel, link: link)
+        }
+    }
+
+    private static func performing(_ request: [String: Any], browser: Browser, socket: AgentSocket, channel: PersonChannel,
+                                   link: () -> AgentLink?) async -> [String: Any] {
         let box = socket.box
         box.browser = browser
         let noun = request["noun"] as? String ?? ""

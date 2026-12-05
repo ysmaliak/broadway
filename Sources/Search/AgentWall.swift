@@ -2,13 +2,15 @@ import Foundation
 
 @MainActor
 enum AgentWall {
+    @TaskLocal static var asked = false
+
     static func walled(_ link: AgentLink?) -> Bool {
         guard let link else { return false }
         return link.identity != nil || link.remote
     }
 
     static func walled(_ task: UUID?) -> Bool {
-        walled(task.flatMap { AgentLinks.shared.link($0) })
+        asked || walled(task.flatMap { AgentLinks.shared.link($0) })
     }
 
     static func walled(_ request: [String: Any]) -> Bool {
@@ -19,7 +21,7 @@ enum AgentWall {
     }
 
     static func walled(_ call: PersonCall) -> Bool {
-        walled(call.link) || walled(call.request)
+        asked || walled(call.link) || walled(call.request)
     }
 
     static func owns(_ tab: Tab, _ link: UUID?) -> Bool {
