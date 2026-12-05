@@ -356,6 +356,36 @@ def launch_agent():
         log.unlink(missing_ok=True)
 
 
+def error_code(answer):
+    result = answer.get("result") or {}
+    return ((result.get("_meta") or {}).get("com.broadway/error") or {}).get("code"), result.get("isError")
+
+
+def rules_wall_and_log(port, token):
+    set_rule = broadway("agents", "rules", "set", "Ledger", "--deny", "denied.example")
+    check("the person sets a rule for the token bot", set_rule.returncode == 0, set_rule)
+    raw = Raw(port, token)
+    check("the token bot says hello", raw.hello() == 200)
+    _, refused = raw.call("open", url="http://denied.example/")
+    check("the token bot's own rule refuses a denied host", error_code(refused) == ("site_refused", True), refused)
+    _, every = raw.call("tabs", all=True)
+    check("the token bot can't list the person's tabs", (every.get("result") or {}).get("isError") is True, every)
+    _, changed = raw.rpc("tools/call", {"name": "agents_rules", "arguments": {"action": "set", "name": "Ledger", "mode": "bypass"}})
+    check("the token bot can't change its own rules", (changed.get("result") or {}).get("isError") is True or "error" in changed, changed)
+    kept = envelope("agents", "rules")
+    check("and its rule stays as the person set it", "bypass" not in json.dumps(kept) and "denied.example" in json.dumps(kept), kept)
+    lines = []
+    for _ in range(20):
+        log = FOLDER / "agent-actions.jsonl"
+        lines = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        if any(line.get("identity") == "ledger" and line.get("result") == "site_refused" for line in lines):
+            break
+        time.sleep(0.25)
+    check("the log names the token bot and its refusal", any(line.get("identity") == "ledger" and line.get("result") == "site_refused"
+                                                            and line.get("approval") == "refused_by_rule" for line in lines), lines[-5:])
+    broadway("agents", "rules", "clear", "Ledger")
+
+
 def connect_fails(port):
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=1):
@@ -384,6 +414,7 @@ def main():
         sdk(port, token, page)
         ts_sdk(port, token, page)
         raw = latency(port, token, page)
+        rules_wall_and_log(port, other)
         broadway("agents", "token", "revoke", "Courier")
         status, _ = raw.call("tabs")
         check("a revoked token stops on the open session", status == 401, status)
