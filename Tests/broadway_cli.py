@@ -1481,7 +1481,8 @@ def the_rest(base):
 def main():
     if not os.access(BROADWAY, os.X_OK):
         sys.exit("build first: ./build.sh")
-    os.environ["BROADWAY_AGENT"] = WORLD
+    os.environ.pop("BROADWAY_AGENT", None)
+    os.environ["CLAUDE_CODE_SESSION_ID"] = WORLD
     os.environ["BROADWAY_AGENT_NAME"] = AGENT_NAME
     os.environ.pop("BROADWAY_TAB", None)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)

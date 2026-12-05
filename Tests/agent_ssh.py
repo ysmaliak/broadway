@@ -149,6 +149,17 @@ def main():
         five = data(named).get("id")
         check("a name alone makes a session apart", named.get("ok") and ids(call("tabs", prefix="BROADWAY_AGENT_NAME=Reviewer ")) == [five], named)
         check("the machine's own session keeps only its tabs", ids(call("tabs")) == [one, second])
+        code = lambda said: (said.get("error") or {}).get("code")
+        every = call("tabs", "--all", prefix="BROADWAY_AGENT=one ")
+        check("a named agent over ssh can't list every tab", code(every) == "refused", every)
+        machine = call("tabs", "--all")
+        check("nor can the machine's own session", code(machine) == "refused", machine)
+        front = call("snapshot", "--tab", "front", prefix="BROADWAY_AGENT=one ")
+        check("--tab front is refused over ssh", code(front) == "refused", front)
+        other = call("snapshot", "--tab", four, prefix="BROADWAY_AGENT=one ")
+        check("another agent's tab is not_yours over ssh", code(other) == "not_yours", other)
+        fresh = call("read", prefix="BROADWAY_AGENT=fresh ")
+        check("a new named agent with no tab gets no_tab, never another tab", code(fresh) == "no_tab", fresh)
 
         out = f"{TWIN}/.context/ssh-screen-{os.getpid()}.json"
         ssh(f"screen -dmS bwssh{os.getpid()} sh -c {shlex.quote(line(world, ['tab']) + ' > ' + out)}")
