@@ -28,14 +28,15 @@ extension Builtins {
             context.console.success("quit", data)
             return .done
         },
-        Builtin(name: "serve", usage: "broadway serve [--no-person] | broadway serve --stop", summary: "Keep a hidden Broadway open for agents", group: "Broadway",
+        Builtin(name: "serve", usage: "broadway serve [--no-person] [--allow-sleep] | broadway serve --stop", summary: "Keep a hidden Broadway open for agents", group: "Broadway",
                 details: """
-                Stays in the foreground, so it suits a LaunchAgent. While it runs, Broadway doesn't quit after half an hour idle.
-                --no-person  nobody is there: what needs a person fails at once
-                --stop       quit a served Broadway
+                Stays in the foreground, so it suits a LaunchAgent. While it runs, Broadway doesn't quit after half an hour idle, and this Mac doesn't go to sleep on its own.
+                --no-person    nobody is there: what needs a person fails at once
+                --allow-sleep  let this Mac sleep as usual
+                --stop         quit a served Broadway
                 """,
                 examples: ["broadway serve", "broadway serve --no-person", "broadway serve --stop"]) { context, words in
-            if let first = words.first(where: { $0 != "--stop" && $0 != "--no-person" }) { throw Failure.usage("serve doesn't take \(first)") }
+            if let first = words.first(where: { $0 != "--stop" && $0 != "--no-person" && $0 != KeepAwake.flag }) { throw Failure.usage("serve doesn't take \(first)") }
             if words.contains("--stop") {
                 guard context.place.connect() != nil else { return .done }
                 let data = try context.ask(["op": "quit", "force": true])
@@ -48,8 +49,11 @@ extension Builtins {
                 throw Failure("not_running", "Broadway went away")
             }
             if let failure = Context.failure(reply) { throw failure }
+            let awake = KeepAwake()
+            if !words.contains(KeepAwake.flag) { awake.hold() }
             context.console.progress(context.console.err.dim("Serving. Stop with Control-C or broadway serve --stop."))
             while link.line() != nil {}
+            awake.release()
             return .done
         },
         Builtin(name: "mcp", usage: "broadway mcp", summary: "The browser as an MCP server on stdio", group: "Broadway",
