@@ -293,6 +293,7 @@ public enum Help {
         printf %s "$TOKEN" | ssh mac broadway type @e3 --secret-stdin
 
     MCP from another machine: use ssh mac broadway mcp as the server command. The session lasts as long as the connection.
+    Or MCP over HTTP: the person runs broadway agents listen on and gives you a token, and you connect to http://ADDRESS:2929/mcp with Authorization: Bearer TOKEN. Calls take milliseconds. secret_env and upload are refused there.
 
     With a forwarded socket the broadway program runs on your machine:
         ssh -N -L ./b.sock:"$(ssh mac 'echo $HOME')/Library/Application Support/Broadway/broadway.sock" mac
