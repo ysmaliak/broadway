@@ -56,7 +56,8 @@ A session with a name of its own sees only its own tabs. That is a session named
 
 - `broadway tabs`, `tabs list` and the MCP tool `tabs` list only its own tabs, with no count of the person's. `--all`, `--space` and `--pinned` (and `all` over MCP) are refused with `refused`, "You see only your own tabs, never the person's", and a hint to use its own.
 - A command that names another tab, the person's or another agent's, by id or by name, is refused with `not_yours`. `--tab front` is refused too. A command without a tab never falls back to the person's tab in front: it answers `no_tab` until the session opens one.
-- `tabs show`, `tabs closed`, `split list`, tab completions and `broadway watch` show only its own tabs, and `tabs closed` is refused, since every closed tab is the person's.
+- `tabs show` and the other `tabs` verbs that take a tab work only on its own tabs. `split list`, tab completions and `broadway watch` show only its own tabs. `tabs closed` is refused, since every closed tab is the person's.
+- This holds from the first command, before the session has a tab, and for a declared id that matches another session.
 
 Agents found by their process on this Mac (Claude Code, Codex and the like, with no `BROADWAY_AGENT`) keep the view they had: their own tabs first, then a count of the person's, and `--all` asks the person in Ask mode.
 
@@ -72,6 +73,7 @@ A yes that arrives after the agent stopped waiting is recorded, so the agent's n
 
 The notification that an agent needs the person carries buttons, so a question can be answered without going to Broadway:
 
+- The notification names the agent and its folder, the question, and what it is about: the words on the button the agent wants to press, or the command it wants to run.
 - **Approve** answers yes, once. It never means Always Here. macOS asks for the Mac to be unlocked first, so a locked Mac can't be approved from its lock screen.
 - **Deny** answers no, as Not Now on the card.
 - Neither button brings Broadway forward. Clicking the notification itself still shows the agent's tab, as before.
