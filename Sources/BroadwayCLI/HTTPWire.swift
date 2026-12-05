@@ -137,6 +137,7 @@ final class HTTPConnection {
 
     let fd: Int32
     let peer: String
+    var trusted = false
     private var buffer = Data()
     private var pendingHead: Data?
 

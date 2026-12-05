@@ -81,7 +81,7 @@ The token's name is the agent. Each MCP session over HTTP is one agent session i
 - **GET** with `Accept: text/event-stream` opens a stream for messages outside a call. It sends a comment every 15 seconds, so a dead connection is noticed.
 - **DELETE** ends the session.
 - HTTP/1.1 keep-alive, so a bot holds one connection. Over loopback on a Mac mini, `tabs` takes 2.3 ms and `snapshot` 4.5 ms (median of 30) on a kept-alive connection, against about 2.1 s for a command over ssh.
-- Each session relays into one connection to Broadway (`op: mcp`) held for the session's whole life, like `broadway mcp` on stdio, with the same tools, the same answers and the same checks.
+- Each session relays into one connection to Broadway (`op: mcp`) held for the session's whole life, like `broadway mcp` on stdio, with the same tools, the same answers and the same checks. When Broadway quits during a call, the call answers `not_running` at once.
 - **After an update.** The listener started by launchd stops once its file has been replaced and no call is running, and launchd starts the new one within ten seconds. Its sessions end with it, and clients start a new session when they get 404.
 
 ## What works differently over HTTP
@@ -106,7 +106,8 @@ What Broadway can't do:
 - Only Tailscale or loopback addresses unless `--any-address`.
 - A request without a good token gets 401 with `WWW-Authenticate: Bearer`. Ten failures from one address within a minute get 429 until that minute has passed.
 - A request whose `Origin` header is present and isn't the listener's own address gets 403, so a web page can't reach the listener through DNS rebinding.
-- Requests are capped at 32 KB of headers and 8 MB of body, a started request has 30 seconds to arrive, and the listener takes at most 64 connections and 64 sessions at a time.
+- Requests are capped at 32 KB of headers and 8 MB of body, and a started request has 30 seconds to arrive. A new connection has 10 seconds to send its first request, and after a request with a good token it may stay idle for 5 minutes.
+- The listener takes at most 64 connections and 64 sessions at a time, and 8 sessions for one bot. A ninth session of one bot ends that bot's session that has been quiet longest, or gets 503 when all eight are busy.
 - The listener runs as you, never as root.
 
 ## Code

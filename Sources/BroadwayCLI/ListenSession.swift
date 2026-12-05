@@ -84,6 +84,18 @@ final class ListenSession {
         lock.unlock()
     }
 
+    var lastSeen: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastUsed
+    }
+
+    var resting: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return waiters.isEmpty && streams.isEmpty
+    }
+
     var busy: Bool {
         lock.lock()
         defer { lock.unlock() }

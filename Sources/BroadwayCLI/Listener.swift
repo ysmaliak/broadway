@@ -51,6 +51,8 @@ final class Listener {
     static let idleLimit: TimeInterval = 30 * 60
     static let mostConnections = 64
     static let mostSessions = 64
+    static let mostPerBot = 8
+    static let firstWait: TimeInterval = 10
 
     let place: Place
     let binary: String
@@ -180,7 +182,7 @@ final class Listener {
 
     func serve(_ connection: HTTPConnection) {
         while !isStopped {
-            switch connection.next() {
+            switch connection.next(idle: connection.trusted ? 300 : Self.firstWait) {
             case .closed:
                 return
             case .bad(let status):
@@ -225,6 +227,7 @@ final class Listener {
             throttle.failed(connection.peer)
             return refuse(connection, 401, "Broadway needs a bot's token", [("WWW-Authenticate", "Bearer realm=\"broadway\"")])
         }
+        connection.trusted = true
         book.note(bot.name)
         if let version = request.header("mcp-protocol-version"), !Self.httpVersions.contains(version) {
             return refuse(connection, 400, "Broadway doesn't speak MCP \(version)")
@@ -256,10 +259,7 @@ final class Listener {
         let asks = method != nil && message["id"] != nil
         if method == "initialize" {
             guard let id = message["id"] else { return refuse(connection, 400, "initialize needs an id", code: -32600) }
-            lock.lock()
-            let full = sessions.count >= Self.mostSessions
-            lock.unlock()
-            guard !full else { return refuse(connection, 503, "Too many sessions") }
+            guard room(for: bot) else { return refuse(connection, 503, "Too many sessions are open", [("Retry-After", "60")]) }
             let session = makeSession(bot)
             let waiter = session.ask(line, id: id, streaming: false, token: nil)
             return answer(waiter, in: session, on: connection, streaming: false, headers: [("Mcp-Session-Id", session.id)])
@@ -274,6 +274,19 @@ final class Listener {
         let token = ((message["params"] as? [String: Any])?["_meta"] as? [String: Any])?["progressToken"]
         let waiter = session.ask(line, id: id, streaming: streaming, token: token)
         return answer(waiter, in: session, on: connection, streaming: streaming, headers: [])
+    }
+
+    func room(for bot: AgentToken) -> Bool {
+        lock.lock()
+        let all = Array(sessions.values)
+        lock.unlock()
+        let mine = all.filter { AgentTokens.same($0.hash, bot.hash) }
+        if mine.count >= Self.mostPerBot {
+            guard let oldest = mine.filter(\.resting).min(by: { $0.lastSeen < $1.lastSeen }) else { return false }
+            end(oldest)
+            return all.count - 1 < Self.mostSessions
+        }
+        return all.count < Self.mostSessions
     }
 
     func makeSession(_ bot: AgentToken) -> ListenSession {
@@ -368,6 +381,28 @@ final class Listener {
         if replaced(), !all.contains(where: \.busy) { restart() }
     }
 
+    static func settle(host: String?, port: UInt16, interfaces: () -> [(name: String, host: String)] = ListenPlace.interfaces,
+                       bind: (ListenSpot) -> (fd: Int32, spot: ListenSpot)? = Listener.bind, pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+                       waiting: (String) -> Void) throws -> (fd: Int32, spot: ListenSpot) {
+        var told = false
+        while true {
+            guard let found = host.flatMap(ListenPlace.numeric) ?? ListenPlace.tailscale(interfaces()) else {
+                if !told { waiting("Waiting for a Tailscale address on this Mac") }
+                told = true
+                pause(5)
+                continue
+            }
+            let spot = ListenSpot(host: found, port: port)
+            if let bound = bind(spot) { return bound }
+            if errno == EADDRINUSE {
+                throw Failure("in_use", "Something else already listens on \(spot.shown):\(spot.port)", hint: "Pick another port with --listen HOST:PORT")
+            }
+            if !told { waiting("Waiting until \(spot.shown) is up on this Mac") }
+            told = true
+            pause(5)
+        }
+    }
+
     static func run(_ words: [String], context: Context) throws -> Exit {
         let options = try Options.parse(words)
         signal(SIGPIPE, SIG_IGN)
@@ -376,40 +411,17 @@ final class Listener {
         try tokens.ensureFolder()
         let state = ListenState(folder: tokens.folder)
         let (host, port) = try ListenPlace.parse(options.asked)
-        var said = false
-        var spot: ListenSpot
-        while true {
-            let found = host.flatMap(ListenPlace.numeric) ?? ListenPlace.tailscale(ListenPlace.interfaces())
-            if let found {
-                spot = ListenSpot(host: found, port: port)
-                break
-            }
-            if !said {
-                console.note("Waiting for a Tailscale address on this Mac")
-                state.write(["state": "waiting", "pid": Int(getpid())])
-                said = true
-            }
-            Thread.sleep(forTimeInterval: 5)
+        let waiting = { (said: String) in
+            console.note(said)
+            state.write(["state": "waiting", "pid": Int(getpid())])
         }
-        var bound: (fd: Int32, spot: ListenSpot)?
-        said = false
-        while bound == nil {
-            bound = bind(spot)
-            if bound != nil { break }
-            let failed = errno
-            if failed == EADDRINUSE {
-                state.clear()
-                throw Failure("in_use", "Something else already listens on \(spot.shown):\(spot.port)", hint: "Pick another port with --listen HOST:PORT")
-            }
-            if !said {
-                console.note("Waiting until \(spot.shown) is up on this Mac")
-                state.write(["state": "waiting", "pid": Int(getpid())])
-                said = true
-            }
-            Thread.sleep(forTimeInterval: 5)
-            if host == nil, let fresh = ListenPlace.tailscale(ListenPlace.interfaces()) { spot = ListenSpot(host: fresh, port: port) }
+        let bound: (fd: Int32, spot: ListenSpot)
+        do {
+            bound = try settle(host: host, port: port, waiting: waiting)
+        } catch {
+            state.clear()
+            throw error
         }
-        guard let bound else { return .done }
         let listener = Listener(fd: bound.fd, spot: bound.spot, place: context.place, binary: context.binary, book: TokenBook(tokens))
         listener.log = { console.note($0) }
         let started = FileIdentity(path: context.binary)
