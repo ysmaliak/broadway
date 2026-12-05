@@ -1249,6 +1249,10 @@ def ai_commands(base):
     no("now done", "not_found", "now", "done", "nothing")
     status = good("agents status", "agents", "status")
     check("agents status", status["switch"] is True and status["mode"] in ("auto", "ask", "bypass"), status)
+    rules = good("agents rules", "agents", "rules")
+    check("agents rules lists the rules", isinstance(rules, dict), rules)
+    actions = good("agents log", "agents", "log", "--limit", "5")
+    check("agents log reads what agents did", isinstance(actions.get("actions"), list), actions)
     connected = good("agents connect", "agents", "connect")["connected"]
     listed = good("agents list", "agents", "list")["agents"]
     check("the named agent is connected", connected["name"] == AGENT_NAME and any(row["id"] == connected["id"] and row["state"] == "connected" for row in listed), listed)

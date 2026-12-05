@@ -1,0 +1,16 @@
+<h2>Broadway 0.9</h2>
+<h3>New in this version</h3>
+<ul>
+  <li><strong>Agents on another machine, over MCP.</strong> <code>broadway agents listen on</code> serves Broadway's tools as an MCP server over HTTP on your Tailscale address, port 2929, from login. A bot holds one connection open and a call takes milliseconds instead of seconds over ssh. It is off until you turn it on. <a href="https://github.com/ysmaliak/broadway/blob/main/docs/remote.md">How a client connects</a></li>
+  <li><strong>A token for each bot.</strong> <code>broadway agents token create NAME</code> makes a token that is shown once, and Broadway keeps only its hash. The token's name is the agent's name in Broadway, so a bot can't pass for another. <code>list</code> and <code>revoke</code> manage them.</li>
+  <li><strong>Rules for each agent.</strong> <code>broadway agents rules set NAME</code> gives one agent a lower mode than Settings › Agents, hosts it may reach and hosts it may never reach. A link, a redirect or a pop-up to a refused host is stopped too. <code>--remote</code> sets a rule for every agent from another machine.</li>
+  <li><strong>What agents did.</strong> Broadway keeps a line for each agent action, with the time, the agent, the address without its query, the result and who let it happen. <code>broadway agents log</code> reads it, even with Broadway closed. It rotates at 5 MB and clearing history empties it.</li>
+  <li><strong>Approve from the notification.</strong> When an agent needs you and Broadway is in the background, the notification has Approve and Deny. Approve needs an unlocked Mac and is never offered for paying, account access, using your Mac or a question with choices.</li>
+  <li><strong>The Mac stays awake while it serves.</strong> <code>broadway serve</code> and the listener keep the Mac from going to sleep on its own until they stop. <code>--allow-sleep</code> leaves sleep as it is.</li>
+</ul>
+<h3>Fixed and improved</h3>
+<ul>
+  <li><strong>Agents see only their own tabs.</strong> An agent with a name or from another machine never lists or acts in your tabs, and <code>broadway tabs</code> shows it only the tabs it opened.</li>
+  <li><strong>A shorter way for agents.</strong> The guide and the skill point agents to <code>find</code>, <code>snapshot --since</code> and <code>batch</code>.</li>
+</ul>
+<p>Requires macOS 27 on a Mac with Apple silicon.</p>
