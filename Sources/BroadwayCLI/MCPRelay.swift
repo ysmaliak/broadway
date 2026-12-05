@@ -13,6 +13,35 @@ struct FileIdentity: Equatable {
     }
 }
 
+final class HeldSocket {
+    private let lock = NSLock()
+    private var fd: Int32
+
+    init(_ fd: Int32) {
+        self.fd = fd
+    }
+
+    func use(_ work: (Int32) -> Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard fd >= 0 else { return false }
+        return work(fd)
+    }
+
+    func shut() {
+        lock.lock()
+        defer { lock.unlock() }
+        if fd >= 0 { _ = shutdown(fd, SHUT_RDWR) }
+    }
+
+    func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        if fd >= 0 { Darwin.close(fd) }
+        fd = -1
+    }
+}
+
 final class AppLink {
     let send: (Data) -> Bool
     let close: () -> Void
@@ -111,7 +140,8 @@ public final class MCPRelay {
         }
         if let now, now.send(line) { return true }
         if let now { gone(now) }
-        guard let fresh = reconnect() else {
+        let greeting = Self.method(line).method == "initialize"
+        guard let fresh = reconnect(replay: !greeting) else {
             unavailable(line)
             return true
         }
@@ -121,13 +151,13 @@ public final class MCPRelay {
         return true
     }
 
-    private func reconnect() -> AppLink? {
+    private func reconnect(replay: Bool = true) -> AppLink? {
         guard let fresh = reopen?() else { return nil }
         lock.lock()
         app = fresh
-        swallow = hello == nil ? nil : helloID
-        let said = hello
-        let begun = ready
+        swallow = hello == nil || !replay ? nil : helloID
+        let said = replay ? hello : nil
+        let begun = replay ? ready : nil
         lock.unlock()
         if let said { _ = fresh.send(said) }
         if let begun { _ = fresh.send(begun) }
@@ -347,17 +377,19 @@ public final class MCPRelay {
         relay.runs = { [weak relay] arguments, answer in answer(script(arguments, session: relay?.session, place: place, binary: binary, http: overHTTP)) }
         relay.reopen = { [weak relay] in
             guard let relay, let fresh = place.connect() else { return nil }
-            return relay.join(fresh, hello: hello)
+            return relay.join(fresh, hello: hello, patience: overHTTP ? 10 : nil)
         }
         return relay
     }
 
-    func join(_ link: Link, hello: [String: Any]) -> AppLink? {
+    func join(_ link: Link, hello: [String: Any], patience: Double? = nil) -> AppLink? {
         link.watched = false
+        if let patience { link.patience(patience) }
         guard link.send(hello), let greeting = link.object(), greeting["mcp"] as? Bool == true else {
             Darwin.close(link.fd)
             return nil
         }
+        link.endless()
         lock.lock()
         session = greeting["link"] as? String
         lock.unlock()
@@ -365,16 +397,16 @@ public final class MCPRelay {
     }
 
     func listen(_ link: Link) -> AppLink {
-        let fd = link.fd
-        let app = AppLink(send: { link.sendRaw($0) }, close: { _ = shutdown(fd, SHUT_RDWR) })
+        let held = HeldSocket(link.fd)
+        let app = AppLink(send: { data in held.use { _ in link.sendRaw(data) } }, close: { held.shut() })
         Thread { [weak self] in
             while let raw = link.line() {
                 guard let self, let out = self.fromApp(raw) else { continue }
                 self.write(out + Data([0x0A]))
             }
-            Darwin.close(fd)
             self?.gone(app)
             self?.lost?(app)
+            held.close()
         }.start()
         return app
     }
