@@ -168,6 +168,46 @@ An agent on another machine uses Broadway over ssh: `ssh mac broadway open URL`.
 - **A forwarded socket.** With `ssh -L` to `broadway.sock` and `BROADWAY_SOCKET` set, the `broadway` program runs on the agent's machine. Broadway tells such a connection from a local one by its origin, sends files across in pieces (25 MB at most), and answers with paths on the agent's machine.
 - **Who is asking.** The first question from a session says who signed the program that asked, read from the connection itself and never from what the program says.
 
+## Rules for each agent
+
+The person can give each agent rules of its own, on top of Settings › Agents. An agent is known by the name it declares: `BROADWAY_AGENT=NAME` before a command, or the `id` an MCP connection declares. Case doesn't matter. A rule has three parts, each one optional:
+
+- **A ceiling** on the mode: `ask`, `auto` or `bypass`. The agent works in the lower of the person's mode and its ceiling, so a ceiling never raises the mode. With Bypass in Settings and a ceiling of Ask, that agent asks as it would in Ask. Always Here covers what it covers in the mode the agent ends up in.
+- **Hosts it may reach** (`--allow`). With any given, every other host is refused.
+- **Hosts it may never reach** (`--deny`). A denied host is always refused, even when it is allowed too.
+
+A host covers its subdomains: `apple.com` covers `appstoreconnect.apple.com`. The check is on the host itself, not on the site it belongs to, so `appstoreconnect.apple.com` can be denied while `developer.apple.com` stays open. `--remote` in place of a name is one more rule, for every session from another machine (ssh, a forwarded socket or the network) whose name has no rule of its own. The person's own sessions, a terminal they type in or a short script of theirs, have no rules. A session from another machine is never taken for the person's.
+
+```sh
+broadway agents rules set Ledger --allow appstoreconnect.apple.com
+broadway agents rules set Courier --mode ask --deny appstoreconnect.apple.com
+broadway agents rules set --remote --mode ask
+broadway agents rules
+broadway agents rules clear Courier
+```
+
+`set` writes the whole rule, so give every part that should stay. `agents status` shows the calling session the rule that applies to it and the mode it works in.
+
+- **Where rules apply.** Before every act Broadway checks the host of the agent's tab, and for `open`, `go` and `download --url` the address it goes to. `carry` checks both tabs. The person's commands that act on a page or take an address, such as `fill login` or `tabs new`, are checked the same way. The CLI, `batch` and MCP go through the same check.
+- **Pages that move.** A tab of the agent's that follows a link, a redirect or a script to a refused host stays where it was, and the agent's next answer on that tab says Broadway stopped it. A window the page opens onto a refused host is never made. `close` always works, so an agent can leave.
+- **A refusal** answers `site_refused`, with a message naming whose rule it is and the host. It never asks the person.
+- **Who changes them.** Only the person. `broadway agents rules` in their own terminal changes a rule at once. From an agent's session it asks the person every time, in every mode, Bypass included, with "Change what an agent may do?" and the command quoted. From another machine it is refused with `person_only`. Rules are kept in `agent-rules.json` in Broadway's data folder, readable only by the person's account, and `settings set` can't reach them.
+- **The limit of a name.** A name is what an agent says it is. An agent that leaves out `BROADWAY_AGENT`, or gives another name, leaves its own rule behind, though from another machine `--remote` still covers it. An agent that connects over the network with a token of its own has the name its token gives it, so there the name holds. A local agent that runs the command through another program can even pass for the person's own session, which has no rules. Rules keep an honest agent to its sites. They are not a wall against one that lies about its name.
+
+## What agents did
+
+Broadway keeps one line for each agent action: each command, each step of a `batch` and each MCP call. A line has:
+
+- `time`, `agent` (as the Agents area names it), `identity` (the declared name, when there is one) and `session` (the session's short id).
+- `action`: the command, and `act` when the gate weighed it: `tab`, `signIn`, `address`, `upload`, `send`, `delete`, `grant`, `pay` or `mac`.
+- `url`: the scheme, host and path of the agent's tab, or of the address it went to. The query, the fragment and any name or password in the address are never kept, since they can hold tokens.
+- `result`: `ok` or the error code.
+- `approval`, who let it happen: `none` (nothing needed a yes), `auto` (the mode let it), `site_rule` (Always Here), `earlier_yes` (a yes given earlier in the session), `person` (the person in Broadway), `notification` (the person from a notification), `refused_by_rule` (Never Here or the agent's own rule), `denied` (the person said no) or `waiting` (the question is still up, or nobody could be asked).
+
+It keeps no page text, no arguments and nothing typed. The lines go to `agent-actions.jsonl` in Broadway's data folder, readable only by the person's account. At 5 MB the file becomes `agent-actions.1.jsonl`, in place of the one before, so about 10 MB is kept at most. Clearing history, sites or the cache empties it, as it empties the count below.
+
+`broadway agents log` reads the file itself, so it works with Broadway closed: `--agent NAME`, `--since 30m`, `2h`, `1d` or a date, and `--limit N` (50 by default), newest last, as a table or with `--json`. Anything that runs as the person on this Mac can read the file, an agent in their terminal included. Over MCP the same verb gives an agent its own session's lines only.
+
 ## Pictures
 
 `broadway shot` is one pixel for each point. Points for `click --at X,Y`, `hover --at` and `drag --at … --to`, and boxes from `snapshot --boxes` and `styles`, are in the pixels of the agent's last plain or marked shot of that tab, or of a default shot when it took none, whatever the screen and the page's zoom. `--marks` draws each ref on the picture, `--tiles` gives the whole page window by window in the agent's own tab, `--full` gives one tall picture up to 16,000 points, `--width` and `--scale` change its size, and `--if-changed` gives no picture when the page hardly changed.
@@ -219,8 +259,8 @@ A session's heading shows the strongest state over its tabs: waving, then drivin
 
 - `Sources/BroadwayCLI/Ancestor.swift`: the ancestor walk and the names sent with each request.
 - `Sources/Search/AgentLinks.swift`: sessions, their keys, ends and states. `AgentPlaces.swift`: the session's space, its rules and what folders learned. `AgentLinkCommands.swift`: how a request finds its session, and the `agents` verbs.
-- `Sources/Search/AgentGate.swift`: the modes, the acts and the verdict for each.
+- `Sources/Search/AgentGate.swift`: the modes, the acts and the verdict for each. `AgentRules.swift`: the rules for each agent, the one place that works out a session's mode and hosts (`AgentLimits`), and the action log's writer. `Sources/BroadwayCLI/ActionLog.swift`: the log's lines, its file and `agents log`.
 - `Sources/Search/AgentRows.swift`: `read --rows`, which gathers every row of a list, table or grid. `AgentChecks.swift`: `audit`, `timings` and `styles`.
 - `Sources/Search/AgentCommands.swift`: the error codes (`ToolCode`) and the reply envelope. `MCPServer.swift`: the MCP server, its tool names, instructions and short list. `AgentHandoff.swift`: `handoff`. `AgentAskOutside.swift`: `ask` for outside agents, its limits and its card words. `Sources/BroadwayCLI/MCPRelay.swift`: `broadway mcp` and its hand-over after an update.
 - `Sources/Search/AgentsArea.swift`, `AgentCharacter.swift`, `AgentPointer.swift`, `AgentDriving.swift`: the area, the face, the pointer and take over. `SideCount.swift`: the count a folded folder and a folded agent share.
-- Tests: `Tests/SearchTests/AgentLinksTests.swift`, `AgentPlacesTests.swift`, `AgentRowsTests.swift`, `AgentChecksTests.swift`, `AgentLeadTabTests.swift` for the area's headings and folds, and the hidden-world probes `Tests/agent_mode.py`, `Tests/agent_checks.py`, `Tests/agent_card.py` and `Tests/agent_spaces.py`. `Tests/agent_field.py` measures model agents on invented sites, the long list tasks (`ledger_sum`, `dispatch_count`, `stockroom_most`) among them.
+- Tests: `Tests/SearchTests/AgentRulesTests.swift` and `Tests/BroadwayCLITests/ActionLogTests.swift` for rules and the log, `Tests/SearchTests/AgentLinksTests.swift`, `AgentPlacesTests.swift`, `AgentRowsTests.swift`, `AgentChecksTests.swift`, `AgentLeadTabTests.swift` for the area's headings and folds, and the hidden-world probes `Tests/agent_mode.py`, `Tests/agent_checks.py`, `Tests/agent_card.py` and `Tests/agent_spaces.py`. `Tests/agent_field.py` measures model agents on invented sites, the long list tasks (`ledger_sum`, `dispatch_count`, `stockroom_most`) among them.
