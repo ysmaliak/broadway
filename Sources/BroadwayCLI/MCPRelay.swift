@@ -14,31 +14,48 @@ struct FileIdentity: Equatable {
 }
 
 final class HeldSocket {
-    private let lock = NSLock()
+    private let state = NSCondition()
     private var fd: Int32
+    private var users = 0
 
     init(_ fd: Int32) {
         self.fd = fd
     }
 
+    var open: Bool {
+        state.lock()
+        defer { state.unlock() }
+        return fd >= 0
+    }
+
     func use(_ work: (Int32) -> Bool) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard fd >= 0 else { return false }
-        return work(fd)
+        state.lock()
+        let now = fd
+        if now >= 0 { users += 1 }
+        state.unlock()
+        guard now >= 0 else { return false }
+        let done = work(now)
+        state.lock()
+        users -= 1
+        state.broadcast()
+        state.unlock()
+        return done
     }
 
     func shut() {
-        lock.lock()
-        defer { lock.unlock() }
+        state.lock()
         if fd >= 0 { _ = shutdown(fd, SHUT_RDWR) }
+        state.unlock()
     }
 
     func close() {
-        lock.lock()
-        defer { lock.unlock() }
-        if fd >= 0 { Darwin.close(fd) }
+        state.lock()
+        let now = fd
         fd = -1
+        if now >= 0 { _ = shutdown(now, SHUT_RDWR) }
+        while users > 0 { state.wait() }
+        state.unlock()
+        if now >= 0 { Darwin.close(now) }
     }
 }
 
@@ -371,13 +388,13 @@ public final class MCPRelay {
         }
     }
 
-    static func make(hello: [String: Any], place: Place, binary: String, overHTTP: Bool, output: @escaping (Data) -> Void) -> MCPRelay {
+    static func make(hello: [String: Any], place: Place, binary: String, overHTTP: Bool, patience: Double? = nil, output: @escaping (Data) -> Void) -> MCPRelay {
         let relay = MCPRelay(path: binary, arguments: Array(CommandLine.arguments.dropFirst()), output: output)
         relay.overHTTP = overHTTP
         relay.runs = { [weak relay] arguments, answer in answer(script(arguments, session: relay?.session, place: place, binary: binary, http: overHTTP)) }
         relay.reopen = { [weak relay] in
             guard let relay, let fresh = place.connect() else { return nil }
-            return relay.join(fresh, hello: hello, patience: overHTTP ? 10 : nil)
+            return relay.join(fresh, hello: hello, patience: patience)
         }
         return relay
     }
