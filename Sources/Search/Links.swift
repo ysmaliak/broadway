@@ -115,6 +115,7 @@ final class Links: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         Links.watchForTrouble()
         LayoutWatch.start()
+        MainActor.assumeIsolated { SiteNotifications.shared.register() }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handle(getURL:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)

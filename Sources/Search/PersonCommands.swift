@@ -146,7 +146,7 @@ enum PersonCommands {
             var rows: [[String: Any]] = []
             switch call.string("of") {
             case "space": rows = call.browser.spaces.map { ["value": $0.name, "about": "space"] }
-            case "tab": rows = PersonTabs.everyTab(call).map { ["value": short($0.tab.id), "about": $0.tab.title] }
+            case "tab": rows = PersonTabs.everyTab(call).filter { !AgentWall.walled(call) || AgentWall.owns($0.tab, call.link?.id) }.map { ["value": short($0.tab.id), "about": $0.tab.title] }
             case "setting": rows = SettingsIndex.items.map { ["value": $0.id, "about": $0.title] }
             case "shortcut": rows = PersonSettings.commands.map { ["value": $0.id, "about": $0.title] }
             case "folder": rows = call.browser.tabGroups.map { ["value": $0.name, "about": "folder"] }
@@ -218,6 +218,13 @@ enum PersonCommands {
 
     static func perform(_ request: [String: Any], browser: Browser, socket: AgentSocket, channel: PersonChannel,
                         link: () -> AgentLink?) async -> [String: Any] {
+        await AgentWall.$asked.withValue(AgentWall.asked || AgentWall.walled(request)) {
+            await performing(request, browser: browser, socket: socket, channel: channel, link: link)
+        }
+    }
+
+    private static func performing(_ request: [String: Any], browser: Browser, socket: AgentSocket, channel: PersonChannel,
+                                   link: () -> AgentLink?) async -> [String: Any] {
         let box = socket.box
         box.browser = browser
         let noun = request["noun"] as? String ?? ""

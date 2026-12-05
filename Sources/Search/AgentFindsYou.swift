@@ -134,8 +134,53 @@ enum AgentNotice {
         var info: [String: Any] = ["search.kind": "agent", "search.question": question.id.uuidString]
         if let tab = question.tab { info["search.tab"] = tab.uuidString }
         SiteNotifications.shared.authorize()
-        SiteNotifications.shared.post(id: question.id.uuidString, title: link?.needsYouLine ?? "An agent needs you", body: firstLine(question.title),
-                                      origin: question.site.map { "https://\($0)" } ?? "broadway://agents", tag: "", info: info)
+        SiteNotifications.shared.post(id: question.id.uuidString, title: link?.needsYouLine ?? "An agent needs you", body: body(question),
+                                      origin: question.site.map { "https://\($0)" } ?? "broadway://agents", tag: "", info: info, category: category(question))
+    }
+
+    static let approve = "agent.approve"
+    static let deny = "agent.deny"
+    static let approvable = "agent.approvable"
+    static let deniable = "agent.deniable"
+    static let fromBanner: Set<AgentAct> = [.tab, .signIn, .address, .upload, .send, .delete]
+
+    static func approves(_ question: AgentQuestion) -> Bool {
+        guard case .approval(let act) = question.kind else { return false }
+        return fromBanner.contains(act)
+    }
+
+    static func category(_ question: AgentQuestion) -> String {
+        approves(question) ? approvable : deniable
+    }
+
+    static func answer(_ action: String, for question: AgentQuestion) -> AgentAnswer? {
+        switch action {
+        case approve: return approves(question) ? .yes : nil
+        case deny: return .no
+        default: return nil
+        }
+    }
+
+    @discardableResult
+    static func acted(_ action: String, _ info: [AnyHashable: Any]) -> Bool {
+        guard info["search.kind"] as? String == "agent",
+              let id = (info["search.question"] as? String).flatMap(UUID.init(uuidString:)),
+              let question = AgentDesk.shared.pending.first(where: { $0.id == id }),
+              let answer = answer(action, for: question) else { return false }
+        AgentDesk.shared.take(id, answer, by: .notification)
+        return true
+    }
+
+    static var categories: [UNNotificationCategory] {
+        let yes = UNNotificationAction(identifier: approve, title: "Approve", options: [.authenticationRequired])
+        let no = UNNotificationAction(identifier: deny, title: "Deny", options: [])
+        return [UNNotificationCategory(identifier: approvable, actions: [yes, no], intentIdentifiers: [], options: []),
+                UNNotificationCategory(identifier: deniable, actions: [no], intentIdentifiers: [], options: [])]
+    }
+
+    static func body(_ question: AgentQuestion) -> String {
+        let quote = question.quote.isEmpty ? nil : "\(question.quoteLabel): \(question.quote)"
+        return [firstLine(question.title), quote].compactMap { $0 }.joined(separator: "\n")
     }
 
     static func firstLine(_ text: String) -> String {
