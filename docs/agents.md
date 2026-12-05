@@ -50,6 +50,16 @@ A link or a script in an agent's tab that opens a new window gives a tab of the 
 
 Subagents of one agent share its session and its current tab, so each passes `--tab` (or sets `BROADWAY_TAB`) with the id its own `open` gave.
 
+### What an agent sees of the person's tabs
+
+A session with a name of its own sees only its own tabs. That is a session named with `BROADWAY_AGENT`, an MCP connection that declares an id, a bot with a token, or any session from another machine (over ssh or a forwarded socket). For such a session:
+
+- `broadway tabs`, `tabs list` and the MCP tool `tabs` list only its own tabs, with no count of the person's. `--all`, `--space` and `--pinned` (and `all` over MCP) are refused with `refused`, "You see only your own tabs, never the person's", and a hint to use its own.
+- A command that names another tab, the person's or another agent's, by id or by name, is refused with `not_yours`. `--tab front` is refused too. A command without a tab never falls back to the person's tab in front: it answers `no_tab` until the session opens one.
+- `tabs show`, `tabs closed`, `split list`, tab completions and `broadway watch` show only its own tabs, and `tabs closed` is refused, since every closed tab is the person's.
+
+Agents found by their process on this Mac (Claude Code, Codex and the like, with no `BROADWAY_AGENT`) keep the view they had: their own tabs first, then a count of the person's, and `--all` asks the person in Ask mode.
+
 ### The session is who asks
 
 When a command needs the person's yes, the session is what asks. The question shows on that session's tab, with the command quoted and the agent's name, and its face waves until the person answers. A yes for reading a site holds for the rest of the session. If Broadway is in the background, a notification says which agent needs the person.
@@ -57,6 +67,19 @@ When a command needs the person's yes, the session is what asks. The question sh
 A command waits 100 seconds for the answer, which is under Claude Code's default two-minute Bash timeout. Over MCP a connection waits 600 seconds when the client is Claude Code and shows progress, and 15 seconds for other clients, and says at once in the client that it waits for the person. `--wait-person MIN` waits longer and `--no-person` fails at once. When the wait runs out the command exits 3 with `needs_you`, nothing is done, and the question stays up. When the person is away from Broadway (another app in front, or the window covered), a command waiting on them answers `needs_you` after 20 seconds and the question stays up. The Dock icon shows how many questions wait, and a notification names the agent and its folder. The same command again waits for that question, or hears the answer given meanwhile. The question of an agent that has gone is removed at once. Each step of a `batch` passes the same checks one by one.
 
 A yes that arrives after the agent stopped waiting is recorded, so the agent's next try goes through. A yes to reading a site or using tabs holds for the rest of the session. A yes to sending, paying, deleting or uploading becomes a pass for that one act, on that site and that target, which the session's next identical step uses within 120 seconds and which is then gone, so one yes never covers a second, different send. A late yes never acts by itself.
+
+### Answering from the notification
+
+The notification that an agent needs the person carries buttons, so a question can be answered without going to Broadway:
+
+- **Approve** answers yes, once. It never means Always Here. macOS asks for the Mac to be unlocked first, so a locked Mac can't be approved from its lock screen.
+- **Deny** answers no, as Not Now on the card.
+- Neither button brings Broadway forward. Clicking the notification itself still shows the agent's tab, as before.
+- **Only light questions offer Approve:** using a site or the tabs, signing in, filling details, uploading, sending and deleting. Paying, giving access to an account, using the Mac, a captcha or passkey stop, and every question with choices (an agent's `ask`, an account to pick, a hand-over's Done) offer only Deny. For those the person opens Broadway and answers on the card, where the whole question shows.
+- A button pressed after the question was answered, or after its agent went away, does nothing.
+- The answer records that it came from the notification, for the action log.
+
+The buttons are on the Mac only. macOS sends notifications from iPhone to the Mac, never from a Mac app to an iPhone or an Apple Watch, so a phone can't approve an agent's step. Approving from a phone would need another channel, and Broadway adds no outside push service.
 
 ### Handing a tab to the person
 
@@ -167,6 +190,7 @@ An agent on another machine uses Broadway over ssh: `ssh mac broadway open URL`.
 - **MCP.** `ssh mac broadway mcp` is the server command. The session lasts as long as the connection, and a new connection from the same machine takes back tabs that were spared.
 - **A forwarded socket.** With `ssh -L` to `broadway.sock` and `BROADWAY_SOCKET` set, the `broadway` program runs on the agent's machine. Broadway tells such a connection from a local one by its origin, sends files across in pieces (25 MB at most), and answers with paths on the agent's machine.
 - **Who is asking.** The first question from a session says who signed the program that asked, read from the connection itself and never from what the program says.
+- **Only its own tabs.** An agent from another machine never sees the person's tabs (see [What an agent sees of the person's tabs](#what-an-agent-sees-of-the-persons-tabs)).
 
 ## Pictures
 
@@ -219,8 +243,8 @@ A session's heading shows the strongest state over its tabs: waving, then drivin
 
 - `Sources/BroadwayCLI/Ancestor.swift`: the ancestor walk and the names sent with each request.
 - `Sources/Search/AgentLinks.swift`: sessions, their keys, ends and states. `AgentPlaces.swift`: the session's space, its rules and what folders learned. `AgentLinkCommands.swift`: how a request finds its session, and the `agents` verbs.
-- `Sources/Search/AgentGate.swift`: the modes, the acts and the verdict for each.
+- `Sources/Search/AgentGate.swift`: the modes, the acts and the verdict for each. `AgentFindsYou.swift`: the notification, its Approve and Deny buttons and which questions offer Approve. `AgentWall.swift`: which sessions see only their own tabs.
 - `Sources/Search/AgentRows.swift`: `read --rows`, which gathers every row of a list, table or grid. `AgentChecks.swift`: `audit`, `timings` and `styles`.
 - `Sources/Search/AgentCommands.swift`: the error codes (`ToolCode`) and the reply envelope. `MCPServer.swift`: the MCP server, its tool names, instructions and short list. `AgentHandoff.swift`: `handoff`. `AgentAskOutside.swift`: `ask` for outside agents, its limits and its card words. `Sources/BroadwayCLI/MCPRelay.swift`: `broadway mcp` and its hand-over after an update.
 - `Sources/Search/AgentsArea.swift`, `AgentCharacter.swift`, `AgentPointer.swift`, `AgentDriving.swift`: the area, the face, the pointer and take over. `SideCount.swift`: the count a folded folder and a folded agent share.
-- Tests: `Tests/SearchTests/AgentLinksTests.swift`, `AgentPlacesTests.swift`, `AgentRowsTests.swift`, `AgentChecksTests.swift`, `AgentLeadTabTests.swift` for the area's headings and folds, and the hidden-world probes `Tests/agent_mode.py`, `Tests/agent_checks.py`, `Tests/agent_card.py` and `Tests/agent_spaces.py`. `Tests/agent_field.py` measures model agents on invented sites, the long list tasks (`ledger_sum`, `dispatch_count`, `stockroom_most`) among them.
+- Tests: `Tests/SearchTests/AgentNoticeActionsTests.swift` and `AgentWallTests.swift` for the notification buttons and the tabs an agent sees, `AgentLinksTests.swift`, `AgentPlacesTests.swift`, `AgentRowsTests.swift`, `AgentChecksTests.swift`, `AgentLeadTabTests.swift` for the area's headings and folds, and the hidden-world probes `Tests/agent_mode.py`, `Tests/agent_checks.py`, `Tests/agent_card.py` and `Tests/agent_spaces.py`. `Tests/agent_field.py` measures model agents on invented sites, the long list tasks (`ledger_sum`, `dispatch_count`, `stockroom_most`) among them.
