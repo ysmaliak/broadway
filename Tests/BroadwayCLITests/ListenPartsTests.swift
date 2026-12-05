@@ -62,6 +62,44 @@ final class ListenPartsTests {
         #expect(try Listener.Options.parse(["--listen", "127.0.0.1:9", "--any-address", "--allow-sleep"]).words == ["--listen", "127.0.0.1:9", "--any-address", "--allow-sleep"])
     }
 
+    @Test func theListenerWaitsForTailscaleAndNeverTakesAnotherAddress() throws {
+        var rounds = 0
+        var told: [String] = []
+        var tried: [ListenSpot] = []
+
+        let bound = try Listener.settle(host: nil, port: 2929, interfaces: {
+            rounds += 1
+            return rounds < 3 ? [(name: "en0", host: "192.168.1.4"), (name: "en1", host: "100.64.0.11")] : [(name: "utun2", host: "100.64.0.10")]
+        }, bind: { spot in
+            tried.append(spot)
+            return (fd: -1, spot: spot)
+        }, pause: { _ in }, waiting: { told.append($0) })
+
+        #expect(bound.spot == ListenSpot(host: "100.64.0.10", port: 2929))
+        #expect(tried == [ListenSpot(host: "100.64.0.10", port: 2929)])
+        #expect(told == ["Waiting for a Tailscale address on this Mac"])
+    }
+
+    @Test func theListenerWaitsForItsAddressToComeUpButNotForABusyPort() throws {
+        var tries = 0
+
+        let bound = try Listener.settle(host: "100.64.0.10", port: 2929, bind: { spot in
+            tries += 1
+            errno = EADDRNOTAVAIL
+            return tries < 3 ? nil : (fd: -1, spot: spot)
+        }, pause: { _ in }, waiting: { _ in })
+        let busy = #expect(throws: Failure.self) {
+            try Listener.settle(host: "127.0.0.1", port: 2929, bind: { _ in
+                errno = EADDRINUSE
+                return nil
+            }, pause: { _ in }, waiting: { _ in })
+        }
+
+        #expect(tries == 3)
+        #expect(bound.spot.host == "100.64.0.10")
+        #expect(busy?.code == "in_use")
+    }
+
     @Test func aRequestIsReadWholeOrWaitedFor() throws {
         var buffer = Data("POST /mcp?x=1 HTTP/1.1\r\nContent-Length: 4\r\nAuthorization: Bearer abc\r\n\r\nab".utf8)
 

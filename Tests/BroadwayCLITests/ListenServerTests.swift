@@ -201,6 +201,84 @@ final class ListenServerTests {
         #expect(reached.isEmpty)
     }
 
+    @Test func theClientsInitializeReachesBroadwayOnce() throws {
+        let token = try world.tokens.create("Courier")
+        let caller = try world.caller()
+
+        _ = try #require(world.open(caller, token: token))
+
+        let methods = world.app.lines.compactMap { $0["method"] as? String }
+        #expect(methods == ["initialize"])
+    }
+
+    @Test func aQuietSessionEndsAfterHalfAnHourUnlessAStreamIsOpen() throws {
+        let token = try world.tokens.create("Courier")
+        let caller = try world.caller()
+        let quiet = try #require(world.open(caller, token: token))
+        let watched = try #require(world.open(caller, token: token))
+        let watcher = try world.caller()
+        watcher.send("GET", token: token, session: watched, accept: "text/event-stream")
+        _ = watcher.head()
+
+        world.listener.sweep(at: Date().addingTimeInterval(Listener.idleLimit + 60))
+        caller.send("POST", token: token, session: quiet, body: call(2, "tabs"))
+        let ended = try #require(caller.reply())
+        caller.send("POST", token: token, session: watched, body: call(3, "tabs"))
+        let kept = try #require(caller.reply())
+
+        #expect(ended.status == 404)
+        #expect(kept.status == 200)
+    }
+
+    @Test func aCallInFlightWhenBroadwayQuitsAnswersNotRunning() throws {
+        let token = try world.tokens.create("Courier")
+        let caller = try world.caller()
+        let session = try #require(world.open(caller, token: token))
+
+        caller.send("POST", token: token, session: session, body: call(2, "hang"), accept: "application/json")
+        Thread.sleep(forTimeInterval: 0.3)
+        world.app.stop()
+        let reply = try #require(caller.reply())
+
+        let error = ((reply.json?["result"] as? [String: Any])?["_meta"] as? [String: Any])?["com.broadway/error"] as? [String: Any]
+        #expect(reply.status == 200)
+        #expect(reply.json?["id"] as? Int == 2)
+        #expect(error?["code"] as? String == "not_running")
+    }
+
+    @Test func revokingATokenEndsItsOpenStream() throws {
+        let token = try world.tokens.create("Courier")
+        let caller = try world.caller()
+        let session = try #require(world.open(caller, token: token))
+        let watcher = try world.caller()
+        watcher.send("GET", token: token, session: session, accept: "text/event-stream")
+        _ = watcher.head()
+
+        try world.tokens.revoke("Courier")
+        world.listener.sweep()
+        let after = watcher.event()
+
+        #expect(after == nil)
+        #expect(world.listener.count == 0)
+    }
+
+    @Test func aBotWithTooManySessionsLosesItsOldestQuietOne() throws {
+        let token = try world.tokens.create("Courier")
+        let other = try world.tokens.create("Ledger")
+        let caller = try world.caller()
+        var opened: [String] = []
+        for _ in 0..<Listener.mostPerBot { opened.append(try #require(world.open(caller, token: token))) }
+        _ = try #require(world.open(caller, token: other))
+
+        let newest = world.open(caller, token: token)
+        caller.send("POST", token: token, session: opened[0], body: call(2, "tabs"))
+        let oldest = try #require(caller.reply())
+
+        #expect(newest != nil)
+        #expect(oldest.status == 404)
+        #expect(world.listener.count == Listener.mostPerBot + 1)
+    }
+
     @Test func withBroadwayClosedItStillGreetsAndSaysNotRunningThenComesBack() throws {
         let token = try world.tokens.create("Courier")
         world.app.stop()

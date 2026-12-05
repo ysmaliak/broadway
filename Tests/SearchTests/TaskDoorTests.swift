@@ -126,6 +126,13 @@ final class TaskDoorTests {
         #expect(found.name == "Courier")
     }
 
+    @Test func theSameBotOverSSHHasTheSameIdentity() throws {
+        let over = AgentLinks.shared.join(.named("Courier"), name: "Courier")
+        made.append(over.id)
+
+        #expect(over.identity == "courier")
+    }
+
     @Test func aClientStillNamesAnAgentWithoutAToken() async throws {
         let plain = try await hello(["op": "mcp", "agent": [String: Any]()])
         defer { plain.connection.close() }

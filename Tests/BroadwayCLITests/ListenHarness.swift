@@ -107,6 +107,7 @@ final class FakeApp {
                 Thread.sleep(forTimeInterval: 0.05)
             }
             if name == "nudge" { send(client, ["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]) }
+            if name == "hang" { return }
             let text = (try? JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
             send(client, ["jsonrpc": "2.0", "id": id, "result": ["content": [["type": "text", "text": text]], "isError": false] as [String: Any]])
         default:

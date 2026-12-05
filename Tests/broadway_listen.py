@@ -21,6 +21,7 @@ WORLD = f"avelisten-{os.getpid()}-{secrets.token_hex(3)}"
 FOLDER = Path.home() / f"Library/Application Support/Broadway ({WORLD})"
 SUITE = f"com.ysmaliak.broadway.test.{WORLD}"
 SDK_PYTHON = os.environ.get("BROADWAY_MCP_PYTHON", "")
+SDK_NODE = os.environ.get("BROADWAY_MCP_NODE_SDK", "")
 REASON = "Broadway is serving agents"
 
 PAGE = b"""<!doctype html><title>Listen</title><h1>Hello from far away</h1><button onclick="document.title='clicked'">Go</button>"""
@@ -198,6 +199,55 @@ asyncio.run(main(*sys.argv[1:]))
 """
 
 
+TS_SCRIPT = """
+const [sdk, url, token, page] = process.argv.slice(2)
+const { Client } = await import(sdk + "/dist/esm/client/index.js")
+const { StreamableHTTPClientTransport } = await import(sdk + "/dist/esm/client/streamableHttp.js")
+const { ToolListChangedNotificationSchema } = await import(sdk + "/dist/esm/types.js")
+const transport = new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: "Bearer " + token } } })
+const client = new Client({ name: "probe-ts", version: "1" })
+let changed = 0
+client.setNotificationHandler(ToolListChangedNotificationSchema, () => { changed += 1 })
+await client.connect(transport)
+const text = (result) => result.content.map((part) => part.text || "").join("")
+const out = { server: client.getServerVersion()?.name }
+out.tools = (await client.listTools()).tools.map((tool) => tool.name)
+out.opened = !(await client.callTool({ name: "open", arguments: { url: page } })).isError
+out.snapshot = text(await client.callTool({ name: "snapshot", arguments: {} }))
+const file = await client.callTool({ name: "open", arguments: { url: "file:///etc/hosts" } })
+out.file = { error: Boolean(file.isError), text: text(file) }
+const upload = await client.callTool({ name: "upload", arguments: { ref: "e1", paths: ["/etc/hosts"] } })
+out.upload = { error: Boolean(upload.isError), text: text(upload) }
+await client.callTool({ name: "more_tools", arguments: { query: "console" } })
+await new Promise((done) => setTimeout(done, 300))
+out.changed = changed
+await transport.terminateSession()
+await client.close()
+console.log(JSON.stringify(out))
+"""
+
+
+def ts_sdk(port, token, page):
+    node = shutil.which("node")
+    if not SDK_NODE or not node or not os.path.isdir(SDK_NODE):
+        print("skip the TypeScript SDK client: set BROADWAY_MCP_NODE_SDK to the @modelcontextprotocol/sdk folder")
+        return
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / "sdk_client.mjs"
+        script.write_text(TS_SCRIPT)
+        said = subprocess.run([node, str(script), SDK_NODE, f"http://127.0.0.1:{port}/mcp", token, page], capture_output=True, text=True, timeout=120, cwd=folder)
+    try:
+        out = json.loads(said.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        check("the TypeScript SDK client ran", False, said.stdout[-2000:] + said.stderr[-3000:])
+        return
+    check("the TypeScript SDK client connects over HTTP", out.get("server") == "broadway-browser" and {"open", "snapshot", "run"} <= set(out.get("tools", [])), out)
+    check("and opens a page and reads it", out.get("opened") and "Hello from far away" in out.get("snapshot", ""), out.get("snapshot", "")[:500])
+    check("a file: address is no web address over HTTP", out.get("file", {}).get("error") and "web address" in out.get("file", {}).get("text", ""), out.get("file"))
+    check("upload is refused over HTTP", out.get("upload", {}).get("error") and "Over HTTP, upload" in out.get("upload", {}).get("text", ""), out.get("upload"))
+    check("more_tools tells the client its list changed during the call", out.get("changed", 0) >= 1, out)
+
+
 def sdk(port, token, page):
     if not SDK_PYTHON or not os.access(SDK_PYTHON, os.X_OK):
         print("skip the MCP SDK client: set BROADWAY_MCP_PYTHON to a python with the mcp package")
@@ -332,6 +382,7 @@ def main():
         check("mcp --listen says where it listens", f"http://127.0.0.1:{port}/mcp" in first, first)
         check("and keeps the Mac from idle sleep", wait_until(lambda: assertions(process.pid), 5))
         sdk(port, token, page)
+        ts_sdk(port, token, page)
         raw = latency(port, token, page)
         broadway("agents", "token", "revoke", "Courier")
         status, _ = raw.call("tabs")
