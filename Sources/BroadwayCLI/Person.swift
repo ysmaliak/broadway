@@ -43,6 +43,7 @@ enum Person {
 
     static func run(_ noun: Noun, _ verb: Verb, _ words: [String], context: Context, bare: Bool = false) throws -> Exit {
         let options = try PersonOptions.parse(words)
+        if verb.local, noun.name == "agents", let done = try AgentLocal.run(verb.name, options.words, context: context) { return done }
         let command = verb.command
         var arguments = try CommandLineInput.parse(command, options.words)
         if noun.name == "agents", verb.name == "idle", let hook = arguments["hook"] as? String { return AgentHook.run(hook, context: context) }
@@ -221,7 +222,7 @@ extension Builtins {
                 context.console.success("__nouns", data)
                 return .done
             }
-            let verbs = Nouns.all.flatMap { $0.verbs.map(\.fullName) }.sorted()
+            let verbs = Nouns.all.flatMap { $0.verbs.filter { !$0.local }.map(\.fullName) }.sorted()
             context.console.success("__nouns", ["verbs": verbs])
             if !context.console.json { verbs.forEach(context.console.line) }
             return .done

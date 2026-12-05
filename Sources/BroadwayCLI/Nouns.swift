@@ -8,8 +8,9 @@ struct Verb {
     var columns: [String] = []
     var hidden = false
     var fromStdin = false
+    var local = false
 
-    init(_ line: String, _ summary: String, about: String = "", examples: [String] = [], columns: [String] = [], hidden: Bool = false, fromStdin: Bool = false) {
+    init(_ line: String, _ summary: String, about: String = "", examples: [String] = [], columns: [String] = [], hidden: Bool = false, fromStdin: Bool = false, local: Bool = false) {
         self.line = line
         self.summary = summary
         self.about = about
@@ -17,6 +18,7 @@ struct Verb {
         self.columns = columns
         self.hidden = hidden
         self.fromStdin = fromStdin
+        self.local = local
     }
 
     var words: [String] { Grammar.pieces(line) }
@@ -352,6 +354,14 @@ enum Nouns {
                  examples: ["broadway agents idle --summary \"Waiting for your answer about the dates\""]),
             Verb("agents disconnect [id] [--summary TEXT] [--failed]", "End a session: this agent's, or another's by id",
                  about: "Its tabs close as with agents done. Ending another agent's session needs the person's yes."),
+            Verb("agents token <action> [name] [--out FILE]", "Make, list or revoke the token a bot on another machine uses for MCP over HTTP",
+                 about: "create NAME prints a new token once. With --out FILE it writes the token to FILE, readable only by you, and prints none. list shows each bot's name, when its token was made and when it was last used, never a token. revoke NAME stops that token at its next request, even in a session already open. Broadway keeps only a hash of each token. A name is 1 to 40 letters, digits, spaces or dashes, and the bot is that agent in Broadway. Works without Broadway running.",
+                 examples: ["broadway agents token create Courier", "broadway agents token create Courier --out ~/.config/courier/broadway-token", "broadway agents token list", "broadway agents token revoke Courier"],
+                 local: true),
+            Verb("agents listen [action] [--listen HOST:PORT] [--any-address] [--allow-sleep]", "Serve MCP over HTTP to your tailnet from login: on, off or status",
+                 about: "on runs broadway mcp --listen from login as a LaunchAgent that comes back if it stops, off removes it, and status says where it listens and how a client connects. It listens on this Mac's Tailscale address, port 2929, unless --listen names a Tailscale or loopback address. --any-address allows any other address. A bot connects with its token from broadway agents token create. While it listens, this Mac doesn't go to sleep on its own, unless --allow-sleep. Works without Broadway running, and answers not_running until Broadway opens.",
+                 examples: ["broadway agents listen on", "broadway agents listen status", "broadway agents listen off"],
+                 local: true),
         ]),
         Noun("approvals", "What waits for the person's yes", group: "AI", [
             Verb("approvals list", "List what waits", about: "Only the person can answer, in Broadway", columns: ["title", "site", "task"]),
