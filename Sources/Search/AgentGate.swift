@@ -271,6 +271,10 @@ struct AgentQuestion: Identifiable, Equatable {
     }
 }
 
+enum AgentApprover: String {
+    case broadway, notification
+}
+
 enum AgentAnswer: Equatable {
     case yes, no, always, never
     case picked(Int)
@@ -309,8 +313,16 @@ final class AgentDesk {
         }
     }
 
-    func take(_ id: UUID, _ answer: AgentAnswer) {
+    @ObservationIgnored private var approvers: [UUID: AgentApprover] = [:]
+
+    func approver(of id: UUID) -> AgentApprover? {
+        approvers.removeValue(forKey: id)
+    }
+
+    func take(_ id: UUID, _ answer: AgentAnswer, by approver: AgentApprover = .broadway) {
         guard let done = waiting.removeValue(forKey: id) else { return }
+        if approvers.count > 200 { approvers.removeAll() }
+        approvers[id] = approver
         if answer != .dropped { pending.first { $0.id == id }?.silence?.taken() }
         pending.removeAll { $0.id == id }
         AgentNotice.taken(id)

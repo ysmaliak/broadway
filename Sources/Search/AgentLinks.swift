@@ -70,6 +70,12 @@ struct AgentLink: Identifiable, Equatable {
 
     var live: Bool { ended == nil }
 
+    var identity: String? {
+        if let origin, !origin.isEmpty { return origin.lowercased() }
+        if case .named(let id) = key, !id.hasPrefix("session:"), !id.hasPrefix("ssh:") { return id.lowercased() }
+        return nil
+    }
+
     var held: Bool {
         if case .connection = key { return true }
         return false
