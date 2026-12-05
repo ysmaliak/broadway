@@ -7264,6 +7264,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.allow)
             return
         }
+        if action.targetFrame?.isMainFrame == true, let tab = anyTab(for: webView), AgentLimits.stops(url, tab: tab) {
+            decisionHandler(.cancel)
+            return
+        }
         if action.targetFrame?.isMainFrame == true, let opener = popupTab(for: webView) {
             let redirect = action.responds(to: NSSelectorFromString("_isRedirect"))
                 && (action.value(forKey: "_isRedirect") as? Bool) == true

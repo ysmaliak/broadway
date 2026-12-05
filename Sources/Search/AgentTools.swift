@@ -770,19 +770,28 @@ final class BrowserToolbox: AgentToolbox {
     func gate(_ act: AgentAct, tab: Tab?, site: String?, task: UUID?, quote: String = "", reason: String = "",
                       said: String = "The page says", title: String? = nil, silence: DialogSilence? = nil) async -> ToolOutcome? {
         let rule = AgentSites.shared.rule(for: site)
-        switch AgentPolicy.verdict(act, mode: prefs?.agentMode ?? .auto, rule: rule) {
+        let mode = AgentLimits.mode(prefs?.agentMode ?? .auto, task: task)
+        switch AgentPolicy.verdict(act, mode: mode, rule: rule) {
         case .go:
+            AgentActNote.note(act, rule == .always && mode != .bypass ? .siteRule : .auto)
             return nil
         case .refuse:
+            AgentActNote.note(act, .refusedByRule)
             return .failure("The person never lets agents act on \(site ?? "this site"). Leave it.", code: .neverHere)
         case .ask:
-            if AgentDesk.shared.isGranted(act, task: task, site: site) { return nil }
-            if act.heavy, let task, AgentLinks.shared.takeActPass(task, act, site: site, quote: quote) { return nil }
+            if AgentDesk.shared.isGranted(act, task: task, site: site) || act.heavy && task.map({ AgentLinks.shared.takeActPass($0, act, site: site, quote: quote) }) == true {
+                AgentActNote.note(act, .earlierYes)
+                return nil
+            }
         }
         if let task, AgentLinks.shared.refusedLately(task, act, site: site, quote: quote) {
+            AgentActNote.note(act, .denied)
             return .failure("The person said not now to this a moment ago. Stop this step, and do not try it another way.", code: .saidNo)
         }
-        if let refused = unanswerable(task) { return refused }
+        if let refused = unanswerable(task) {
+            AgentActNote.note(act, .waiting)
+            return refused
+        }
         let joining = task
         var question = AgentQuestion(kind: .approval(act), title: title ?? act.question(on: site))
         question.task = task
@@ -816,7 +825,16 @@ final class BrowserToolbox: AgentToolbox {
                 AgentLinks.shared.giveActPass(task, act, site: site, quote: quote)
             }
         }
-        guard let answer = await heard(question, tab: tab, join: joining, later: late) else { return stillWaiting(task) }
+        guard let answer = await heard(question, tab: tab, join: joining, later: late) else {
+            AgentActNote.note(act, .waiting)
+            return stillWaiting(task)
+        }
+        let approver = AgentDesk.shared.approver(of: question.id)
+        switch answer {
+        case .yes, .always: AgentActNote.note(act, .by(approver))
+        case .dropped: AgentActNote.note(act, .waiting)
+        case .no, .never, .picked: AgentActNote.note(act, .denied)
+        }
         return settle(answer)
     }
 
@@ -973,6 +991,13 @@ final class BrowserToolbox: AgentToolbox {
             guard await AgentPatience.race(open, seconds: AgentPatience.seconds(task)) != nil, !AgentDesk.shared.waits(for: task) else { return waiting }
         }
         if let task { signatures[task] = signature }
+        let aimed = find(arguments)?.tab
+        AgentActNote.place(AgentLimits.destinations(name, arguments).first ?? aimed?.pageAddress)
+        let beyond = (arguments["to_tab"] as? String).flatMap { find(["tab": $0])?.tab }
+        if let refused = AgentLimits.refusal(name, arguments, tab: aimed, task: task) ?? beyond.flatMap({ AgentLimits.refusal($0.pageAddress, task: task) }) {
+            AgentActNote.note(nil, .refusedByRule)
+            return refused
+        }
         if outside, let task, name == "open" || find(arguments) != nil { AgentLinks.shared.announce(task) }
         if let tab = find(arguments)?.tab, tab.driving || tab.handedBack {
             guard await AgentDriving.settled(tab, patience: task == nil || outside ? .zero : drivingPatience) else {
@@ -1008,6 +1033,7 @@ final class BrowserToolbox: AgentToolbox {
         }
         if let log, !said.failed, ToolReply.data(said)["did"] != nil { said = Self.errored(said, log: log, since: mark) }
         if let reached, reached.agent, !said.failed, let line = AgentPopupNews.take(reached) { said = Self.carry(said, line) }
+        if let reached, let line = AgentLimits.takeStopped(reached.id) { said = Self.carry(said, line) }
         if let data = said.data, let tab = toldTab(arguments, data), let doc = AgentRefBook.latest(tab) {
             AgentRefBook.tell(task, tab, doc: doc, refs: AgentRefBook.refs(in: data))
         }

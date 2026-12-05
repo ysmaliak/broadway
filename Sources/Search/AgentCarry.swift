@@ -212,7 +212,7 @@ extension BrowserToolbox {
         let verdict: AgentSecretPolicy.Verdict
         switch kind {
         case .typing:
-            verdict = AgentSecretPolicy.typing(mode: agentPrefs?.agentMode ?? .auto, rule: AgentSites.shared.rule(for: site), alwaysAsk: agentPrefs?.agentsAskSignIn ?? false)
+            verdict = AgentSecretPolicy.typing(mode: AgentLimits.mode(agentPrefs?.agentMode ?? .auto, task: task), rule: AgentSites.shared.rule(for: site), alwaysAsk: agentPrefs?.agentsAskSignIn ?? false)
         case .carrying:
             verdict = AgentSecretPolicy.carrying(sites.map { AgentSites.shared.rule(for: $0) })
         }
