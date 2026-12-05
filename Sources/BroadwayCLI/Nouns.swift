@@ -8,8 +8,9 @@ struct Verb {
     var columns: [String] = []
     var hidden = false
     var fromStdin = false
+    var local = false
 
-    init(_ line: String, _ summary: String, about: String = "", examples: [String] = [], columns: [String] = [], hidden: Bool = false, fromStdin: Bool = false) {
+    init(_ line: String, _ summary: String, about: String = "", examples: [String] = [], columns: [String] = [], hidden: Bool = false, fromStdin: Bool = false, local: Bool = false) {
         self.line = line
         self.summary = summary
         self.about = about
@@ -17,6 +18,7 @@ struct Verb {
         self.columns = columns
         self.hidden = hidden
         self.fromStdin = fromStdin
+        self.local = local
     }
 
     var words: [String] { Grammar.pieces(line) }
@@ -139,7 +141,7 @@ enum Nouns {
             Verb("space show [space]", "Say which space is on screen, or go to one", examples: ["broadway space", "broadway space Work"]),
         ]),
         Noun("tabs", "The open tabs", group: "Spaces and tabs", [
-            Verb("tabs list [--space NAME] [--all] [--pinned]", "List the open tabs", about: "For an agent with a session: its own tabs, the current one marked, then how many the person has. --all lists every tab in every space. Private windows are not listed.",
+            Verb("tabs list [--space NAME] [--all] [--pinned]", "List the open tabs", about: "For an agent with a session: its own tabs, the current one marked, then how many the person has. --all lists every tab in every space. An agent with a name, or from another machine, sees only its own tabs. Private windows are not listed.",
                  examples: ["broadway tabs", "broadway tabs --all", "broadway tabs --space Work --json"], columns: ["id", "space", "title", "url"]),
             Verb("tabs show <tab>", "Everything about one tab"),
             Verb("tabs new [url] [--space NAME] [--folder NAME] [--front]", "Open a tab of the person's own", about: "Unlike broadway open, this is the person's tab: it stays in history", examples: ["broadway tabs new https://example.com --space Work"]),
@@ -352,6 +354,22 @@ enum Nouns {
                  examples: ["broadway agents idle --summary \"Waiting for your answer about the dates\""]),
             Verb("agents disconnect [id] [--summary TEXT] [--failed]", "End a session: this agent's, or another's by id",
                  about: "Its tabs close as with agents done. Ending another agent's session needs the person's yes."),
+            Verb("agents rules [action] [name] [--remote] [--mode ask|auto|bypass] [--allow HOSTS] [--deny HOSTS]", "List the rules for each agent, or set or clear one",
+                 about: "With no action it lists them. set NAME writes the whole rule for the agent of that name, and clear NAME removes it. --remote in place of NAME is the rule for every session from another machine that has no rule of its own. --mode is the most the agent may do: it never raises Settings › Agents, only lowers it. --allow and --deny take hosts split by commas, and a host covers its subdomains. A denied host is always refused, and with --allow the agent may reach only those hosts. Only the person changes rules. From an agent it asks the person, and from another machine it is refused.",
+                 examples: ["broadway agents rules", "broadway agents rules set Ledger --allow appstoreconnect.apple.com", "broadway agents rules set Courier --mode ask --deny appstoreconnect.apple.com,example.com", "broadway agents rules set --remote --mode ask", "broadway agents rules clear Courier"],
+                 columns: ["agent", "mode", "allow", "deny"]),
+            Verb("agents log [--agent NAME] [--since WHEN] [--limit N]", "What agents did, one line for each action, newest last",
+                 about: "Read from the file Broadway keeps on this Mac, so it works with Broadway closed. --since takes 30m, 2h, 1d or a date. 50 lines unless --limit says otherwise. Each line has the time, the agent, its session, the action, the address without its query, the result and who let it happen.",
+                 examples: ["broadway agents log", "broadway agents log --agent Courier --since 2h", "broadway agents log --since 2026-12-01 --limit 500 --json"],
+                 columns: ["time", "agent", "action", "url", "result", "approval"]),
+            Verb("agents token <action> [name] [--out FILE]", "Make, list or revoke the token a bot on another machine uses for MCP over HTTP",
+                 about: "create NAME prints a new token once. With --out FILE it writes the token to FILE, readable only by you, and prints none. list shows each bot's name, when its token was made and when it was last used, never a token. revoke NAME stops that token at its next request, even in a session already open. Broadway keeps only a hash of each token. A name is 1 to 40 letters, digits, spaces or dashes, and the bot is that agent in Broadway. Works without Broadway running.",
+                 examples: ["broadway agents token create Courier", "broadway agents token create Courier --out ~/.config/courier/broadway-token", "broadway agents token list", "broadway agents token revoke Courier"],
+                 local: true),
+            Verb("agents listen [action] [--listen HOST:PORT] [--any-address] [--allow-sleep]", "Serve MCP over HTTP to your tailnet from login: on, off or status",
+                 about: "on runs broadway mcp --listen from login as a LaunchAgent that comes back if it stops, off removes it, and status says where it listens and how a client connects. It listens on this Mac's Tailscale address, port 2929, unless --listen names a Tailscale or loopback address. --any-address allows any other address. A bot connects with its token from broadway agents token create. While it listens, this Mac doesn't go to sleep on its own, unless --allow-sleep. Works without Broadway running, and answers not_running until Broadway opens.",
+                 examples: ["broadway agents listen on", "broadway agents listen status", "broadway agents listen off"],
+                 local: true),
         ]),
         Noun("approvals", "What waits for the person's yes", group: "AI", [
             Verb("approvals list", "List what waits", about: "Only the person can answer, in Broadway", columns: ["title", "site", "task"]),

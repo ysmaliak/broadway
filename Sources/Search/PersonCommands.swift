@@ -139,14 +139,14 @@ struct PersonVerb {
 
 @MainActor
 enum PersonCommands {
-    static let table: [PersonVerb] = PersonTabs.verbs + PersonFolders.verbs + PersonGroups.verbs + PersonStuff.verbs + PersonPages.verbs + PersonSettings.verbs + PersonConfig.verbs + PersonKnowledge.verbs + PersonAgents.verbs + completionVerbs
+    static let table: [PersonVerb] = PersonTabs.verbs + PersonFolders.verbs + PersonGroups.verbs + PersonStuff.verbs + PersonPages.verbs + PersonSettings.verbs + PersonConfig.verbs + PersonKnowledge.verbs + PersonAgents.verbs + PersonAgentRules.verbs + completionVerbs
 
     private static let completionVerbs = [
         PersonVerb("complete", "values", .look) { call in
             var rows: [[String: Any]] = []
             switch call.string("of") {
             case "space": rows = call.browser.spaces.map { ["value": $0.name, "about": "space"] }
-            case "tab": rows = PersonTabs.everyTab(call).map { ["value": short($0.tab.id), "about": $0.tab.title] }
+            case "tab": rows = PersonTabs.everyTab(call).filter { !AgentWall.walled(call) || AgentWall.owns($0.tab, call.link?.id) }.map { ["value": short($0.tab.id), "about": $0.tab.title] }
             case "setting": rows = SettingsIndex.items.map { ["value": $0.id, "about": $0.title] }
             case "shortcut": rows = PersonSettings.commands.map { ["value": $0.id, "about": $0.title] }
             case "folder": rows = call.browser.tabGroups.map { ["value": $0.name, "about": "folder"] }
@@ -197,10 +197,20 @@ enum PersonCommands {
             let arguments = request["arguments"] as? [String: Any] ?? [:]
             let connecting = noun == "agents" && verb == "connect"
             let named = connecting ? (arguments["name"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } : nil
-            let reply = await perform(request, browser: browser, socket: socket, channel: channel) {
-                socket.link(for: request, create: connecting || PersonGive.creates(request, on: browser.prefs.agentsGivePasswords), rejoin: noun != "agents" && request["hook"] as? Bool != true, name: named)
+            let note = AgentActNote()
+            var task: UUID?
+            let reply = await AgentActNote.$current.withValue(note) {
+                await perform(request, browser: browser, socket: socket, channel: channel) {
+                    let found = socket.link(for: request, create: connecting || PersonGive.creates(request, on: browser.prefs.agentsGivePasswords), rejoin: noun != "agents" && request["hook"] as? Bool != true, name: named)
+                    task = found?.id
+                    return found
+                }
             }
-            if request["hook"] as? Bool != true { AgentTally.shared.count(find(noun, verb)?.name ?? AgentTally.other, reply: reply) }
+            if request["hook"] as? Bool != true {
+                let name = find(noun, verb)?.name ?? AgentTally.other
+                AgentTally.shared.count(name, reply: reply)
+                AgentActionLog.write(name, result: AgentActionLog.result(reply), task: task, note: note)
+            }
             connection.send(reply)
             connection.close()
         }
@@ -208,6 +218,13 @@ enum PersonCommands {
 
     static func perform(_ request: [String: Any], browser: Browser, socket: AgentSocket, channel: PersonChannel,
                         link: () -> AgentLink?) async -> [String: Any] {
+        await AgentWall.$asked.withValue(AgentWall.asked || AgentWall.walled(request)) {
+            await performing(request, browser: browser, socket: socket, channel: channel, link: link)
+        }
+    }
+
+    private static func performing(_ request: [String: Any], browser: Browser, socket: AgentSocket, channel: PersonChannel,
+                                   link: () -> AgentLink?) async -> [String: Any] {
         let box = socket.box
         box.browser = browser
         let noun = request["noun"] as? String ?? ""
@@ -230,6 +247,11 @@ enum PersonCommands {
                     call.tab = box.find(["tab": id])
                     if named != nil { socket.remember(id, link: call.link?.id) }
                 }
+            }
+            AgentActNote.place((call.arguments["url"] as? String).flatMap(Address.url(from:)) ?? call.tab?.tab.pageAddress)
+            if let refused = AgentLimits.refusal(call) {
+                AgentActNote.note(nil, .refusedByRule)
+                throw refused
             }
             let caller = request["hook"] as? Bool == true ? nil : call.link?.id
             AgentLinks.shared.calling(caller)
@@ -274,20 +296,37 @@ enum PersonCommands {
 
     static func approve(_ kind: PersonClass, _ call: PersonCall, site: String?, request: [String: Any], channel: PersonChannel,
                         title: String? = nil) async throws {
-        switch decide(kind, mode: call.browser.prefs.agentMode, rule: AgentSites.shared.rule(for: site)) {
+        let rule = AgentSites.shared.rule(for: site)
+        let mode = AgentLimits.mode(call.browser.prefs.agentMode, call: call)
+        switch decide(kind, mode: mode, rule: rule) {
         case .go:
+            AgentActNote.note(act(of: kind), rule == .always && mode != .bypass ? .siteRule : .auto)
             return
         case .refuse:
+            AgentActNote.note(act(of: kind), .refusedByRule)
             throw PersonRefusal("never_here", "The person never lets agents act on \(site ?? "this site"). Leave it.")
         case .needsTask:
             guard let link = call.link else {
+                AgentActNote.note(.tab, .waiting)
                 throw PersonRefusal("needs_task", "This needs the person's yes, and only a connected agent can ask for it. Nothing was done.")
             }
-            if AgentDesk.shared.isGranted(.tab, task: link.id, site: site) { return }
+            if AgentDesk.shared.isGranted(.tab, task: link.id, site: site) {
+                AgentActNote.note(.tab, .earlierYes)
+                return
+            }
             try await PersonAsk.yes(.tab, call: call, site: site, request: request, channel: channel, title: title)
             AgentDesk.shared.grant(.tab, task: link.id, site: site)
         case .person(let act):
             try await PersonAsk.yes(act, call: call, site: site, request: request, channel: channel, title: title)
+        }
+    }
+
+    static func act(of kind: PersonClass) -> AgentAct? {
+        switch kind {
+        case .open, .tool: return nil
+        case .erase: return .delete
+        case .person(let wanted): return wanted
+        case .look, .arrange: return .tab
         }
     }
 
@@ -332,6 +371,7 @@ enum PersonAsk {
         "tabs reopen": "Reopen a closed tab?",
         "tabs move": "Move a tab?",
         "tabs keep": "Keep an agent's tab as yours?",
+        "agents rules": "Change what an agent may do?",
         "windows new": "Open a new window?",
         "page reload": "Reload this page?",
         "page back": "Go back on this page?",
@@ -414,12 +454,16 @@ enum PersonAsk {
         var wait = request["wait"] as? Double ?? (request["wait"] as? Int).map(Double.init) ?? 0
         if let link = call.link, wait == 0 { wait = AgentLinks.shared.patience(link.id) }
         guard reachable(wait: wait, request: request) else {
+            AgentActNote.note(act, .waiting)
             throw PersonRefusal("needs_you", "This needs the person's yes in Broadway. Nothing was done.",
                                 hint: "Tell the person, or run it with --wait-person MIN while they are at Broadway")
         }
         if channel.gone { throw PersonRefusal("needs_you", "Nobody answered in Broadway. Nothing was done.") }
         let pass = "person|\(act.rawValue)|\(site ?? "")|\(call.line)"
-        if let link = call.link, AgentLinks.shared.takePass(link.id, pass) { return }
+        if let link = call.link, AgentLinks.shared.takePass(link.id, pass) {
+            AgentActNote.note(act, .earlierYes)
+            return
+        }
         var question = AgentQuestion(kind: .approval(act), title: asked ?? title(for: call, site: site))
         question.yesWord = yesWord(act, title: question.title)
         question.tab = call.tab?.tab.id
@@ -447,16 +491,23 @@ enum PersonAsk {
                 if said == .never, let site { AgentSites.shared.set(.never, for: site) }
                 AgentHeld.shared.release(held)
             }
+            AgentActNote.note(act, .waiting)
             throw PersonRefusal("needs_you", "Broadway is asking the person: \"\(AgentQuestion.clean(question.title))\". Nothing happens until they answer there. \(ToolReply.awayLine)",
                                 hint: ToolReply.awayHint)
         }
         AgentDesk.shared.take(id, .dropped)
+        let approver = AgentDesk.shared.approver(of: id)
         if let kept, let link = call.link {
             kept.taken = true
             _ = AgentLinks.shared.takePass(link.id, pass)
             AgentHeld.shared.release(kept)
         }
         let answer = heard ?? .dropped
+        switch answer {
+        case .yes, .always: AgentActNote.note(act, .by(approver))
+        case .dropped: AgentActNote.note(act, .waiting)
+        case .no, .never, .picked: AgentActNote.note(act, .denied)
+        }
         switch answer {
         case .yes:
             return

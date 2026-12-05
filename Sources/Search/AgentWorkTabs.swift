@@ -180,19 +180,23 @@ enum AgentWorkTabs {
         return row
     }
 
-    static func listing(_ link: UUID?, box: BrowserToolbox, current here: String?) -> ToolOutcome {
+    static func listing(_ link: UUID?, box: BrowserToolbox, current here: String?, walled: Bool = false) -> ToolOutcome {
         let mine = tabs(of: link, in: box)
-        let others = box.visible.filter { !$0.tab.agent }.count
         let rows = mine.map { row($0.tab, current: here) }
         var lines = rows.map { row in
             let id = row["id"] as? String ?? ""
             let name = (row["name"] as? String).map { "\(AgentChange.cell($0))  " } ?? ""
             return "\(id == here ? "*" : " ") \(id)  \(name)\(AgentChange.cell(row["title"] as? String ?? ""))  \(AgentChange.short(row["url"] as? String ?? ""))"
         }
-        if rows.isEmpty { lines.append("You have no tabs. Open one with broadway open URL.") }
+        if rows.isEmpty { lines.append(AgentWall.noTab) }
+        let shown = here.flatMap { id in rows.contains { $0["id"] as? String == id } ? id : nil }
+        if walled {
+            let message = shown.map { "Your current tab is \($0)" } ?? (rows.isEmpty ? AgentWall.noTab : "None of them is current, and broadway tab ID picks one")
+            return ToolOutcome(text: lines.joined(separator: "\n"), data: ["tabs": rows, "current": shown ?? NSNull(), "message": message])
+        }
+        let others = box.visible.filter { !$0.tab.agent }.count
         let theirs = "\(others) tab\(others == 1 ? "" : "s") of the person's: broadway tabs --all"
         lines.append("And " + theirs)
-        let shown = here.flatMap { id in rows.contains { $0["id"] as? String == id } ? id : nil }
         let message = (shown.map { "Your current tab is \($0). And " } ?? (rows.isEmpty ? "You have no tabs. And " : "And ")) + theirs + (shown != nil || rows.isEmpty ? "." : "")
         return ToolOutcome(text: lines.joined(separator: "\n"),
                            data: ["tabs": rows, "others": others, "current": shown ?? NSNull(), "message": message])
@@ -282,6 +286,8 @@ extension AgentSocket {
         switch name {
         case "tab":
             return (pick(arguments["id"] as? String, link: link), current(link))
+        case "tabs" where AgentWall.walled(link):
+            return (arguments["all"] as? Bool == true ? AgentWall.listRefused : AgentWorkTabs.listing(link, box: box, current: current(link), walled: true), nil)
         case "tabs" where outside && arguments["all"] as? Bool != true:
             return (listing(link), nil)
         case "open" where arguments["urls"] is [Any]:
@@ -542,7 +548,8 @@ extension Browser {
         let site = AgentSites.site(of: url)
         let task = opener.agentTask
         let rule = AgentSites.shared.rule(for: site)
-        let refused = AgentPolicy.verdict(.tab, mode: prefs.agentMode, rule: rule) == .refuse
+        let refused = AgentPolicy.verdict(.tab, mode: AgentLimits.mode(prefs.agentMode, task: task), rule: rule) == .refuse
+            || AgentLimits.refusal(url, task: task) != nil
         if refused {
             AgentWorkTabs.note(opener, blocked: site ?? url?.host() ?? "that site")
             return nil

@@ -113,6 +113,57 @@ final class TaskDoorTests {
         #expect(AgentDesk.shared.pending.isEmpty)
     }
 
+    @Test func aTokenBotIsItsOwnRemoteAgentWhateverItsClientIsCalled() async throws {
+        let bot = try await hello(["op": "mcp", "agent": ["id": "Courier", "name": "Courier", "remote": true], "bot": "Courier"])
+        defer { bot.connection.close() }
+        let link = try #require((bot.greeting["link"] as? String).flatMap(UUID.init(uuidString:)))
+
+        _ = try await rpc(bot.connection, bot.fd, id: 1, "initialize", ["protocolVersion": "2025-06-18", "clientInfo": ["name": "claude-code", "version": "9"]])
+        let found = try #require(AgentLinks.shared.link(link))
+
+        #expect(found.identity == "courier")
+        #expect(found.remote)
+        #expect(found.name == "Courier")
+    }
+
+    @Test func theSameBotOverSSHHasTheSameIdentity() throws {
+        let over = try #require(socket.link(for: ["op": "tabs", "agent": ["id": "Courier", "remote": true]], create: true))
+        made.append(over.id)
+
+        #expect(over.identity == "courier")
+        #expect(over.key == .named("courier"))
+    }
+
+    @Test func aClientStillNamesAnAgentWithoutAToken() async throws {
+        let plain = try await hello(["op": "mcp", "agent": [String: Any]()])
+        defer { plain.connection.close() }
+        let link = try #require((plain.greeting["link"] as? String).flatMap(UUID.init(uuidString:)))
+
+        _ = try await rpc(plain.connection, plain.fd, id: 1, "initialize", ["protocolVersion": "2025-06-18", "clientInfo": ["name": "claude-code", "version": "9"]])
+
+        #expect(AgentLinks.shared.link(link)?.name == "Claude Code")
+    }
+
+    @Test func aTokenBotThatJoinsOnceAgentsAreOnKeepsItsName() async throws {
+        browser.prefs.agentsOn = false
+        let bot = try await hello(["op": "mcp", "agent": ["id": "Courier", "name": "Courier", "remote": true], "bot": "Courier"])
+        defer { bot.connection.close() }
+        _ = try await rpc(bot.connection, bot.fd, id: 1, "initialize", ["protocolVersion": "2025-06-18", "clientInfo": ["name": "claude-code", "version": "9"]])
+        browser.prefs.agentsOn = true
+        let before = Set(AgentLinks.shared.live.map(\.id))
+
+        bot.connection.onLine?(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "tabs", "arguments": [String: Any]()]])
+        _ = await next(bot.fd) { ($0["id"] as? Int) == 2 }
+        let joined = AgentLinks.shared.live.filter { !before.contains($0.id) }
+        made += joined.map(\.id)
+
+        #expect(bot.greeting["link"] == nil)
+        #expect(joined.count == 1)
+        #expect(joined.first?.name == "Courier")
+        #expect(joined.first?.identity == "courier")
+        #expect(joined.first?.remote == true)
+    }
+
     @Test func aTaskWithAgentsOffIsNobody() async throws {
         browser.prefs.agentsOn = false
         let tasked = try await hello(["op": "mcp", "agent": [String: Any](), "task": UUID().uuidString])

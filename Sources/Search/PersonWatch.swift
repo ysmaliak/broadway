@@ -10,14 +10,20 @@ final class PersonWatch {
     private weak var browser: Browser?
     private let box: BrowserToolbox
     private let only: Set<String>
+    private let walled: Bool
+    private let mine: UUID?
     private var seen: [String: [String: [String: Any]]] = [:]
     private var running = true
+    private var link: UUID?
+    private var request: [String: Any] = [:]
 
-    private init(connection: LineConnection, browser: Browser, box: BrowserToolbox, only: Set<String>) {
+    private init(connection: LineConnection, browser: Browser, box: BrowserToolbox, only: Set<String>, walled: Bool = false, mine: UUID? = nil) {
         self.connection = connection
         self.browser = browser
         self.box = box
         self.only = only
+        self.walled = walled
+        self.mine = mine
     }
 
     static func handle(_ request: [String: Any], browser: Browser, socket: AgentSocket, on connection: LineConnection) {
@@ -27,11 +33,15 @@ final class PersonWatch {
             connection.send(ToolFailure.error("agents_off", "Agents are off in Broadway"))
             return connection.close()
         }
-        if AgentPolicy.verdict(.tab, mode: browser.prefs.agentMode, rule: nil) == .ask {
+        let link = socket.link(for: request, create: false)
+        if AgentPolicy.verdict(.tab, mode: AgentLimits.mode(browser.prefs.agentMode, link: link, request: request), rule: nil) == .ask {
             connection.send(ToolFailure.error("needs_task", "This needs the person's yes, and only a connected agent can ask for it. Nothing was done."))
             return connection.close()
         }
-        let watch = PersonWatch(connection: connection, browser: browser, box: box, only: Set(request["only"] as? [String] ?? Self.kinds))
+        let watch = PersonWatch(connection: connection, browser: browser, box: box, only: Set(request["only"] as? [String] ?? Self.kinds),
+                                walled: AgentWall.walled(link) || AgentWall.walled(request), mine: link?.id)
+        watch.link = link?.id
+        watch.request = request
         let key = ObjectIdentifier(connection)
         live[key] = watch
         connection.onClose = { [previous = connection.onClose] in
@@ -60,7 +70,8 @@ final class PersonWatch {
         while running {
             try? await Task.sleep(for: Self.beat)
             guard running else { return }
-            if let last = Self.ending(open: box.open, mode: browser?.prefs.agentMode) {
+            let mode = browser.map { AgentLimits.mode($0.prefs.agentMode, link: link.flatMap { AgentLinks.shared.link($0) }, request: request) }
+            if let last = Self.ending(open: box.open, mode: mode) {
                 connection.send(last)
                 return connection.close()
             }
@@ -79,7 +90,7 @@ final class PersonWatch {
         guard let browser else { return [:] }
         var found: [String: [String: Any]] = [:]
         for row in PersonTabs.everyTab(PersonCall(noun: "", verb: "", arguments: [:], browser: browser, box: box)) {
-            guard row.onScreen || row.tab.agent else { continue }
+            guard row.onScreen || row.tab.agent, !walled || AgentWall.owns(row.tab, mine) else { continue }
             found[PersonCommands.short(row.tab.id)] = Self.tabRow(row, box: box)
         }
         return found

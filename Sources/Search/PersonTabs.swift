@@ -23,8 +23,12 @@ enum PersonTabs {
 
     static func find(_ call: PersonCall, _ named: String, allowInternal: Bool = false) throws -> PersonTab {
         let wanted = named.lowercased()
-        let found = wanted.isEmpty ? [] : everyTab(call, load: true).filter { $0.tab.id.uuidString.lowercased().hasPrefix(wanted) }
+        let walled = AgentWall.walled(call)
+        let found = wanted.isEmpty ? [] : everyTab(call, load: true).filter {
+            $0.tab.id.uuidString.lowercased().hasPrefix(wanted) && (!walled || AgentWall.owns($0.tab, call.link?.id))
+        }
         if found.count > 1 { throw PersonRefusal("ambiguous_tab", "\(named) matches \(found.count) tabs: give more of its id") }
+        if found.isEmpty, walled { throw AgentWall.tabRefusal(named) }
         guard let only = found.first else { throw PersonRefusal("no_tab", "No such tab: \(named)") }
         if only.tab.page != nil, !allowInternal { throw PersonRefusal("person_only", "Broadway internal pages are person-only. Agents can list their addresses but cannot read or act on them.") }
         if only.tab.driving { throw PersonRefusal("driving", "The person is driving that tab. Nothing was done.") }
@@ -180,6 +184,11 @@ enum PersonTabs {
             return ["space": found.name, "message": "Deleted \(found.name)"]
         },
         PersonVerb("tabs", "list", .tool) { call in
+            if AgentWall.walled(call) {
+                guard call.string("space") == nil, !call.flag("all"), !call.flag("pinned") else { throw AgentWall.listRefusal }
+                let link = call.link?.id
+                return ToolReply.data(AgentWorkTabs.listing(link, box: call.box, current: link.flatMap(AgentLinks.shared.currentTab), walled: true))
+            }
             if let link = call.link, call.flag("mine"), call.string("space") == nil, !call.flag("all"), !call.flag("pinned") {
                 return ToolReply.data(AgentWorkTabs.listing(link.id, box: call.box, current: AgentLinks.shared.currentTab(link.id)))
             }
@@ -274,7 +283,8 @@ enum PersonTabs {
             return ["id": call.browser.active.map { PersonCommands.short($0.id) } ?? "", "message": "Reopened"]
         },
         PersonVerb("tabs", "closed", .look) { call in
-            ["closed": call.browser.recentlyClosed.map { ghost in
+            if AgentWall.walled(call) { throw PersonRefusal("refused", AgentWall.closedOnly, hint: AgentWall.ownHint) }
+            return ["closed": call.browser.recentlyClosed.map { ghost in
                 ["title": call.browser.closedTitle(for: ghost), "url": AgentSecrets.shown(ghost.url), "at": PersonCommands.stamp(ghost.at)]
             }]
         },
@@ -463,7 +473,9 @@ enum PersonFolders {
         },
         PersonVerb("split", "list", .look) { call in
             let browser = call.browser
-            return ["pairs": browser.splits.filter { pairOf($0, in: browser) }.map { pair in
+            let walled = AgentWall.walled(call)
+            let own = { (id: UUID) in browser.tabs.contains { $0.id == id && AgentWall.owns($0, call.link?.id) } }
+            return ["pairs": browser.splits.filter { pairOf($0, in: browser) && (!walled || $0.tabs.allSatisfy(own)) }.map { pair in
                 ["id": PersonCommands.short(pair.id), "left": PersonCommands.short(pair.left), "right": PersonCommands.short(pair.right),
                  "axis": pair.axis.rawValue, "front": browser.activeSplit?.id == pair.id] as [String: Any]
             }]

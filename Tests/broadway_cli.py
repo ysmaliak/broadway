@@ -1249,6 +1249,10 @@ def ai_commands(base):
     no("now done", "not_found", "now", "done", "nothing")
     status = good("agents status", "agents", "status")
     check("agents status", status["switch"] is True and status["mode"] in ("auto", "ask", "bypass"), status)
+    rules = good("agents rules", "agents", "rules")
+    check("agents rules lists the rules", isinstance(rules, dict), rules)
+    actions = good("agents log", "agents", "log", "--limit", "5")
+    check("agents log reads what agents did", isinstance(actions.get("actions"), list), actions)
     connected = good("agents connect", "agents", "connect")["connected"]
     listed = good("agents list", "agents", "list")["agents"]
     check("the named agent is connected", connected["name"] == AGENT_NAME and any(row["id"] == connected["id"] and row["state"] == "connected" for row in listed), listed)
@@ -1481,7 +1485,8 @@ def the_rest(base):
 def main():
     if not os.access(BROADWAY, os.X_OK):
         sys.exit("build first: ./build.sh")
-    os.environ["BROADWAY_AGENT"] = WORLD
+    os.environ.pop("BROADWAY_AGENT", None)
+    os.environ["CLAUDE_CODE_SESSION_ID"] = WORLD
     os.environ["BROADWAY_AGENT_NAME"] = AGENT_NAME
     os.environ.pop("BROADWAY_TAB", None)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)

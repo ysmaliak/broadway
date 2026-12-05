@@ -228,7 +228,7 @@ enum PersonCode {
 
     static func askForCode(_ call: PersonCall, tab: Tab, site: String, title: String) async throws {
         let prefs = call.browser.prefs
-        switch AgentSecretPolicy.code(mode: prefs.agentMode, rule: AgentSites.shared.rule(for: site), alwaysAsk: prefs.agentsAskSignIn,
+        switch AgentSecretPolicy.code(mode: AgentLimits.mode(prefs.agentMode, call: call), rule: AgentSites.shared.rule(for: site), alwaysAsk: prefs.agentsAskSignIn,
                                       signedInLately: AgentSignInRecord.lately(call.link?.id, site: site)) {
         case .refuse:
             throw PersonRefusal("never_here", "The person never lets agents act on \(site). Leave it.")

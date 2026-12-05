@@ -183,11 +183,12 @@ final class AgentSocket {
             }
             connection.close()
         case "mcp":
+            let bot = AgentLinks.clean(request["bot"] as? String)
             let join = { [weak self, weak connection, weak browser] (client: String?) -> (UUID, MCPServer.Person)? in
                 guard let self, let connection else { return nil }
                 let held = UUID()
                 let shared = ((request["agent"] as? [String: Any])?["session"] as? String).map { !$0.isEmpty } == true
-                guard let task = self.link(for: request, create: true, connection: shared ? nil : held, name: AgentLinks.mcpName(client))?.id else { return nil }
+                guard let task = self.link(for: request, create: true, connection: shared ? nil : held, name: bot ?? AgentLinks.mcpName(client))?.id else { return nil }
                 let gone = connection.onClose
                 if !shared {
                     connection.onClose = {
@@ -217,9 +218,11 @@ final class AgentSocket {
                     return made.0
                 }
             }
-            server.named = { [weak server] client in
-                guard let task = server?.task, let name = AgentLinks.mcpName(client) else { return }
-                AgentLinks.shared.rename(task, name)
+            if bot == nil {
+                server.named = { [weak server] client in
+                    guard let task = server?.task, let name = AgentLinks.mcpName(client) else { return }
+                    AgentLinks.shared.rename(task, name)
+                }
             }
             if let wait = request["wait_person"] as? String { server.environment["BROADWAY_WAIT_PERSON"] = wait }
             box.browser = browser

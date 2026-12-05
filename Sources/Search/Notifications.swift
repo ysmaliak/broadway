@@ -78,10 +78,19 @@ final class SiteNotifications: NSObject {
     func authorize() {
         guard !Store.testing, !authorized else { return }
         authorized = true
-        UNUserNotificationCenter.current().delegate = self
+        register()
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    func register() {
+        guard !Store.testing else { return }
+        UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories(Self.categories)
+    }
+
+    static var categories: Set<UNNotificationCategory> {
         let site = UNNotificationCategory(identifier: "site", actions: [], intentIdentifiers: [], options: [.customDismissAction])
-        UNUserNotificationCenter.current().setNotificationCategories([site])
+        return Set([site] + AgentNotice.categories)
     }
 
     private var on: Bool { Shared.prefs.siteNotifications }
@@ -148,9 +157,9 @@ final class SiteNotifications: NSObject {
 
     // MARK: - posting
 
-    func post(id: String, title: String, body: String, origin: String, tag: String, info: [String: Any]) {
+    func post(id: String, title: String, body: String, origin: String, tag: String, info: [String: Any], category: String = "site") {
         guard !Store.testing else {
-            recorded.append(["title": title, "body": body, "origin": origin, "tag": tag, "kind": info["search.kind"] as? String ?? ""])
+            recorded.append(["title": title, "body": body, "origin": origin, "tag": tag, "kind": info["search.kind"] as? String ?? "", "category": category])
             return
         }
         let content = UNMutableNotificationContent()
@@ -161,7 +170,7 @@ final class SiteNotifications: NSObject {
         let url = URL(string: origin)
         content.subtitle = url.map(SiteCard.site) ?? origin
         content.threadIdentifier = origin
-        content.categoryIdentifier = "site"
+        content.categoryIdentifier = category
         content.sound = .default
         content.userInfo = info
         if let host = url?.host(), let icon = Favicons.shared.cached(for: url),
@@ -250,6 +259,7 @@ extension SiteNotifications: UNUserNotificationCenterDelegate {
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 if action == UNNotificationDismissActionIdentifier { SiteNotifications.shared.closed(info) }
+                else if [AgentNotice.approve, AgentNotice.deny].contains(action) { AgentNotice.acted(action, info) }
                 else { SiteNotifications.shared.clicked(info) }
             }
             completionHandler()

@@ -381,30 +381,33 @@ final class MCPServer {
                     self.running[key] = nil
                     AgentLinks.shared.called(caller)
                 }
+                let note = AgentActNote()
+                let batching = tool == AgentBatch.spec.name && self.batchHere
                 if let aim {
                     switch await aim(tool, arguments) {
                     case .refuse(let refused):
                         AgentTally.shared.count(counted, outcome: refused)
+                        AgentActionLog.write(counted, outcome: refused, task: self.task, note: note)
                         return answer(id, MCPServer.result(refused, tool: tool))
                     case .go(let aimed): arguments = aimed
                     }
                 }
                 var finished = false
                 let watching = token.map { self.watch($0) { finished } }
-                let outcome: ToolOutcome
-                if let noun, let person = self.person {
-                    outcome = ToolReply.asking(await person(noun, arguments), task: self.task)
-                } else if tool == AgentBatch.spec.name && self.batchHere {
-                    outcome = await self.batch(arguments)
-                } else {
+                let given = arguments
+                let outcome: ToolOutcome = await AgentActNote.$current.withValue(note) {
+                    if let noun, let person = self.person {
+                        return ToolReply.asking(await person(noun, given), task: self.task)
+                    }
+                    if batching { return await self.batch(given) }
                     let secret = tool == "type" ? (params["_meta"] as? [String: Any])?[MCPServer.secretKey] as? String : nil
-                    let given = arguments
-                    outcome = ToolReply.asking(await AgentSecretHand.$secret.withValue(secret) { await self.box.call(tool, given, task: self.task) }, task: self.task)
+                    return ToolReply.asking(await AgentSecretHand.$secret.withValue(secret) { await self.box.call(tool, given, task: self.task) }, task: self.task)
                 }
                 finished = true
                 watching?.cancel()
                 self.landed?(tool, arguments, outcome)
                 AgentTally.shared.count(counted, outcome: outcome)
+                if !batching { AgentActionLog.write(counted, outcome: outcome, task: self.task, note: note) }
                 if self.cancelled.contains(key) {
                     self.cancelled.remove(key)
                     return
@@ -427,17 +430,23 @@ final class MCPServer {
                 guard self.box.open else { return ToolFailure.error(.agentsOff, "Agents are off in Broadway") }
                 var given = step.arguments
                 if given["tab"] == nil, let shared, self.box.tools.first(where: { $0.name == step.tool })?.properties["tab"] != nil { given["tab"] = shared }
+                let note = AgentActNote()
                 if let aim = self.aim {
                     switch await aim(step.tool, given) {
                     case .refuse(let refused):
                         AgentTally.shared.count(step.tool, outcome: refused)
+                        AgentActionLog.write(step.tool, outcome: refused, task: self.task, note: note)
                         return ToolReply.wire(refused, tool: step.tool, tab: nil)
                     case .go(let aimed): given = aimed
                     }
                 }
-                let outcome = ToolReply.asking(await self.box.call(step.tool, given, task: self.task), task: self.task)
+                let aimed = given
+                let outcome = await AgentActNote.$current.withValue(note) {
+                    ToolReply.asking(await self.box.call(step.tool, aimed, task: self.task), task: self.task)
+                }
                 self.landed?(step.tool, given, outcome)
                 AgentTally.shared.count(step.tool, outcome: outcome)
+                AgentActionLog.write(step.tool, outcome: outcome, task: self.task, note: note)
                 return ToolReply.wire(outcome, tool: step.tool, tab: given["tab"] as? String)
             }
             return Self.batched(reply)

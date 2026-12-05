@@ -43,7 +43,9 @@ enum SecretInput {
         case answer(Data)
     }
 
-    static func relay(_ line: Data, environment: [String: String]) -> Relayed? {
+    static let overHTTP = "secret_env would read the environment of broadway on this Mac, so over HTTP it is refused. Nothing was typed."
+
+    static func relay(_ line: Data, environment: [String: String]?) -> Relayed? {
         guard var object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], object["method"] as? String == "tools/call",
               var params = object["params"] as? [String: Any], params["name"] as? String == "type" else { return nil }
         var meta = params["_meta"] as? [String: Any] ?? [:]
@@ -55,9 +57,9 @@ enum SecretInput {
             object["params"] = params
             return (try? JSONSerialization.data(withJSONObject: object)).map { .forward($0 + Data([0x0A])) }
         }
-        guard let value = environment[name], !value.isEmpty else {
-            let message = "secret_env \(name) is not set in the environment broadway mcp runs in, so nothing was typed"
-            let hint = "Set it where your MCP client starts broadway mcp, or run broadway type TARGET --secret-env NAME in a shell"
+        guard let environment, let value = environment[name], !value.isEmpty else {
+            let message = environment == nil ? overHTTP : "secret_env \(name) is not set in the environment broadway mcp runs in, so nothing was typed"
+            let hint = environment == nil ? sshHint : "Set it where your MCP client starts broadway mcp, or run broadway type TARGET --secret-env NAME in a shell"
             let answer: [String: Any] = ["jsonrpc": "2.0", "id": object["id"] ?? NSNull(), "result": [
                 "content": [["type": "text", "text": message + "\nhint: " + hint]], "isError": true,
                 "_meta": ["com.broadway/error": ["code": "usage", "message": message, "hint": hint, "retry_safe": true]],

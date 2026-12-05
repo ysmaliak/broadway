@@ -46,7 +46,7 @@ class Page(BaseHTTPRequestHandler):
 def broadway(*words, timeout=60, agent=None):
     env = dict(os.environ)
     if agent:
-        env["BROADWAY_AGENT"] = agent
+        env["CLAUDE_CODE_SESSION_ID"] = agent
     return subprocess.run([BROADWAY, "--world", WORLD, *[str(w) for w in words]], capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, timeout=timeout, env=env)
 
@@ -224,10 +224,10 @@ def no_window(base):
 def main():
     if not os.access(BROADWAY, os.X_OK):
         sys.exit("build first: ./build.sh")
-    os.environ["BROADWAY_AGENT"] = WORLD
-    os.environ["BROADWAY_AGENT_NAME"] = "Window Probe"
-    for name in ("BROADWAY_TAB", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+    for name in ("BROADWAY_TAB", "BROADWAY_AGENT", "CODEX_THREAD_ID"):
         os.environ.pop(name, None)
+    os.environ["CLAUDE_CODE_SESSION_ID"] = WORLD
+    os.environ["BROADWAY_AGENT_NAME"] = "Window Probe"
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}/"

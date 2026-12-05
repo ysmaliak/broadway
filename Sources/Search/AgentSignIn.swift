@@ -152,7 +152,7 @@ enum PersonSignIn {
         let found = await call.box.signInAccounts(for: place, onePassword: prefs.onePassword)
         let missedHint = found.late ? onePasswordHint : handHint
         let named = account.map { name in found.kept.filter { $0.user == name } } ?? found.kept
-        let mode = prefs.agentMode
+        let mode = AgentLimits.mode(prefs.agentMode, call: call)
         let always = prefs.agentsAskSignIn
         if !always, named.count == 1, mode == .bypass || (mode == .auto && named[0].item == nil && AgentSignIns.shared.covers(named[0].user, site: site)) {
             return try await signIn(call, tab: tab, kept: named[0], place: place, told: true)
