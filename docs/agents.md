@@ -190,6 +190,7 @@ An agent on another machine uses Broadway over ssh: `ssh mac broadway open URL`.
 
 - **Files cross as bytes.** `shot --out -`, `shot --tiles --out -` (a tar stream), `pdf --out -` and `downloads get ID --out -` write to standard output, and `upload TARGET --stdin NAME` reads the file from standard input. A secret is piped the same way, into `type TARGET --secret-stdin`.
 - **MCP.** `ssh mac broadway mcp` is the server command. The session lasts as long as the connection, and a new connection from the same machine takes back tabs that were spared.
+- **MCP over HTTP.** `broadway agents listen on` serves MCP on the tailnet at `http://ADDRESS:2929/mcp`, and each bot connects with a token of its own from `broadway agents token create NAME`. The token's name is the agent's name and identity. A call takes milliseconds instead of seconds. [remote.md](remote.md) has the setup, what differs over HTTP and how the Mac stays awake.
 - **A forwarded socket.** With `ssh -L` to `broadway.sock` and `BROADWAY_SOCKET` set, the `broadway` program runs on the agent's machine. Broadway tells such a connection from a local one by its origin, sends files across in pieces (25 MB at most), and answers with paths on the agent's machine.
 - **Who is asking.** The first question from a session says who signed the program that asked, read from the connection itself and never from what the program says.
 - **Only its own tabs.** An agent from another machine never sees the person's tabs (see [What an agent sees of the person's tabs](#what-an-agent-sees-of-the-persons-tabs)).

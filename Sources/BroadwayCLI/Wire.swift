@@ -57,6 +57,10 @@ final class Link {
         watched = false
     }
 
+    func endless() {
+        limit = nil
+    }
+
     static func alive(_ socket: String, within seconds: Double) -> Bool {
         guard let ping = Link(path: socket) else { return false }
         defer { close(ping.fd) }

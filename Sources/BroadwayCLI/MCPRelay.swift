@@ -13,11 +13,42 @@ struct FileIdentity: Equatable {
     }
 }
 
+final class HeldSocket {
+    private let lock = NSLock()
+    private var fd: Int32
+
+    init(_ fd: Int32) {
+        self.fd = fd
+    }
+
+    func use(_ work: (Int32) -> Bool) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard fd >= 0 else { return false }
+        return work(fd)
+    }
+
+    func shut() {
+        lock.lock()
+        defer { lock.unlock() }
+        if fd >= 0 { _ = shutdown(fd, SHUT_RDWR) }
+    }
+
+    func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        if fd >= 0 { Darwin.close(fd) }
+        fd = -1
+    }
+}
+
 final class AppLink {
     let send: (Data) -> Bool
+    let close: () -> Void
 
-    init(send: @escaping (Data) -> Bool) {
+    init(send: @escaping (Data) -> Bool, close: @escaping () -> Void = {}) {
         self.send = send
+        self.close = close
     }
 }
 
@@ -42,6 +73,9 @@ public final class MCPRelay {
     private var swallow: String?
     var reopen: (() -> AppLink?)?
     var session: String?
+    var overHTTP = false
+    var lost: ((AppLink) -> Void)?
+    private var shut = false
 
     init(path: String, arguments: [String], output: @escaping (Data) -> Void) {
         self.path = path
@@ -89,33 +123,89 @@ public final class MCPRelay {
         lock.unlock()
     }
 
+    var linked: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return app != nil
+    }
+
     func toApp(_ line: Data) -> Bool {
         lock.lock()
         let now = app
+        let closed = shut
         lock.unlock()
-        if let now, now.send(line) { return true }
-        if let now { gone(now) }
-        guard let fresh = reopen?() else {
+        if closed {
             unavailable(line)
             return true
         }
-        lock.lock()
-        app = fresh
-        swallow = hello == nil ? nil : helloID
-        lock.unlock()
-        if let hello { _ = fresh.send(hello) }
-        if let ready { _ = fresh.send(ready) }
+        if let now, now.send(line) { return true }
+        if let now { gone(now) }
+        let greeting = Self.method(line).method == "initialize"
+        guard let fresh = reconnect(replay: !greeting) else {
+            unavailable(line)
+            return true
+        }
         if fresh.send(line) { return true }
         gone(fresh)
         unavailable(line)
         return true
     }
 
+    private func reconnect(replay: Bool = true) -> AppLink? {
+        guard let fresh = reopen?() else { return nil }
+        lock.lock()
+        app = fresh
+        swallow = hello == nil || !replay ? nil : helloID
+        let said = replay ? hello : nil
+        let begun = replay ? ready : nil
+        lock.unlock()
+        if let said { _ = fresh.send(said) }
+        if let begun { _ = fresh.send(begun) }
+        return fresh
+    }
+
+    @discardableResult
+    func revive() -> Bool {
+        lock.lock()
+        let waiting = app == nil && !shut && hello != nil
+        lock.unlock()
+        guard waiting, reconnect() != nil else { return false }
+        write(Self.listChanged)
+        return true
+    }
+
+    func close() {
+        lock.lock()
+        shut = true
+        let now = app
+        app = nil
+        lock.unlock()
+        now?.close()
+    }
+
+    static let versions = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
+    static let notOpen = "Broadway isn't open on this Mac yet. Its tools come once it opens."
+
+    func alone(_ object: [String: Any]) -> [String: Any]? {
+        switch object["method"] as? String {
+        case "initialize":
+            let asked = (object["params"] as? [String: Any])?["protocolVersion"] as? String ?? ""
+            let version = Self.versions.contains(asked) ? asked : Self.versions[Self.versions.count - 1]
+            return ["protocolVersion": version, "capabilities": ["tools": ["listChanged": true]],
+                    "serverInfo": ["name": "broadway-browser", "version": Setup.version(binary: path) ?? "dev"], "instructions": Self.notOpen]
+        case "ping": return [:]
+        case "tools/list": return ["tools": [[String: Any]]()]
+        default: return nil
+        }
+    }
+
     func unavailable(_ line: Data) {
         guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], let id = object["id"] else { return }
         let message = "Broadway isn't running. Ask the person to open it, then try again."
         let answer: [String: Any]
-        if object["method"] as? String == "tools/call" {
+        if overHTTP, let result = alone(object) {
+            answer = ["jsonrpc": "2.0", "id": id, "result": result]
+        } else if object["method"] as? String == "tools/call" {
             answer = ["jsonrpc": "2.0", "id": id, "result": [
                 "content": [["type": "text", "text": message]], "isError": true,
                 "_meta": ["com.broadway/error": ["code": "not_running", "message": message, "retry_safe": true]],
@@ -166,7 +256,26 @@ public final class MCPRelay {
         return ["content": [["type": "text", "text": body]], "isError": outcome.error != nil, "_meta": meta]
     }
 
-    static func script(_ arguments: [String: Any], session: String?, place: Place, binary: String) -> [String: Any] {
+    static let farUpload = "Over HTTP, upload can't give a site files from this Mac, so nothing was attached"
+    static let farUploadHint = "Over ssh, send the file along: ssh mac broadway upload TARGET --stdin NAME < FILE"
+
+    static func farError() -> [String: Any] {
+        ["code": "refused", "message": farUpload, "hint": farUploadHint, "retry_safe": false]
+    }
+
+    static func farRefusal(_ line: Data) -> Data? {
+        guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], object["method"] as? String == "tools/call",
+              let params = object["params"] as? [String: Any], let name = params["name"] as? String else { return nil }
+        let steps = (params["arguments"] as? [String: Any])?["steps"] as? [[String: Any]] ?? []
+        guard name == "upload" || name == "batch" && steps.contains(where: { $0["tool"] as? String == "upload" }) else { return nil }
+        let answer: [String: Any] = ["jsonrpc": "2.0", "id": object["id"] ?? NSNull(), "result": [
+            "content": [["type": "text", "text": farUpload + "\nhint: " + farUploadHint]], "isError": true,
+            "_meta": ["com.broadway/error": farError()],
+        ] as [String: Any]]
+        return (try? JSONSerialization.data(withJSONObject: answer)).map { $0 + Data([0x0A]) }
+    }
+
+    static func script(_ arguments: [String: Any], session: String?, place: Place, binary: String, http: Bool = false) -> [String: Any] {
         guard let code = (arguments["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty else {
             var outcome = ScriptRun.Outcome()
             outcome.error = ["code": "usage", "message": "run needs code", "retry_safe": true]
@@ -180,6 +289,7 @@ public final class MCPRelay {
         var website = false
         let outcome = ScriptRun.run(code: code, outputLimit: limit, timeout: timeout) { name, words in
             sent += 1
+            if http, name == "upload" { return ["ok": false, "error": farError()] }
             if catalog == nil {
                 if let link = place.connect(), link.send(["op": "tools"]), let commands = link.object()?["commands"] as? [[String: Any]] {
                     catalog = Catalog(commands)
@@ -200,8 +310,14 @@ public final class MCPRelay {
             } catch {
                 return ["ok": false, "error": ["code": "failed", "message": "That step couldn't be read", "retry_safe": true]]
             }
-            var agent = Context.agent
-            if let session { agent = agent.filter { ["cwd", "folder", "space"].contains($0.key) }.merging(["id": session]) { _, new in new } }
+            var agent: [String: Any]
+            if http {
+                guard let session else { return ["ok": false, "error": ["code": "not_running", "message": "Broadway isn't running", "retry_safe": true]] }
+                agent = ["id": session]
+            } else {
+                agent = Context.agent
+                if let session { agent = agent.filter { ["cwd", "folder", "space"].contains($0.key) }.merging(["id": session]) { _, new in new } }
+            }
             guard let link = place.connect(),
                   link.send(["op": "call", "tool": step["tool"] as? String ?? name, "arguments": step["arguments"] ?? [:], "agent": agent, "cli": Setup.version(binary: binary) ?? "dev"]),
                   let reply = link.object() else {
@@ -216,13 +332,20 @@ public final class MCPRelay {
 
     func take(_ line: Data, toApp: (Data) -> Bool) -> Bool {
         let (method, id) = Self.method(line)
+        lock.lock()
         if method == "initialize" {
             hello = line
             helloID = id
         }
         if method == "notifications/initialized" { ready = line }
+        let greeted = hello != nil
+        lock.unlock()
         if handedOver { return send(line) }
-        if method == "tools/call", hello != nil, replaced, handOver() { return send(line) }
+        if method == "tools/call", greeted, !overHTTP, replaced, handOver() { return send(line) }
+        if overHTTP, let refused = Self.farRefusal(line) {
+            write(refused)
+            return true
+        }
         if method == "tools/list", let id, runs != nil {
             lock.lock()
             listings.insert(id)
@@ -239,13 +362,53 @@ public final class MCPRelay {
             }.start()
             return true
         }
-        switch SecretInput.relay(line, environment: ProcessInfo.processInfo.environment) {
+        switch SecretInput.relay(line, environment: overHTTP ? nil : ProcessInfo.processInfo.environment) {
         case .forward(let fixed): return toApp(fixed)
         case .answer(let said):
             write(said)
             return true
         case nil: return toApp(line)
         }
+    }
+
+    static func make(hello: [String: Any], place: Place, binary: String, overHTTP: Bool, output: @escaping (Data) -> Void) -> MCPRelay {
+        let relay = MCPRelay(path: binary, arguments: Array(CommandLine.arguments.dropFirst()), output: output)
+        relay.overHTTP = overHTTP
+        relay.runs = { [weak relay] arguments, answer in answer(script(arguments, session: relay?.session, place: place, binary: binary, http: overHTTP)) }
+        relay.reopen = { [weak relay] in
+            guard let relay, let fresh = place.connect() else { return nil }
+            return relay.join(fresh, hello: hello, patience: overHTTP ? 10 : nil)
+        }
+        return relay
+    }
+
+    func join(_ link: Link, hello: [String: Any], patience: Double? = nil) -> AppLink? {
+        link.watched = false
+        if let patience { link.patience(patience) }
+        guard link.send(hello), let greeting = link.object(), greeting["mcp"] as? Bool == true else {
+            Darwin.close(link.fd)
+            return nil
+        }
+        link.endless()
+        lock.lock()
+        session = greeting["link"] as? String
+        lock.unlock()
+        return listen(link)
+    }
+
+    func listen(_ link: Link) -> AppLink {
+        let held = HeldSocket(link.fd)
+        let app = AppLink(send: { data in held.use { _ in link.sendRaw(data) } }, close: { held.shut() })
+        Thread { [weak self] in
+            while let raw = link.line() {
+                guard let self, let out = self.fromApp(raw) else { continue }
+                self.write(out + Data([0x0A]))
+            }
+            self?.gone(app)
+            self?.lost?(app)
+            held.close()
+        }.start()
+        return app
     }
 
     private func send(_ line: Data) -> Bool {
@@ -300,39 +463,13 @@ public final class MCPRelay {
 
     static func run(_ words: [String], context: Context) throws -> Exit {
         if words.contains("--task") { throw BroadwayCommand.noTasks }
-        if !words.isEmpty { throw Failure.usage("mcp takes no options") }
+        if !words.isEmpty { throw Failure.usage("mcp takes no options here", hint: "broadway mcp --listen serves it over HTTP") }
         var hello: [String: Any] = ["op": "mcp", "agent": Context.agent]
         if let wait = context.environment["BROADWAY_WAIT_PERSON"] { hello["wait_person"] = wait }
         let link = try context.connection()
-        link.watched = false
-        link.send(hello)
-        guard let greeting = link.object(), greeting["mcp"] as? Bool == true else {
-            throw Failure("failed", "Broadway wouldn't take the connection")
-        }
-        let relay = MCPRelay(path: context.binary, arguments: Array(CommandLine.arguments.dropFirst())) { context.console.raw($0) }
-        relay.session = greeting["link"] as? String
-        let place = context.place
-        let binary = context.binary
-        relay.runs = { [weak relay] arguments, answer in answer(script(arguments, session: relay?.session, place: place, binary: binary)) }
-        func attach(_ link: Link) -> AppLink {
-            let app = AppLink { link.sendRaw($0) }
-            Thread { [weak relay] in
-                while let raw = link.line() {
-                    guard let relay, let out = relay.fromApp(raw) else { continue }
-                    relay.write(out + Data([0x0A]))
-                }
-                relay?.gone(app)
-            }.start()
-            return app
-        }
-        relay.attach(attach(link))
-        relay.reopen = { [weak relay] in
-            guard let fresh = context.place.connect() else { return nil }
-            fresh.watched = false
-            guard fresh.send(hello), let again = fresh.object(), again["mcp"] as? Bool == true else { return nil }
-            relay?.session = again["link"] as? String
-            return attach(fresh)
-        }
+        let relay = make(hello: hello, place: context.place, binary: context.binary, overHTTP: false) { context.console.raw($0) }
+        guard let app = relay.join(link, hello: hello) else { throw Failure("failed", "Broadway wouldn't take the connection") }
+        relay.attach(app)
         let asks = FileHandle.standardInput
         var kept = Data()
         while true {
