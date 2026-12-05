@@ -51,11 +51,11 @@ public enum Setup {
     Run `broadway guide` before the first browser step. It is short and always matches the installed Broadway.
 
         broadway open https://example.com    # a tab of your own. go URL moves it
-        broadway click "Sign in"             # by words or @ref, answers with what changed
+        broadway click "Sign in"             # by words or @ref, says what changed
         broadway find Checkout               # refs by words, not a whole snapshot
         broadway snapshot --since            # only what changed
-        broadway batch 'click Add' 'click Pay'   # steps you know, in one call
-        broadway agents done --summary "…"   # always, at the end. --keep gives your tabs to the person
+        broadway batch 'click Add' 'click Pay'   # known steps in one call
+        broadway agents done --summary "…"   # always, at the end. --keep hands your tabs over
 
     Never run broadway tabs. Keep the ids open gives you. A session with no command for 20 minutes ends, and its tabs close.
 
