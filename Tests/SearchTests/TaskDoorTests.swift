@@ -127,10 +127,11 @@ final class TaskDoorTests {
     }
 
     @Test func theSameBotOverSSHHasTheSameIdentity() throws {
-        let over = AgentLinks.shared.join(.named("Courier"), name: "Courier")
+        let over = try #require(socket.link(for: ["op": "tabs", "agent": ["id": "Courier", "remote": true]], create: true))
         made.append(over.id)
 
         #expect(over.identity == "courier")
+        #expect(over.key == .named("courier"))
     }
 
     @Test func aClientStillNamesAnAgentWithoutAToken() async throws {

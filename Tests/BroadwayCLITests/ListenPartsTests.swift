@@ -100,6 +100,44 @@ final class ListenPartsTests {
         #expect(busy?.code == "in_use")
     }
 
+    @Test func aBotOverSSHSaysItsNameAsItsAgentID() {
+        let said = AgentAncestor.request(environment: ["BROADWAY_AGENT": "Courier", "SSH_CONNECTION": "192.0.2.5 50000 192.0.2.9 22"], name: nil, agent: nil, walk: { nil })
+
+        #expect(said["id"] as? String == "Courier")
+        #expect(ListenSession.hello(bot: "Courier")["bot"] as? String == "Courier")
+    }
+
+    @Test func aHeldSocketWaitsForItsWriterBeforeClosingAndRefusesAfter() throws {
+        var pair: [Int32] = [0, 0]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        var quiet: Int32 = 1
+        setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &quiet, socklen_t(MemoryLayout<Int32>.size))
+        let held = HeldSocket(pair[0])
+        let writing = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        var wrote = true
+        Thread {
+            wrote = held.use { fd in
+                writing.signal()
+                var buffer = [UInt8](repeating: 1, count: 1 << 20)
+                return Darwin.write(fd, &buffer, buffer.count) == buffer.count
+            }
+            finished.signal()
+        }.start()
+        writing.wait()
+        Thread.sleep(forTimeInterval: 0.2)
+
+        held.close()
+        let ended = finished.wait(timeout: .now() + 2)
+        let after = held.use { _ in true }
+        close(pair[1])
+
+        #expect(ended == .success)
+        #expect(!wrote)
+        #expect(!after)
+        #expect(!held.open)
+    }
+
     @Test func aRequestIsReadWholeOrWaitedFor() throws {
         var buffer = Data("POST /mcp?x=1 HTTP/1.1\r\nContent-Length: 4\r\nAuthorization: Bearer abc\r\n\r\nab".utf8)
 

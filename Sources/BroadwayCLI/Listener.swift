@@ -52,13 +52,14 @@ final class Listener {
     static let mostConnections = 64
     static let mostSessions = 64
     static let mostPerBot = 8
-    static let firstWait: TimeInterval = 10
 
     let place: Place
     let binary: String
     let book: TokenBook
     let throttle = Throttle()
     let spot: ListenSpot
+    var firstWait: TimeInterval = 10
+    var greetingWait: TimeInterval = 10
     var log: (String) -> Void = { _ in }
     private let fd: Int32
     private let lock = NSLock()
@@ -182,7 +183,7 @@ final class Listener {
 
     func serve(_ connection: HTTPConnection) {
         while !isStopped {
-            switch connection.next(idle: connection.trusted ? 300 : Self.firstWait) {
+            switch connection.next(idle: connection.trusted ? 300 : firstWait) {
             case .closed:
                 return
             case .bad(let status):
@@ -293,8 +294,9 @@ final class Listener {
         let id = AgentTokens.base64url(AgentTokens.secureBytes(24))
         let place = self.place
         let binary = self.binary
+        let greeting = greetingWait
         let session = ListenSession(id: id, bot: bot.name, hash: bot.hash) { output in
-            MCPRelay.make(hello: ListenSession.hello(bot: bot.name), place: place, binary: binary, overHTTP: true, output: output)
+            MCPRelay.make(hello: ListenSession.hello(bot: bot.name), place: place, binary: binary, overHTTP: true, patience: greeting, output: output)
         }
         lock.lock()
         sessions[id] = session

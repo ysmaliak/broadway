@@ -230,6 +230,34 @@ final class ListenServerTests {
         #expect(kept.status == 200)
     }
 
+    @Test func aConnectionThatSaysNothingIsClosedSoon() throws {
+        world.listener.firstWait = 0.3
+        let silent = try world.caller()
+        let began = Date()
+
+        let reply = silent.reply()
+
+        #expect(reply == nil)
+        #expect(Date().timeIntervalSince(began) < 3)
+    }
+
+    @Test func aBroadwayThatNeverGreetsIsGivenUpOnAndTheCallSaysNotRunning() throws {
+        world.app.silent = true
+        world.listener.greetingWait = 0.3
+        let token = try world.tokens.create("Courier")
+        let caller = try world.caller()
+        let session = try #require(world.open(caller, token: token))
+        let began = Date()
+
+        caller.send("POST", token: token, session: session, body: call(2, "tabs"), accept: "application/json")
+        let reply = try #require(caller.reply())
+
+        let error = ((reply.json?["result"] as? [String: Any])?["_meta"] as? [String: Any])?["com.broadway/error"] as? [String: Any]
+        #expect(error?["code"] as? String == "not_running")
+        #expect(Date().timeIntervalSince(began) < 3)
+        #expect(world.app.hellos.count >= 1)
+    }
+
     @Test func aCallInFlightWhenBroadwayQuitsAnswersNotRunning() throws {
         let token = try world.tokens.create("Courier")
         let caller = try world.caller()
