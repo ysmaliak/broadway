@@ -1030,6 +1030,7 @@ final class BrowserToolbox: AgentToolbox {
         if KnowledgeTools.offered.contains(name), let known = KnowledgeTools.call(name, arguments) { return known }
         switch name {
         case "tabs":
+            if AgentWall.walled(task) { return AgentWall.listRefused }
             if let refused = await gate(.tab, tab: nil, site: nil, task: task, quote: "Your open tabs", said: "It wants") { return refused }
             return .json(["tabs": visible.map { describe($0.tab, $0.browser) }])
         case "open": return await openTab(arguments, task: task)

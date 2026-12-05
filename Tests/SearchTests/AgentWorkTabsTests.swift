@@ -57,7 +57,7 @@ final class AgentWorkTabsTests {
     }
 
     private func session(_ name: String = "Claude Code") -> UUID {
-        let link = AgentLinks.shared.join(.named(UUID().uuidString), name: name)
+        let link = AgentLinks.shared.join(.named("session:\(UUID().uuidString)"), name: name)
         TaskLedger.shared.open(link.id, title: name)
         made.append(link.id)
         return link.id

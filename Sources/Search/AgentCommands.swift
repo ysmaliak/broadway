@@ -524,6 +524,29 @@ extension AgentSocket {
     }
 
     func target(_ named: String?, browser: Browser, link: UUID? = nil, reads: Bool = true) async -> Result<String, TabRefusal> {
+        guard AgentWall.walled(link) else { return await reach(named, browser: browser, link: link, reads: reads) }
+        let notYours = TabRefusal(code: "not_yours", message: AgentWall.notYours(named ?? ""), hint: AgentWall.ownHint)
+        if named?.lowercased() == "front" { return .failure(TabRefusal(code: "refused", message: AgentWall.ownOnly, hint: AgentWall.ownHint)) }
+        if let named, AgentWorkTabs.named(named, link: link, in: box).map({ owns(AgentWorkTabs.short($0.id), link: link) }) != true {
+            let wanted = String(named.lowercased().prefix(8))
+            let own = AgentWorkTabs.tabs(of: link, in: box).map { AgentWorkTabs.short($0.tab.id) }.filter { !wanted.isEmpty && $0.hasPrefix(wanted) }
+            if own.count > 1 { return .failure(TabRefusal(code: "ambiguous_tab", message: "\(named) fits \(own.count) of your tabs: give more of its id")) }
+            if let only = own.first { return .success(only) }
+        }
+        let found = await reach(named, browser: browser, link: link, reads: false)
+        switch found {
+        case .success(let id) where owns(id, link: link):
+            return found
+        case .success:
+            return .failure(named == nil ? TabRefusal(code: "no_tab", message: AgentWall.noTab) : notYours)
+        case .failure(let refused) where ["no_tab", "ambiguous_tab"].contains(refused.code) && named != nil:
+            return .failure(notYours)
+        case .failure:
+            return found
+        }
+    }
+
+    private func reach(_ named: String?, browser: Browser, link: UUID?, reads: Bool) async -> Result<String, TabRefusal> {
         let tabs = box.tabIDs
         let front = (Browsers.forAgents ?? browser).active.map { String($0.id.uuidString.prefix(8)).lowercased() }
         if let named {

@@ -146,7 +146,7 @@ enum PersonCommands {
             var rows: [[String: Any]] = []
             switch call.string("of") {
             case "space": rows = call.browser.spaces.map { ["value": $0.name, "about": "space"] }
-            case "tab": rows = PersonTabs.everyTab(call).map { ["value": short($0.tab.id), "about": $0.tab.title] }
+            case "tab": rows = PersonTabs.everyTab(call).filter { !AgentWall.walled(call) || AgentWall.owns($0.tab, call.link?.id) }.map { ["value": short($0.tab.id), "about": $0.tab.title] }
             case "setting": rows = SettingsIndex.items.map { ["value": $0.id, "about": $0.title] }
             case "shortcut": rows = PersonSettings.commands.map { ["value": $0.id, "about": $0.title] }
             case "folder": rows = call.browser.tabGroups.map { ["value": $0.name, "about": "folder"] }

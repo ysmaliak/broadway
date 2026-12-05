@@ -139,7 +139,7 @@ enum Nouns {
             Verb("space show [space]", "Say which space is on screen, or go to one", examples: ["broadway space", "broadway space Work"]),
         ]),
         Noun("tabs", "The open tabs", group: "Spaces and tabs", [
-            Verb("tabs list [--space NAME] [--all] [--pinned]", "List the open tabs", about: "For an agent with a session: its own tabs, the current one marked, then how many the person has. --all lists every tab in every space. Private windows are not listed.",
+            Verb("tabs list [--space NAME] [--all] [--pinned]", "List the open tabs", about: "For an agent with a session: its own tabs, the current one marked, then how many the person has. --all lists every tab in every space. An agent with a name, or from another machine, sees only its own tabs. Private windows are not listed.",
                  examples: ["broadway tabs", "broadway tabs --all", "broadway tabs --space Work --json"], columns: ["id", "space", "title", "url"]),
             Verb("tabs show <tab>", "Everything about one tab"),
             Verb("tabs new [url] [--space NAME] [--folder NAME] [--front]", "Open a tab of the person's own", about: "Unlike broadway open, this is the person's tab: it stays in history", examples: ["broadway tabs new https://example.com --space Work"]),

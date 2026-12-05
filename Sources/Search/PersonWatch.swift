@@ -10,14 +10,18 @@ final class PersonWatch {
     private weak var browser: Browser?
     private let box: BrowserToolbox
     private let only: Set<String>
+    private let walled: Bool
+    private let mine: UUID?
     private var seen: [String: [String: [String: Any]]] = [:]
     private var running = true
 
-    private init(connection: LineConnection, browser: Browser, box: BrowserToolbox, only: Set<String>) {
+    private init(connection: LineConnection, browser: Browser, box: BrowserToolbox, only: Set<String>, walled: Bool = false, mine: UUID? = nil) {
         self.connection = connection
         self.browser = browser
         self.box = box
         self.only = only
+        self.walled = walled
+        self.mine = mine
     }
 
     static func handle(_ request: [String: Any], browser: Browser, socket: AgentSocket, on connection: LineConnection) {
@@ -31,7 +35,9 @@ final class PersonWatch {
             connection.send(ToolFailure.error("needs_task", "This needs the person's yes, and only a connected agent can ask for it. Nothing was done."))
             return connection.close()
         }
-        let watch = PersonWatch(connection: connection, browser: browser, box: box, only: Set(request["only"] as? [String] ?? Self.kinds))
+        let link = socket.link(for: request, create: false)
+        let watch = PersonWatch(connection: connection, browser: browser, box: box, only: Set(request["only"] as? [String] ?? Self.kinds),
+                                walled: AgentWall.walled(link) || AgentWall.walled(request), mine: link?.id)
         let key = ObjectIdentifier(connection)
         live[key] = watch
         connection.onClose = { [previous = connection.onClose] in
@@ -79,7 +85,7 @@ final class PersonWatch {
         guard let browser else { return [:] }
         var found: [String: [String: Any]] = [:]
         for row in PersonTabs.everyTab(PersonCall(noun: "", verb: "", arguments: [:], browser: browser, box: box)) {
-            guard row.onScreen || row.tab.agent else { continue }
+            guard row.onScreen || row.tab.agent, !walled || AgentWall.owns(row.tab, mine) else { continue }
             found[PersonCommands.short(row.tab.id)] = Self.tabRow(row, box: box)
         }
         return found
