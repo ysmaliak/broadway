@@ -33,7 +33,7 @@ public enum Setup {
     static let closing = "# <<< broadway <<<"
     static let mark = "written by broadway setup"
 
-    static let guideVersion = "0.6"
+    static let guideVersion = "0.7"
     static let codexToolTimeout = 900
 
     static let skill = """
@@ -42,7 +42,7 @@ public enum Setup {
     description: >
       Broadway is the person's own web browser on this Mac, signed in to their sites, driven with the broadway
       command. Use it for anything on the web: opening and reading pages, filling forms, clicking through
-      sites, screenshots, their open tabs and browsing history. Broadway itself is set up through the command
+      sites, screenshots and browsing history. Broadway itself is set up through the command
       too: settings, shortcuts, spaces, live folders. Run broadway guide first.
     managed-by: \(mark)
     broadway-guide: \(guideVersion)
@@ -50,12 +50,14 @@ public enum Setup {
 
     Run `broadway guide` before the first browser step. It is short and always matches the installed Broadway.
 
-        broadway open https://example.com     # a tab of your own. go URL moves the tab you are in
-        broadway click "Sign in"              # by words or @ref, answers with what changed
-        broadway agents done --keep           # instead, to give the person your tabs after one yes
-        broadway agents done --summary "…"    # always, at the end. It closes your tabs
+        broadway open https://example.com    # a tab of your own. go URL moves it
+        broadway click "Sign in"             # by words or @ref, answers with what changed
+        broadway find Checkout               # refs by words, not a whole snapshot
+        broadway snapshot --since            # only what changed
+        broadway batch 'click Add' 'click Pay'   # steps you know, in one call
+        broadway agents done --summary "…"   # always, at the end. --keep gives your tabs to the person
 
-    A session left 20 minutes without a command ends by itself and its tabs close.
+    Never run broadway tabs. Keep the ids open gives you. A session with no command for 20 minutes ends, and its tabs close.
 
     """
 
