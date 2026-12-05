@@ -219,6 +219,7 @@ Each code is set where the failure happens. `retry_safe` true means nothing land
 | `page_reloaded` | the page stopped answering, so Broadway ended its process and loaded its address again | no |
 | `page_too_large` | the page used too much memory, so Broadway ended its process and left it stopped | no |
 | `question_open`, `too_many_questions` | in `ask`: the session's question still waits, six were asked in the last hour | yes |
+| `site_refused` | the person's rule for this agent, or for sessions from another machine, keeps it off the host. Nobody is asked | yes |
 | `session_ended` | your session ended, by `agents done`, its hook or 20 minutes without a command, and the tab you named closed or is the person's now | yes |
 | `no_answer`, `failed` | the page didn't answer, anything else | no for actions |
 
@@ -420,12 +421,15 @@ Some things only the person can do, in Broadway. `extensions private`, `shields 
 | `replies stop ID` | A | |
 | `now list` | R | the rows under Now |
 | `now done ID` | A | |
-| `agents status` | R | the switch, the mode, the site rules (`sign_in` for a site where the person lets an agent sign in without asking, with no account named) and this agent's session |
+| `agents status` | R | the switch, the mode, the site rules (`sign_in` for a site where the person lets an agent sign in without asking, with no account named), this agent's session, and in `rule` the rule that applies to it and the mode it works in |
 | `agents connect [--name TEXT]` | – | start this agent's session |
 | `agents list` | – | connected and finished sessions |
 | `agents done [--summary TEXT] [--failed] [--keep]` | – | end this agent's session with a line for the person. Its tabs close, in every space. The one the person is looking at becomes theirs, `--keep` gives them all after one yes from the person, and a tab with a form not sent, a download, sound or a window still open closes once that is over or becomes the person's after 20 minutes. `--close` is accepted and changes nothing |
 | `agents idle [--summary TEXT] [--hook AGENT]` | – | say this agent's turn is over: its card reads finished until its next command. Its tabs stay, until 20 minutes without a command end the session and close them. `--hook claude` or `--hook codex` reads a Stop or SessionEnd hook event on stdin, never starts Broadway, prints nothing and exits 0 |
 | `agents disconnect [ID] [--summary TEXT] [--failed]` | –, A | end this session, or another agent's (A). Its tabs close as with `agents done` |
+| `agents rules` | – | the rules for each agent: a ceiling on the mode and the hosts it may or may not reach (see [agents.md](agents.md#rules-for-each-agent)) |
+| `agents rules set NAME\|--remote [--mode ask\|auto\|bypass] [--allow HOSTS] [--deny HOSTS]`, `agents rules clear NAME\|--remote` | P | write the whole rule for an agent, or for every session from another machine with no rule of its own, or remove it. Hosts are split by commas and cover their subdomains. It runs at once in the person's own terminal, asks the person from an agent's session, Bypass included, and is refused from another machine |
+| `agents log [--agent NAME] [--since WHEN] [--limit N]` | – | one line for each agent action, newest last, read from the file on this Mac, so it works with Broadway closed. `--since` takes `30m`, `2h`, `1d` or a date. Over MCP an agent gets its own session's lines only |
 | `approvals list` | R | what waits for the person. Nothing here can answer one |
 
 ## Who may do what
@@ -442,7 +446,7 @@ A shell can't be told apart from a coding agent, so a command never assumes a pe
 | – | the agent's own session | refused | runs | runs | runs |
 | O | open | runs | runs | runs | runs |
 
-A site marked Never Here refuses every command on it. A site marked Always Here runs everything except paying and giving access to an account. Using the Mac outside the browser always asks. A tab the person is driving is never touched.
+A site marked Never Here refuses every command on it. An agent's own rule can lower its mode and keep it to some hosts or off others (see [agents.md](agents.md#rules-for-each-agent)). A site marked Always Here runs everything except paying and giving access to an account. Using the Mac outside the browser always asks. A tab the person is driving is never touched.
 
 AppleScript reads the address and title of tabs only while View › Developer › Allow Scripts to Drive Broadway is on, whatever the agents switch and mode say. It never lists a private tab.
 

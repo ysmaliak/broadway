@@ -3,7 +3,7 @@ import Combine
 import Foundation
 import Observation
 
-enum AgentMode: String, CaseIterable {
+enum AgentMode: String, CaseIterable, Codable {
     case ask, auto, bypass
 
     var title: String {

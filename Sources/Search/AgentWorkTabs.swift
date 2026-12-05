@@ -542,7 +542,8 @@ extension Browser {
         let site = AgentSites.site(of: url)
         let task = opener.agentTask
         let rule = AgentSites.shared.rule(for: site)
-        let refused = AgentPolicy.verdict(.tab, mode: prefs.agentMode, rule: rule) == .refuse
+        let refused = AgentPolicy.verdict(.tab, mode: AgentLimits.mode(prefs.agentMode, task: task), rule: rule) == .refuse
+            || AgentLimits.refusal(url, task: task) != nil
         if refused {
             AgentWorkTabs.note(opener, blocked: site ?? url?.host() ?? "that site")
             return nil

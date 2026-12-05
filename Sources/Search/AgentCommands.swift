@@ -194,6 +194,7 @@ enum ToolCode: String, CaseIterable {
     case questionOpen = "question_open"
     case tooManyQuestions = "too_many_questions"
     case sessionEnded = "session_ended"
+    case siteRefused = "site_refused"
 
     var mayHaveLanded: Bool {
         switch self {
@@ -256,6 +257,7 @@ enum ToolCode: String, CaseIterable {
         case .questionOpen: "Wait for the answer to the question you already asked"
         case .tooManyQuestions: "Go on with what you already know, or wait before you ask again"
         case .sessionEnded: "Open the page again with broadway open URL"
+        case .siteRefused: "Leave it and work on another site. broadway agents status shows the rule for you."
         }
     }
 }
@@ -448,7 +450,7 @@ extension AgentSocket {
                                               data: AgentCatalog.versions(request)))
             return connection.close()
         }
-        let link = self.link(for: request, create: name == "open" || name == "tab" || spec.properties["tab"] != nil, rejoin: true)?.id
+        let link = self.link(for: request, create: name == "open" || name == "tab" || spec.properties["tab"] != nil || PersonGive.remote(request), rejoin: true)?.id
         let secret = name == "type" ? request["secret"] as? String : nil
         clock?.add("session")
         let work = Task { @MainActor in
@@ -502,8 +504,12 @@ extension AgentSocket {
     }
 
     func perform(_ name: String, spec: ToolSpec, arguments given: [String: Any], browser: Browser, link: UUID?, preferred: String? = nil) async -> [String: Any] {
-        let said = await session(name, given, task: link, browser: browser, preferred: preferred)
+        let note = AgentActNote()
+        let said = await AgentActNote.$current.withValue(note) {
+            await session(name, given, task: link, browser: browser, preferred: preferred)
+        }
         AgentTally.shared.count(name, outcome: said.outcome)
+        AgentActionLog.write(name, outcome: said.outcome, task: link, note: note)
         let wired = ToolReply.wire(said.outcome, tool: name, tab: said.used)
         AgentClock.mark("wire")
         return wired
