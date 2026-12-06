@@ -128,7 +128,8 @@ def main():
     if grown:
         print("Broadway code carries no comments, docstrings or # noqa (CONTRIBUTING.md, Rules of the code). "
               "Delete them: say it with a name (a type, a function, a test), and put the why in the commit message. "
-              "Tests/comments-baseline.txt lists what older files may keep, and it only ever shrinks.")
+              "Tests/comments-baseline.txt lists what older files may keep, and it only ever shrinks. "
+              "A file moved or split keeps the comments it already had: move its line in the list with it.")
     if stale:
         print(f"Tests/comments-baseline.txt allows more than {', '.join(sorted(stale)[:8])} now hold. "
               "Run python3 Tests/no_comments.py --shrink to lower it.")
