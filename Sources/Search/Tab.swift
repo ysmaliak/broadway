@@ -428,7 +428,7 @@ final class Tab: Identifiable {
             let name = address.lastPathComponent.trimmingCharacters(in: CharacterSet(charactersIn: "/."))
             return name.first.map { String($0).uppercased() } ?? "•"
         }
-        let host = address?.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
+        let host = Address.withoutWWW(address?.host() ?? "")
         return host.first.map { String($0).uppercased() } ?? "•"
     }
 
@@ -918,7 +918,7 @@ final class Tab: Identifiable {
         if let name, !name.isEmpty { return name }
         if let page { return page.title }
         if popup, let host = address?.host(), !host.isEmpty {
-            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            return Address.withoutWWW(host)
         }
         switch heading {
         case .title(let text): return trimWords.map { SearchFolders.strip(text, words: $0) } ?? text

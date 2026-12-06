@@ -109,7 +109,7 @@ enum CodexRollout {
             case "web.search":
                 let action = item["action"] as? [String: Any]
                 if let page = (action?["url"] as? String).flatMap(URL.init(string:))?.host() {
-                    return "Reading \(PageIndex.bare(page.lowercased()))"
+                    return "Reading \(Address.withoutWWW(page.lowercased()))"
                 }
                 return "Searching the web"
             case "clock.sleep": return "Waiting"

@@ -428,7 +428,7 @@ enum PersonAsk {
 
     static func host(_ address: String?) -> String? {
         guard let address, let host = URL(string: address)?.host() else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return Address.withoutWWW(host)
     }
 
     static func count(_ number: Int, _ one: String, _ many: String) -> String {

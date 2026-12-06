@@ -8,7 +8,7 @@ enum LiveLinks {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let named = parts.host?.lowercased(), !named.isEmpty else { return nil }
-        let bare = LinkRouter.withoutWWW(named)
+        let bare = Address.withoutWWW(named)
         var host = kind == .subscriptions && videoHosts.contains(bare) ? "youtube.com" : bare
         if let port = parts.port { host += ":\(port)" }
         let path = parts.path.split(separator: "/").map(String.init)

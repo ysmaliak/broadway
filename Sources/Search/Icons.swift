@@ -242,7 +242,8 @@ final class Favicons {
         load()
         let key = "\(Favicons.dark) \(shy) \(site) \(page ?? "")"
         if let known = lookups[key] { return known }
-        let other = site.hasPrefix("www.") ? String(site.dropFirst(4)) : "www." + site
+        let bare = Address.withoutWWW(site)
+        let other = bare == site ? "www." + site : bare
         let found = nearest(site, page: page, shy: shy) ?? nearest(other, page: page, shy: shy)
         lookups[key] = found
         return found

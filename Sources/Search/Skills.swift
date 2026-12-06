@@ -16,12 +16,12 @@ struct Skill: Identifiable, Equatable, Sendable {
 
     func serves(_ url: URL?) -> Bool {
         guard let url, let host = url.host()?.lowercased() else { return false }
-        return sites.contains { Skill.matches($0, host: PageIndex.bare(host), path: url.path) }
+        return sites.contains { Skill.matches($0, host: Address.withoutWWW(host), path: url.path) }
     }
 
     static func matches(_ site: String, host: String, path: String) -> Bool {
         let parts = site.lowercased().split(separator: "/", maxSplits: 1).map(String.init)
-        guard let wanted = parts.first.map(PageIndex.bare), host == wanted || host.hasSuffix("." + wanted) else { return false }
+        guard let wanted = parts.first.map(Address.withoutWWW), host == wanted || host.hasSuffix("." + wanted) else { return false }
         return parts.count < 2 || path.lowercased().hasPrefix("/" + parts[1])
     }
 

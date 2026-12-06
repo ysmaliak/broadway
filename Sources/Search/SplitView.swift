@@ -584,7 +584,7 @@ final class PaneLayersView: NSView {
         question?.width = width
         var host: String?
         if paired, !focused, hovered || browser.folded, let name = tab.address?.host(), !tab.isBlank {
-            host = name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
+            host = Address.withoutWWW(name)
         }
         whose.show(host, animated: animated)
         setAccessibilityLabel(tab.label.isEmpty ? "New Tab" : tab.label)

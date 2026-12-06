@@ -142,7 +142,7 @@ enum OnePassword {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let found = url.host()?.lowercased(), !found.isEmpty
         else { return nil }
-        let host = found.hasPrefix("www.") ? String(found.dropFirst(4)) : found
+        let host = Address.withoutWWW(found)
         return (host, SentSignIn.port(of: url), scheme == "http")
     }
 

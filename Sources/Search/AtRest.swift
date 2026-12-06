@@ -80,7 +80,7 @@ struct AtRest: Equatable {
             guard let raw = url.host(percentEncoded: false), !raw.isEmpty else { return nil }
             let ascii = Hosts.ascii(raw)
             let ip = Hosts.isAddress(ascii)
-            let bare = !ip && ascii.hasPrefix("www.") && ascii.split(separator: ".").count > 2 ? String(ascii.dropFirst(4)) : ascii
+            let bare = !ip && ascii.split(separator: ".").count > 2 ? Address.withoutWWW(ascii) : ascii
             let domain = ip ? bare : Registrable.domain(of: bare, isSuffix: isSuffix)
             let shown = Hosts.display(bare)
             // The same labels, as shown: the registrable part is the last
