@@ -39,9 +39,16 @@ One problem per issue. An idea is welcome too: say what you are trying to do, no
 
 ## Rules of the code
 
-These are checked by `Tests/fast.sh` or by review.
+| Rule | Enforced by |
+| --- | --- |
+| No code comments, docstrings or `# noqa` | `Tests/no_comments.py`, run by `NoCommentsTests` in `Tests/fast.sh`. A file fails once it holds more comment lines than `Tests/comments-baseline.txt` allows, and a new file is allowed none |
+| Tests without structure markers | Review |
+| Wording people read | `Tests/copy_lint.py`, run by `CopyLintTests` in `Tests/fast.sh` |
+| Invented data only | `Tests/public_tree.py`, run by `PublicTreeTests` in `Tests/fast.sh` |
+| No requests to real services from a test | Review |
+| Windows, menus and popovers stay native | Review |
 
-- **No code comments.** New code carries no comments and no doc comments. The name of a type, a function or a test says what it does. The older code still has many comments, most of them from Search. Leave them, but don't add new ones. Put the reasons for a change in its commit message or pull request.
+- **No code comments.** New code carries no comments and no doc comments. The name of a type, a function or a test says what it does. The older code still has many comments, most of them from Search. Leave them, but don't add new ones. Put the reasons for a change in its commit message or pull request. `Tests/comments-baseline.txt` lists what each older file may keep. It only shrinks: after deleting comments, run `python3 Tests/no_comments.py --shrink`, and never raise a number by hand. A file you move or split keeps the comments it already had, so move its line in the list with it.
 - **Tests without structure markers.** No `// Given`, `// When` or `// Then`. A test is short, its name is a sentence that says what holds, and blank lines separate setting up, acting and checking.
 - **Wording people read.** `Tests/copy_lint.py` checks every string in `Sources/`. A single sentence takes no full stop, and several sentences keep theirs. No semicolons, no em dashes between words, no exclamation marks, no three typed dots (`…` only when the command asks for more before it acts), no "please", no "successfully", no "(s)". Plain words.
 - **Invented data only.** Tests and fixtures use made-up people, `example.com` addresses, the team id `ABCDE12345` and paths under `/Users/someone`. No real names, accounts, repositories, tickets or keys. `Tests/public_tree.py` fails on home folder paths, real email addresses, signing identities, team ids and anything shaped like a key.
