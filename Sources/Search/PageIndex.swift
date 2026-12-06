@@ -123,7 +123,7 @@ final class PageIndex: @unchecked Sendable {
             var committed = false
             defer { if !committed { _ = exec(db, "ROLLBACK") } }
             let known = rows(db, "SELECT id FROM pages WHERE key = ?", [.text(key)]) { sqlite3_column_int64($0, 0) }.first
-            let host = Self.bare(url.host()?.lowercased() ?? "")
+            let host = Address.withoutWWW(url.host()?.lowercased() ?? "")
             let id: Int64
             if let known {
                 guard run(db, "DELETE FROM passages WHERE rowid = ?", [.int(known)]),
@@ -293,10 +293,6 @@ final class PageIndex: @unchecked Sendable {
 
     static func squeezed(_ text: String) -> String {
         String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(mostCharacters))
-    }
-
-    static func bare(_ host: String) -> String {
-        host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
     private static func deleteFiles(of file: URL) {

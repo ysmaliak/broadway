@@ -177,7 +177,7 @@ enum VideoSpeed {
     static func site(of url: URL?) -> String? {
         guard let url, ["http", "https"].contains(url.scheme?.lowercased()),
               let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return Address.withoutWWW(host)
     }
 
     static func tidy(_ rate: Double) -> Double? {

@@ -735,7 +735,7 @@ enum AgentLinkState: Equatable {
     }
 
     static func phrase(_ acting: String, host: String?) -> String {
-        guard let host = host.flatMap({ $0.isEmpty ? nil : PageIndex.bare($0.lowercased()) }) else { return acting }
+        guard let host = host.flatMap({ $0.isEmpty ? nil : Address.withoutWWW($0.lowercased()) }) else { return acting }
         switch acting {
         case "Reading", "Opening", "Scrolling": return "\(acting) \(host)"
         case "Looking": return "Looking at \(host)"

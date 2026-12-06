@@ -165,7 +165,7 @@ final class History {
         let address = Address.editable(shownURL)
         let searchable = stripped(address)
         let host = (shownURL.host()?.lowercased() ?? "")
-        let bareHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let bareHost = Address.withoutWWW(host)
         let path = shownURL.path()
         return PageText(
             address: address,
@@ -180,7 +180,7 @@ final class History {
         for scheme in ["https://", "http://"] where text.hasPrefix(scheme) {
             text = String(text.dropFirst(scheme.count))
         }
-        if text.hasPrefix("www.") { text = String(text.dropFirst(4)) }
+        text = Address.withoutWWW(text)
         return text
     }
 
@@ -522,7 +522,7 @@ final class History {
     }
 
     func forget(site host: String) {
-        let bare = PageIndex.bare(host.lowercased())
+        let bare = Address.withoutWWW(host.lowercased())
         for key in visits.keys {
             guard let site = pageText[key]?.host, site == bare || site.hasSuffix("." + bare) else { continue }
             forget(key)
@@ -625,7 +625,7 @@ final class History {
 
     func visits(to sites: [String]) -> [String: Int] {
         let wanted = sites.map { site -> (site: String, host: String, path: String) in
-            let bare = site.lowercased().hasPrefix("www.") ? String(site.lowercased().dropFirst(4)) : site.lowercased()
+            let bare = Address.withoutWWW(site.lowercased())
             let host = bare.split(separator: "/", maxSplits: 1).first.map(String.init) ?? bare
             return (site, host, String(bare.dropFirst(host.count)))
         }
@@ -680,8 +680,8 @@ final class History {
         if option.key.lowercased().hasPrefix("www."),
            var parts = URLComponents(url: option.url, resolvingAgainstBaseURL: false),
            let host = parts.host, host.lowercased().hasPrefix("www.") {
-            parts.host = String(host.dropFirst(4))
-            if let bare = parts.url { found.append((String(option.key.dropFirst(4)), identity(for: bare))) }
+            parts.host = Address.withoutWWW(host)
+            if let bare = parts.url { found.append((Address.withoutWWW(option.key), identity(for: bare))) }
         }
         return found
     }
@@ -800,7 +800,7 @@ final class History {
                   !(url.path().isEmpty || url.path() == "/"),
                   let home = homepage(of: url)
             else { continue }
-            let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            let bare = Address.withoutWWW(host)
             doors[bare, default: [:]][identity(for: home), default: 0] += visit.count
         }
         for (key, credit) in visits {

@@ -225,7 +225,7 @@ extension BrowserToolbox {
     func siteNote(_ tab: Tab, task: UUID?) -> String? {
         guard let url = tab.pageAddress, let host = url.host()?.lowercased(),
               let skill = siteNotes(url).first else { return nil }
-        let key = "\(task?.uuidString ?? "-") \(PageIndex.bare(host))"
+        let key = "\(task?.uuidString ?? "-") \(Address.withoutWWW(host))"
         guard !notesTold.contains(key) else { return nil }
         notesTold.insert(key)
         return skill.id

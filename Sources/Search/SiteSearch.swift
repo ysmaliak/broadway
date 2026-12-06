@@ -110,7 +110,7 @@ enum SiteSearch {
         let spaced = word.contains(" ")
         func names(_ site: SearchSite) -> [String] {
             if spaced { return site.name.contains(" ") ? [site.name.lowercased()] : [] }
-            let host = site.host.hasPrefix("www.") ? String(site.host.dropFirst(4)) : site.host
+            let host = Address.withoutWWW(site.host)
             return [site.name.lowercased().replacingOccurrences(of: " ", with: ""), host] + site.aliases
         }
         struct Found { let site: SearchSite; let length: Int; let whole: Bool; let builtIn: Bool }

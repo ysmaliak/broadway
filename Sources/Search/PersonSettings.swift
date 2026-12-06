@@ -551,7 +551,7 @@ enum PersonSettings {
         },
         PersonVerb("shields", "on", .arrange) { call in
             let typed = try call.need("host").lowercased().trimmingCharacters(in: .whitespaces)
-            let host = typed.hasPrefix("www.") ? String(typed.dropFirst(4)) : typed
+            let host = Address.withoutWWW(typed)
             guard Shield.shared.isPaused(on: host) else { return ["site": host, "message": "Already on for \(host)"] }
             Shield.shared.pause(host, false)
             return ["site": host, "message": "On for \(host)"]

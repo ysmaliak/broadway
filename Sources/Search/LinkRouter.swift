@@ -304,7 +304,7 @@ enum LinkRouter {
     static func bare(_ url: URL) -> String? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
-        var text = withoutWWW(host)
+        var text = Address.withoutWWW(host)
         if let port = parts.port { text += ":\(port)" }
         text += parts.percentEncodedPath
         if let query = parts.percentEncodedQuery { text += "?" + query }
@@ -316,7 +316,7 @@ enum LinkRouter {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = text.range(of: "://") { text = String(text[range.upperBound...]) }
         let cut = text.firstIndex { "/?#".contains($0) } ?? text.endIndex
-        let head = withoutWWW(text[..<cut].lowercased())
+        let head = Address.withoutWWW(text[..<cut].lowercased())
         return head + text[cut...]
     }
 
@@ -324,11 +324,7 @@ enum LinkRouter {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let range = text.range(of: "://") { text = String(text[range.upperBound...]) }
         if let cut = text.firstIndex(where: { "/?#:".contains($0) }) { text = String(text[..<cut]) }
-        return keepsWWW ? text : withoutWWW(text)
-    }
-
-    static func withoutWWW(_ host: String) -> String {
-        host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return keepsWWW ? text : Address.withoutWWW(text)
     }
 
     static func wildcard(_ pattern: String) -> NSRegularExpression? {
@@ -479,7 +475,7 @@ enum LinkUnwrap {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let full = parts.host?.lowercased() else { return nil }
-        let host = LinkRouter.withoutWWW(full)
+        let host = Address.withoutWWW(full)
         let path = parts.path
         let found: (keys: [String], name: String)? = if google(host), path == "/url" {
             (["q", "url"], "a Google")

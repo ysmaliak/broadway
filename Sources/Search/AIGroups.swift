@@ -29,7 +29,7 @@ struct AIGroupTab: Equatable, Sendable {
         let words = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return nil }
         var host = found.lowercased()
-        if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+        host = Address.withoutWWW(host)
         var path = url.path(percentEncoded: false)
         if path == "/" { path = "" }
         let named = by.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isWhitespace).joined(separator: " ")

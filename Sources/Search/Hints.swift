@@ -141,7 +141,7 @@ enum Hints {
     static func samePage(_ one: URL, _ other: URL) -> Bool {
         func parts(_ url: URL) -> [String] {
             var host = (url.host ?? "").lowercased()
-            if host.hasPrefix("www.") { host.removeFirst(4) }
+            host = Address.withoutWWW(host)
             var path = url.path
             while path.hasSuffix("/") { path.removeLast() }
             return [host, path, url.query ?? ""]

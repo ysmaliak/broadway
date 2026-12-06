@@ -134,7 +134,7 @@ enum Address {
     /// with the parts nobody reads taken off.
     static func pretty(_ url: URL) -> String {
         guard let host = url.host() else { return url.absoluteString }
-        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let bare = withoutWWW(host)
         let path = url.path()
         return path.isEmpty || path == "/" ? bare : bare + path
     }
