@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct WithoutWWWTests {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    private static let byHand = try! NSRegularExpression(pattern: #"hasPrefix\("www\."\)[^\n]*(\n[^\n]*){0,3}?(dropFirst|removeFirst)\(4\)|replacingOccurrences\(of: "www\."#)
+    private static let byHand = try! NSRegularExpression(pattern: #"hasPrefix\("www\."\)[^\n]*(\n[^\n]*){0,3}?(dropFirst|removeFirst)\((4|"www\."\.count)\)|replacingOccurrences\(of: "www\."|trimmingPrefix\("www\."\)|(dropFirst|removeFirst)\("www\."\.count\)"#)
 
     static func dropsWWWByHand(_ text: String) -> [Int] {
         byHand.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
@@ -34,12 +34,16 @@ struct WithoutWWWTests {
         let statement = "if host.hasPrefix(\"www.\") {\n    host.removeFirst(4)\n}"
         let replaced = "let host = url.host()?.replacingOccurrences(of: \"www.\", with: \"\") ?? \"\""
         let spread = "if key.hasPrefix(\"www.\"),\n   let host = parts.host {\n    parts.host = String(host.dropFirst(4))\n}"
+        let trimmed = "let bare = String(host.trimmingPrefix(\"www.\"))"
+        let counted = "let bare = host.hasPrefix(\"www.\") ? String(host.dropFirst(\"www.\".count)) : host"
         let punycode = "let decoded = Punycode.decode(String(label.dropFirst(4)))"
 
         #expect(Self.dropsWWWByHand(ternary) == [1])
         #expect(Self.dropsWWWByHand(statement) == [1])
         #expect(Self.dropsWWWByHand(replaced) == [1])
         #expect(Self.dropsWWWByHand("let x = 1\n" + spread) == [2])
+        #expect(Self.dropsWWWByHand(trimmed) == [1])
+        #expect(Self.dropsWWWByHand(counted) == [1])
         #expect(Self.dropsWWWByHand(punycode).isEmpty)
         #expect(Self.dropsWWWByHand("let bare = Address.withoutWWW(host)").isEmpty)
     }
