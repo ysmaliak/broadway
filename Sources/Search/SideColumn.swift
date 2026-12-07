@@ -15,6 +15,7 @@ final class SideColumnView: NSView, KitHoverHush {
         didSet {
             guard away != oldValue else { return }
             if away { browser.hoverCards.quiet() }
+            if !away, browser.editingGroupID != nil { pages.live.needsLayout = true }
             KitHoverView.settle(in: self)
         }
     }

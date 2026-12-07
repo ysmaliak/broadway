@@ -1,0 +1,151 @@
+import AppKit
+import Testing
+@testable import Search
+
+@Suite(.sharedWorld, .timeLimit(.minutes(5)))
+@MainActor
+final class FolderRenameTests {
+    private var browsers: [Browser] = []
+    private var windows: [NSWindow] = []
+    private var restorePreferences: (() -> Void)?
+    private var activationPolicy: NSApplication.ActivationPolicy?
+
+    init() {
+        addTeardownBlock { await self.tearDown() }
+    }
+
+    private func tearDown() async {
+        for browser in browsers { ContentView.forget(browser) }
+        for window in windows { window.contentView = nil; window.close() }
+        for browser in browsers { browser.closeAll() }
+        restorePreferences?()
+        if let activationPolicy { NSApp.setActivationPolicy(activationPolicy) }
+        windows.removeAll()
+        browsers.removeAll()
+    }
+
+    @Test func aNameTypedIntoAFolderInTheOpenColumnIsKept() async throws {
+        let (browser, folder, window) = try await scene()
+
+        browser.editingGroupID = folder
+        await settle(window)
+        try type("Trip", in: window, browser: browser)
+
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip")
+        #expect(browser.editingGroupID == nil)
+    }
+
+    @Test func aNameTypedIntoAFolderInThePeekingColumnIsKept() async throws {
+        let (browser, folder, window) = try await scene()
+        browser.folded = true
+        await settle(window)
+        browser.peek(true)
+        await settle(window)
+
+        browser.editingGroupID = folder
+        await settle(window)
+        let fields = all(FolderEditField.self, in: window)
+        try type("Trip", in: window, browser: browser)
+
+        #expect(fields.count == 1)
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip")
+        #expect(browser.editingGroupID == nil)
+    }
+
+    @Test func aRenameStartedWhileTheColumnIsFoldedAwayBringsItOut() async throws {
+        let (browser, folder, window) = try await scene()
+        browser.folded = true
+        await settle(window)
+        #expect(!browser.peeking)
+
+        browser.editingGroupID = folder
+        await settle(window)
+        let peeked = browser.peeking
+        let fields = all(FolderEditField.self, in: window)
+        try type("Trip", in: window, browser: browser)
+
+        #expect(peeked)
+        #expect(fields.count == 1)
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip")
+        #expect(browser.editingGroupID == nil)
+    }
+
+    private func scene() async throws -> (Browser, UUID, NSWindow) {
+        let browser = makeBrowser(count: 6)
+        let tabs = browser.tabs
+        let folder = browser.addTabGroup(containing: tabs[1])
+        for tab in tabs[2...3] { browser.move(tab, toGroup: folder) }
+        browser.editingGroupID = nil
+        browser.select(tabs[5])
+        let window = makeWindow(browser)
+        await settle(window)
+        return (browser, folder, window)
+    }
+
+    private func type(_ text: String, in window: NSWindow, browser: Browser) throws {
+        for character in text + "\r" {
+            let chars = String(character)
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                isARepeat: false, keyCode: chars == "\r" ? 36 : 0
+            ))
+            if let hook = ContentView.keyHooks[ObjectIdentifier(browser)], hook(event) == nil { continue }
+            window.sendEvent(event)
+        }
+    }
+
+    private func all<T: NSView>(_ type: T.Type, in window: NSWindow) -> [T] {
+        guard let root = window.contentView else { return [] }
+        return all(type, in: root)
+    }
+
+    private func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+        view.subviews.flatMap { sub -> [T] in ((sub as? T).map { [$0] } ?? []) + all(type, in: sub) }
+    }
+
+    private func settle(_ window: NSWindow) async {
+        for _ in 0..<6 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    private func makeBrowser(count: Int) -> Browser {
+        _ = NSApplication.shared
+        activationPolicy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.prohibited)
+        let prefs = Shared.prefs
+        if restorePreferences == nil {
+            let previous = (prefs.splitView, prefs.usesSpaces, prefs.sharesPins, prefs.sideWidth)
+            restorePreferences = { (prefs.splitView, prefs.usesSpaces, prefs.sharesPins, prefs.sideWidth) = previous }
+        }
+        prefs.splitView = false
+        prefs.usesSpaces = false
+        prefs.sharesPins = false
+        prefs.sideWidth = 258
+        let browser = Browser(record: WindowRecord())
+        browser.closeAll()
+        let space = Space(id: UUID(), name: "Rename fixture", colour: 0, sharesSignIns: true)
+        browser.spaces = [space]
+        browser.spaceID = space.id
+        browsers.append(browser)
+        for index in 0..<count {
+            browser.newTab()
+            browser.tabs.last?.restore(url: URL(string: "about:blank#row-\(index)")!, title: "row \(index)")
+        }
+        return browser
+    }
+
+    private func makeWindow(_ browser: Browser) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: 700),
+                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = ContentView(browser: browser)
+        window.orderFrontRegardless()
+        windows.append(window)
+        return window
+    }
+}

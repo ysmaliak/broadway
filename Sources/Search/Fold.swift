@@ -82,6 +82,7 @@ final class Fold: NSView {
         var right: Bool
         var columnWidth: CGFloat
         var editing: Tab.ID?
+        var naming: UUID?
         var bookmarksOpen: Bool
     }
 
@@ -149,7 +150,7 @@ final class Fold: NSView {
         let prefs = browser.prefs
         return Seen(folded: browser.folded, out: browser.columnPeek.out, right: prefs.sidePosition == .right,
                     columnWidth: prefs.columnWidth,
-                    editing: browser.editingTab, bookmarksOpen: browser.bookmarksOpen)
+                    editing: browser.editingTab, naming: browser.editingGroupID, bookmarksOpen: browser.bookmarksOpen)
     }
 
     private func changed() {
@@ -180,6 +181,8 @@ final class Fold: NSView {
             needsLayout = true
         }
         if was.editing != nil, now.editing == nil, !inside, browser.peeking { peek(false) }
+        if now.folded, let naming = now.naming, naming != was.naming { peek(true) }
+        if was.naming != nil, now.naming == nil, !inside, browser.peeking { peek(false) }
         if was.bookmarksOpen, !now.bookmarksOpen, !inside, browser.peeking { peek(false) }
     }
 
@@ -198,8 +201,12 @@ final class Fold: NSView {
         card = nil
     }
 
+    private var naming: Bool {
+        (window?.firstResponder as? NSText)?.delegate is FolderEditField
+    }
+
     private var holding: Bool {
-        if browser.bookmarksOpen || browser.downloadsOpen { return true }
+        if browser.bookmarksOpen || browser.downloadsOpen || naming { return true }
         if Extensions.shared.menuOpen { return true }
         return false
     }

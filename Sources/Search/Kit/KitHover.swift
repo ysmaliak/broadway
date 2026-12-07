@@ -47,9 +47,12 @@ class KitHoverView: NSView {
         }
     }
 
+    var hushedAbove: Bool {
+        sequence(first: superview, next: { $0?.superview }).contains { ($0 as? KitHoverHush)?.hushesHover == true }
+    }
+
     private var hushed: Bool {
-        if isHiddenOrHasHiddenAncestor { return true }
-        return sequence(first: superview, next: { $0?.superview }).contains { ($0 as? KitHoverHush)?.hushesHover == true }
+        isHiddenOrHasHiddenAncestor || hushedAbove
     }
 
     func settleHover() {

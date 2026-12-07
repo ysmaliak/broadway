@@ -686,7 +686,7 @@ final class GroupHeadingView: KitHoverView {
             made.removeFromSuperview()
             status = nil
         }
-        let editing = browser.editingGroupID == group.id
+        let editing = browser.editingGroupID == group.id && !hushedAbove
         if editing, field == nil {
             let made = FolderEditField()
             let opened = group.name
