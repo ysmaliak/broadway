@@ -240,8 +240,8 @@ final class AgentMemoryStore {
             for (index, raw) in file.text.components(separatedBy: .newlines).enumerated() {
                 let line = raw.trimmingCharacters(in: .whitespaces)
                 if line.isEmpty || line.hasPrefix("#") || line.lowercased().hasPrefix("folder:") { continue }
-                let lowered = line.lowercased()
-                let score = wanted.filter { lowered.contains($0) }.count
+                let said = Set(AgentMemory.words(line))
+                let score = wanted.filter { said.contains($0) }.count
                 if score > 0 { hits.append(AgentMemoryHit(file: file, line: index + 1, text: line, score: score)) }
             }
         }

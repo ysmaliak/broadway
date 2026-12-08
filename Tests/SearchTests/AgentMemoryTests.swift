@@ -148,6 +148,24 @@ final class AgentMemoryTests {
         #expect(!none.close)
     }
 
+    @Test func searchMatchesWholeWordsOnly() throws {
+        let who = AgentMemoryWho(name: "Courier", folder: "/tmp/made-up/Trip")
+        try store.add("The application form takes a week", to: .agent, who: who, at: at)
+        try store.add("The cat sits on the mat", to: .agent, who: who, at: at)
+        let files = store.visible(for: who)
+
+        let cat = store.search("cat", in: files)
+        let form = store.search("form week", in: files)
+        let part = store.search("app", in: files)
+
+        #expect(cat.hits.map(\.text).allSatisfy { $0.contains("cat sits") })
+        #expect(cat.hits.count == 1)
+        #expect(!cat.close)
+        #expect(form.hits.count == 1)
+        #expect(form.hits.first?.text.contains("application form") == true)
+        #expect(part.hits.isEmpty)
+    }
+
     @Test func anEditKeepsWhatAnAgentAddedMeanwhile() {
         let opened = "# Courier\n\n- one\n"
         let now = opened + "- two\n"
