@@ -54,6 +54,12 @@ enum BenchAgentCard {
                   let quoted = try? String(data: JSONSerialization.data(withJSONObject: [title]), encoding: .utf8)
             else { return answer(["error": "agentcard retitle TAB TITLE"]) }
             tab.web.evaluateJavaScript("document.title = \(quoted)[0]") { _, _ in }
+        case "watch":
+            browser.watchAgents(focus: found()?.id)
+        case "unwatch":
+            AgentPreviewer.shared.close()
+        case "watchpress":
+            guard let index = request["index"] as? Int, AgentPreviewer.shared.benchPress(index) else { return answer(["error": "agentcard watchpress INDEX"]) }
         case "closetab":
             guard let tab = agentTab(request, sessions()) else { return answer(["error": "agentcard closetab TAB"]) }
             browser.closeAgentTab(tab)
@@ -171,7 +177,7 @@ enum BenchAgentCard {
                     "tabs": session.tabs.map { $0.id.uuidString }]
         }
         var said: [String: Any] = ["agents": agents, "folded": AgentsFolds.shared.folded, "reduced": Motion.reduced,
-                                   "active": browser.activeID?.uuidString ?? ""]
+                                   "active": browser.activeID?.uuidString ?? "", "watch": AgentPreviewer.shared.benchState]
         if let card = AgentChrome.bench(browser)["card"] { said["card"] = card }
         if let window = browser.window ?? Links.window, let content = window.contentView {
             func box(_ view: NSView) -> [Double] {

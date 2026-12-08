@@ -240,6 +240,23 @@ final class AgentSpacesTests {
         #expect(AgentLinks.shared.places.learned("/Users/sam/code/app") == home)
     }
 
+    @Test func watchTabsLeadsTheSessionMenuAndWatchAgentsListsTheCardsTabs() {
+        let both = link("Both", in: work)
+        let report = page("Report", in: work, for: both)
+        let deck = page("Deck", in: work, for: both)
+        let mail = page("Mail", in: home, for: both)
+        rows([page("Notes", in: work), report, deck], [page("Music", in: home), mail])
+        browser.switchSpace(to: work)
+
+        let menu = browser.agentMenu(card[0])
+        let whole = browser.watchMenu()
+        let watched = browser.watchedAgents.filter { made.contains($0.session) }
+
+        #expect(menu?.items.first?.title == "Watch Tabs")
+        #expect(whole?.items.map(\.title) == ["Watch Agents"])
+        #expect(watched.map(\.tabs) == [[report.id, deck.id]])
+    }
+
     @Test func theSessionMenuMovesItsTabsToAnotherSpaceAndTeachesTheFolder() {
         let places = AgentLinks.shared.places
         AgentLinks.shared.places = AgentPlaces(store: nil)
