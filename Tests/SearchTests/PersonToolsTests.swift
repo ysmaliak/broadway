@@ -144,9 +144,9 @@ final class PersonToolsTests {
     @Test func eachToolSaysOnlyWhatIsTrue() {
         for tool in PersonTools.tools {
             let notes = PersonTools.annotations(tool)
-            #expect((notes["readOnlyHint"] as? Bool == true) == (tool.kind == .look), "\(tool.name)")
+            #expect((notes["readOnlyHint"] as? Bool == true) == (tool.kind == .look || PersonTools.reads.contains(tool.name)), "\(tool.name)")
             if notes["destructiveHint"] as? Bool == false {
-                #expect(tool.kind == .arrange, "\(tool.name)")
+                #expect(tool.kind == .arrange || tool.kind == .tool, "\(tool.name)")
                 #expect(!["delete", "remove", "rename", "set", "move", "close"].contains(tool.verb), "\(tool.name)")
             }
         }

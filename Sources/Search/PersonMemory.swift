@@ -52,7 +52,7 @@ enum PersonMemory {
         }
     }
 
-    static let empty = "No memory yet. Keep a note with broadway memory add \"TEXT\""
+    static let empty = "No memory yet. To keep a note, run broadway memory add with its text."
 
     static let verbs: [PersonVerb] = [
         PersonVerb("memory", "show", .tool) { call in

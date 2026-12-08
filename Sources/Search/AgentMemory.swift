@@ -28,7 +28,7 @@ struct AgentMemoryFile: Identifiable, Equatable {
 
     var row: [String: Any] {
         var found: [String: Any] = ["scope": scope.rawValue, "name": name, "notes": entries, "bytes": bytes, "path": url.path,
-                                    "updated": PersonCommands.stamp(modified)]
+                                    "updated": modified.map { ISO8601DateFormatter().string(from: $0) } ?? ""]
         if let folder { found["folder"] = folder }
         return found
     }
@@ -96,17 +96,17 @@ enum AgentMemory {
     }
 
     static func entry(_ text: String, by author: String?, at date: Date) -> String {
-        let stamp = stampFormat.string(from: date)
+        let stamp = stamp(date)
         guard let author, !author.isEmpty else { return "- \(stamp) · \(text)" }
         return "- \(stamp) · \(clean(author)): \(text)"
     }
 
-    static let stampFormat: DateFormatter = {
+    static func stamp(_ date: Date) -> String {
         let made = DateFormatter()
         made.locale = Locale(identifier: "en_US_POSIX")
         made.dateFormat = "yyyy-MM-dd HH:mm"
-        return made
-    }()
+        return made.string(from: date)
+    }
 
     static func header(_ scope: AgentMemoryScope, name: String, folder: String?) -> String {
         switch scope {

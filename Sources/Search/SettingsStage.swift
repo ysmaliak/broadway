@@ -95,6 +95,7 @@ enum SettingsStageMap {
         ("mini.", .spot(.side)),
         ("agents.link.", .spot(.agents)),
         ("agents.hook", .rest),
+        ("agents.memory", .spot(.agents)),
         ("agents.site.", .spot(.page)),
         ("agents.signIn.", .spot(.page)),
         ("shield.paused.", .spot(.page)),

@@ -1,8 +1,8 @@
 import AppKit
 
 @MainActor
-enum MemoryWords {
-    static let footer = "Notes agents keep for later, as Markdown files on this Mac. Agents read and add to them with broadway memory, and nothing leaves this Mac."
+enum AgentMemoryWords {
+    static let about = "Notes agents keep for later, in Markdown files that stay on this Mac"
     static let edit = "Edit…"
     static let reveal = "Show in Finder"
 
@@ -45,22 +45,22 @@ extension SettingsPageView {
     func memory() {
         let store = AgentMemoryStore.shared
         shape { [store.revision] as [AnyHashable] }
-        section("Memory", footer: MemoryWords.footer) {
+        section("Memory") {
             for file in store.all {
-                let edit = button(MemoryWords.edit) { [weak self] in MemorySheet.show(file.url, store: store, over: self?.window) }
-                edit.kitAccess(id: "settings.memory.edit.\(file.scope.rawValue).\(file.url.deletingPathExtension().lastPathComponent)", label: "Edit \(MemoryWords.title(file))")
-                _ = line(MemoryWords.title(file), MemoryWords.detail(file), symbol: MemoryWords.symbol(file.scope),
+                let edit = button(AgentMemoryWords.edit) { [weak self] in AgentMemorySheet.show(file.url, store: store, over: self?.window) }
+                edit.kitAccess(id: "settings.memory.edit.\(file.scope.rawValue).\(file.url.deletingPathExtension().lastPathComponent)", label: "Edit \(AgentMemoryWords.title(file))")
+                _ = line(AgentMemoryWords.title(file), AgentMemoryWords.detail(file), symbol: AgentMemoryWords.symbol(file.scope),
                          id: "agents.memory.\(file.scope.rawValue).\(file.url.deletingPathExtension().lastPathComponent)", control: edit)
             }
-            let reveal = button(MemoryWords.reveal) { store.reveal() }
-            reveal.kitAccess(id: "settings.memory.reveal", label: MemoryWords.reveal)
-            _ = line("Memory files", MemoryWords.shown(store.folder.path), symbol: "folder.badge.gearshape", id: "agents.memory", control: reveal)
+            let reveal = button(AgentMemoryWords.reveal) { store.reveal() }
+            reveal.kitAccess(id: "settings.memory.reveal", label: AgentMemoryWords.reveal)
+            _ = line("Memory files", AgentMemoryWords.about, symbol: "folder.badge.gearshape", id: "agents.memory", control: reveal)
         }
     }
 }
 
 @MainActor
-enum MemorySheet {
+enum AgentMemorySheet {
     private(set) static weak var shown: NSPanel?
 
     static func show(_ url: URL, store: AgentMemoryStore, over window: NSWindow?) {
@@ -68,9 +68,9 @@ enum MemorySheet {
         let opened = file.text
         var draft = opened.isEmpty && file.scope == .shared ? AgentMemory.header(.shared, name: AgentMemory.sharedTitle, folder: nil) : opened
         var trouble: String?
-        let sheet = SettingsSheet(title: MemoryWords.title(file), width: 600)
-        sheet.note(MemoryWords.note(file))
-        sheet.editor(draft, height: 360, mono: true, label: MemoryWords.title(file)) { draft = $0 }
+        let sheet = SettingsSheet(title: AgentMemoryWords.title(file), width: 600)
+        sheet.note(AgentMemoryWords.note(file))
+        sheet.editor(draft, height: 360, mono: true, label: AgentMemoryWords.title(file)) { draft = $0 }
         sheet.live { trouble }
         sheet.finish {
             let now = (try? String(contentsOf: url, encoding: .utf8)) ?? ""

@@ -73,7 +73,7 @@ struct SettingsIndexTests {
         #expect(SettingsIndex.find("default plan").isEmpty)
         #expect(SettingsIndex.items(in: "agents").map(\.id) == ["ai.agents", "agents.mode", "agents.signIn", "agents.give"])
         #expect(Set(SettingsIndex.items.filter { $0.group == "agents" }.map(\.id))
-            == ["ai.agents", "agents.mode", "agents.signIn", "agents.give", "agents.connected", "agents.sites", "ai.command"])
+            == ["ai.agents", "agents.mode", "agents.signIn", "agents.give", "agents.connected", "agents.sites", "ai.command", "agents.memory"])
     }
 
     @Test func noSettingsWordingHasASemicolon() {
