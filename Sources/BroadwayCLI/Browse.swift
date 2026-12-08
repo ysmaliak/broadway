@@ -378,6 +378,7 @@ enum Render {
         case let number as NSNumber: return number.stringValue
         case let flag as Bool: return flag ? "yes" : "no"
         case let object as [String: Any]: return object.keys.sorted().map { "\($0)=\(cell(object[$0]))" }.joined(separator: " ")
+        case let list as [String]: return list.map(Plain.cell).joined(separator: ",")
         case nil: return ""
         default: return ""
         }

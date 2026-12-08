@@ -23,6 +23,7 @@ final class AgentFolders {
     }
 
     private(set) var folders: [AgentFolder] = []
+    var gave: Set<UUID> = []
 
     func mine(_ task: UUID) -> [AgentFolder] { folders.filter { $0.task == task } }
 
@@ -50,6 +51,7 @@ final class AgentFolders {
     func forget(task: UUID) { folders.removeAll { $0.task == task } }
 
     func prune() {
+        gave = gave.filter { AgentLinks.shared.link($0)?.live == true }
         folders.removeAll { folder in AgentLinks.shared.link(folder.task)?.live != true && tabs(in: folder).isEmpty }
     }
 

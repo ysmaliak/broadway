@@ -42,6 +42,7 @@ final class AgentFoldersTests {
         AgentKeepHold.shared.forgetAll()
         for id in made {
             AgentFolders.shared.forget(task: id)
+            AgentFolders.shared.gave.remove(id)
             TaskLedger.shared.close(id)
             AgentLinks.shared.forget(id)
         }
@@ -168,6 +169,7 @@ final class AgentFoldersTests {
         #expect(tab(second)?.groupID == folder.id)
         #expect(AgentFolders.shared.mine(link).isEmpty)
         #expect(ended["closed"] as? [String] == [loose])
+        #expect((ended["message"] as? String)?.hasPrefix("Ended. You had no tabs open.") == false)
         #expect(tab(first) != nil)
         #expect(browser.tabsInSession.contains(try #require(tab(first)).id))
     }

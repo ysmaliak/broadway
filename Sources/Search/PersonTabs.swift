@@ -541,6 +541,7 @@ enum PersonFolders {
             }
             let given = AgentFolders.hand(found, named: folder.name)
             AgentFolders.shared.forget(folder.id)
+            if !given.isEmpty { AgentFolders.shared.gave.insert(link.id) }
             guard let first = given.first else { throw PersonRefusal("refused", "No folder was given: those tabs can't be in one") }
             var said = first.object
             if given.count > 1 { said["folders"] = given.map(\.object) }

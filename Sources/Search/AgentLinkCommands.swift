@@ -234,7 +234,8 @@ enum PersonAgents {
         data["tabs"] = left.map { AgentWorkTabs.row($0.tab, current: nil) }
         data["left"] = left.count
         if let answer { data["keep"] = answer }
-        let none = said.closed.isEmpty && said.handed.isEmpty && said.kept.isEmpty && held.isEmpty && !call.hook
+        let gave = AgentFolders.shared.gave.remove(target.id) != nil
+        let none = said.closed.isEmpty && said.handed.isEmpty && said.kept.isEmpty && held.isEmpty && !gave && !call.hook
         let first = none ? "Ended. You had no tabs open." : "Ended"
         let why: [String]
         switch answer {
