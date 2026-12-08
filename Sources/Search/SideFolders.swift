@@ -983,6 +983,13 @@ final class GroupHeadingView: KitHoverView {
 
     override func mouseDown(with event: NSEvent) {
         guard interactive, !editing else { return }
+        if let browser, let group, event.clickCount == 2, !event.modifierFlags.contains(.option),
+           onName(convert(event.locationInWindow, from: nil)) {
+            down = nil
+            browser.toggleTabGroup(group.id)
+            browser.editingGroupID = group.id
+            return
+        }
         down = event.locationInWindow
         host?.headingPressed(self, event: event)
     }
@@ -1047,9 +1054,6 @@ final class GroupHeadingView: KitHoverView {
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         if event.modifierFlags.contains(.option) {
             browser.toggleFolderWhole(group.id)
-        } else if event.clickCount == 2, onName(convert(event.locationInWindow, from: nil)) {
-            browser.toggleTabGroup(group.id)
-            browser.editingGroupID = group.id
         } else {
             browser.toggleTabGroup(group.id)
         }

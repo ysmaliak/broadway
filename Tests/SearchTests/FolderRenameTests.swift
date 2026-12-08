@@ -70,6 +70,32 @@ final class FolderRenameTests {
         #expect(browser.editingGroupID == nil)
     }
 
+    @Test func aDoubleClickOnTheNameStartsTheRenameWithoutTheSecondRelease() async throws {
+        let (browser, folder, window) = try await scene()
+        let heading = try #require(all(GroupHeadingView.self, in: window).first { $0.group?.id == folder })
+        let name = try #require(heading.benchParts["nameHost"])
+        let point = name.convert(NSPoint(x: name.bounds.minX + 4, y: name.bounds.midY), to: nil)
+        func press(_ type: NSEvent.EventType, _ clicks: Int) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: clicks, clickCount: clicks,
+                pressure: type == .leftMouseDown ? 1 : 0
+            ))
+        }
+
+        heading.mouseDown(with: try press(.leftMouseDown, 1))
+        heading.mouseUp(with: try press(.leftMouseUp, 1))
+        heading.mouseDown(with: try press(.leftMouseDown, 2))
+        await settle(window)
+        let editing = browser.editingGroupID
+        let open = browser.tabGroups.first { $0.id == folder }?.collapsed == false
+        try type("Trip", in: window, browser: browser)
+
+        #expect(editing == folder)
+        #expect(open)
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip")
+    }
+
     private func scene() async throws -> (Browser, UUID, NSWindow) {
         let browser = makeBrowser(count: 6)
         let tabs = browser.tabs
