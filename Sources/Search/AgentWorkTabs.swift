@@ -122,6 +122,8 @@ enum AgentWorkTabs {
         for old in ended {
             let found = AgentBoard.allTabs(of: old)
             guard !found.isEmpty else { continue }
+            AgentKeepHold.shared.drop(old)
+            AgentFolders.shared.move(from: old, to: session)
             for each in found {
                 each.tab.agentTask = session
                 each.tab.agentFinished = nil

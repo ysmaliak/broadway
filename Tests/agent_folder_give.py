@@ -30,6 +30,8 @@ def check(name, ok, detail=""):
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/slow"):
+            time.sleep(12)
         body = f"<!doctype html><title>{self.path.strip('/')}</title><h1>{self.path}</h1>".encode()
         self.send_response(200)
         self.send_header("content-type", "text/html")
@@ -163,6 +165,24 @@ def handover(base):
     return ids
 
 
+def twenty(base):
+    # Given
+    pages = [f"creator{number}" for number in range(19)] + ["slow"]
+    ids = [data(run("open", base + page, agent="TestTwenty")).get("id") for page in pages]
+
+    # When
+    made = run("folders", "new", "Creator picks", "--tabs", ",".join(ids), agent="TestTwenty")
+    given = run("folders", "give", "Creator picks", agent="TestTwenty")
+    done = run("agents", "done", "--summary", "Left Creator picks", agent="TestTwenty")
+
+    # Then
+    check("twenty tabs open", all(ids) and len(set(ids)) == 20, ids)
+    check("a folder of twenty is made", data(made).get("tabs") == 20, made)
+    check("all twenty are given", sorted(data(given).get("tabs", [])) == sorted(ids), given)
+    check("agents done closes none of them", not data(done).get("closed"), done)
+    check("the person has all twenty in the folder", wait_for(lambda: folders("TestPeek").get("Creator picks", {}).get("tabs") == 20, 10), folders("TestPeek"))
+
+
 def clash(base):
     # Given
     theirs = run("folders", "new", "Reading")
@@ -257,6 +277,7 @@ def relaunch(base):
     check("the world comes back", up)
     listed = folders("TestPeek")
     check("Creators and its three tabs come back as the person's", listed.get("Creators", {}).get("tabs") == 3, listed)
+    check("all twenty come back in Creator picks, the slow page too", listed.get("Creator picks", {}).get("tabs") == 20 and "slow" in in_folder(saved(), "Creator picks", base), (listed, in_folder(saved(), "Creator picks", base)))
     switched = run("spaces", "switch", "Elsewhere")
     there = folders("TestPeek")
     check("the person switches to Elsewhere", switched.get("ok") is True, switched)
@@ -278,6 +299,7 @@ def main():
         subprocess.run(["defaults", "write", SUITE, "agents.mode", "-string", "auto"], check=True)
         check("the app is up", launch())
         ids = handover(base)
+        twenty(base)
         clash(base)
         space = elsewhere(base)
         walls(ids)

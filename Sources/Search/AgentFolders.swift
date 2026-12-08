@@ -50,6 +50,10 @@ final class AgentFolders {
 
     func forget(task: UUID) { folders.removeAll { $0.task == task } }
 
+    func move(from old: UUID, to task: UUID) {
+        folders = folders.map { $0.task == old ? AgentFolder(id: $0.id, name: $0.name, task: task) : $0 }
+    }
+
     func prune() {
         gave = gave.filter { AgentLinks.shared.link($0)?.live == true }
         folders.removeAll { folder in AgentLinks.shared.link(folder.task)?.live != true && tabs(in: folder).isEmpty }
@@ -159,10 +163,14 @@ final class AgentKeepHold {
         questions[link] = nil
         let note = AgentActNote()
         let ended = AgentLinks.shared.link(link)
+        let found = AgentBoard.allTabs(of: link)
+        guard !found.isEmpty else {
+            AgentFolders.shared.forget(task: link)
+            return
+        }
         switch answer {
         case .yes, .always:
             note.take(.tab, .by(approver))
-            let found = AgentBoard.allTabs(of: link)
             _ = AgentFolders.keep(found)
             for item in found { AgentLinks.shared.noteGone(AgentWorkTabs.short(item.tab.id), from: ended, handed: true) }
             AgentActionLog.write("tabs keep", result: "ok", task: link, note: note)
@@ -182,7 +190,13 @@ final class AgentKeepHold {
         questions[link] = nil
     }
 
+    func drop(_ link: UUID) {
+        guard holds.removeValue(forKey: link) != nil else { return }
+        if let question = questions.removeValue(forKey: link) { AgentDesk.shared.take(question, .dropped) }
+    }
+
     func expire(at now: Date = Date()) {
+        for (link, _) in holds where AgentBoard.allTabs(of: link).isEmpty { drop(link) }
         for (link, until) in holds where until <= now {
             if let question = questions[link] {
                 AgentDesk.shared.take(question, .dropped)

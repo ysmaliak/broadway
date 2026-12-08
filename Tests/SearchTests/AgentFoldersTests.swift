@@ -350,4 +350,43 @@ final class AgentFoldersTests {
         #expect(tab(first) == nil)
         #expect(AgentDesk.shared.pending.isEmpty)
     }
+
+    @Test func heldTabsThePersonClosesEndTheHoldAndItsQuestion() async throws {
+        // Given
+        let link = session()
+        _ = await open("/one", link)
+        let done = try ending(link, keep: true)
+        _ = try await done.0.run(done.1)
+        _ = await question()
+
+        // When
+        for found in AgentBoard.allTabs(of: link) { found.browser.closeAgentTab(found.tab) }
+        AgentKeepHold.shared.expire()
+
+        // Then
+        #expect(AgentKeepHold.shared.holding(link) == false)
+        #expect(!AgentDesk.shared.pending.contains { $0.task == link })
+    }
+
+    @Test func anAgentThatComesBackTakesItsHeldTabsAndItsFolder() async throws {
+        // Given
+        let link = session()
+        let first = await open("/one", link)
+        _ = await perform("folders", "new", ["name": "Creators", "tabs": first], link)
+        let done = try ending(link, keep: true)
+        _ = try await done.0.run(done.1)
+        _ = await question()
+        let again = session()
+
+        // When
+        AgentWorkTabs.takeBack(again, from: [link])
+        let given = await perform("folders", "give", ["folder": "Creators"], again)
+
+        // Then
+        #expect(AgentKeepHold.shared.holding(link) == false)
+        #expect(!AgentDesk.shared.pending.contains { $0.task == link })
+        #expect(given["ok"] as? Bool == true)
+        #expect(tab(first)?.agent == false)
+        #expect(browser.tabGroups.first { $0.id == tab(first)?.groupID }?.name == "Creators")
+    }
 }
