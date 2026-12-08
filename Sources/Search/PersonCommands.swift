@@ -414,6 +414,7 @@ enum PersonAsk {
         "skills delete": "Delete a skill?",
         "live delete": "Remove a live folder?",
         "folders delete": "Remove a folder?",
+        "folders give": "Keep an agent's folder as yours?",
         "folders close": "Close a folder's tabs?",
     ]
 

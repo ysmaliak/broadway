@@ -58,7 +58,7 @@ enum PersonTools {
     ]
 
     static let gentle: Set<String> = [
-        "spaces_new", "spaces_switch", "folders_new", "folders_fold", "folders_unfold",
+        "spaces_new", "spaces_switch", "folders_new", "folders_give", "folders_fold", "folders_unfold",
         "bookmarks_add", "bookmarks_folder", "bookmarks_open", "live_add", "live_update", "settings_open",
         "shields_on", "shields_update", "links_add", "keywords_add", "actions_add", "snippets_add",
     ]

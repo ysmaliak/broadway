@@ -49,7 +49,9 @@ final class AgentSessionEndTests {
     }
 
     private func tearDown() {
+        AgentKeepHold.shared.forgetAll()
         for id in questions { AgentDesk.shared.take(id, .dropped) }
+        for question in AgentDesk.shared.pending where question.task.map(made.contains) == true { AgentDesk.shared.take(question.id, .dropped) }
         for id in made {
             TaskLedger.shared.close(id)
             AgentLinks.shared.forget(id)
@@ -206,17 +208,24 @@ final class AgentSessionEndTests {
         #expect(cells == closedAfterEnd)
     }
 
-    @Test func doneWithKeepClosesEveryTabWhenNobodyAnswersInTime() async throws {
+    @Test func doneWithKeepHoldsEveryTabWhileNobodyAnswersAndClosesThemAfterADay() async throws {
         let agent = link()
         let tabs = place(agent)
         AgentLinks.shared.setPatience(agent.id, 0.3)
 
         let (said, question) = try await doneKeep(agent, answer: nil)
         let cells = await timeline(agent, tabs)
+        let held = AgentDesk.shared.pending.first { $0.task == agent.id }
+        _ = await at(24 * 60 + 1, agent, tabs)
+        let after = await at(24 * 60 + 2, agent, tabs)
 
         #expect(question != nil)
-        #expect(said["keep"] as? String == "needs_you")
-        #expect(cells == closedAfterEnd)
+        #expect(said["keep"] as? String == "waiting")
+        #expect(said["waiting"] as? [String] == [AgentWorkTabs.short(tabs.shown.id), AgentWorkTabs.short(tabs.parked.id)])
+        #expect(cells == Array(repeating: Cell(state: "ended", shown: true, parked: true, cards: 2), count: 4))
+        #expect(held?.title == "Keep this agent's 2 tabs as yours, in Work and Home?")
+        #expect(after == Self.gone)
+        #expect(!AgentDesk.shared.pending.contains { $0.task == agent.id })
     }
 
     @Test func theSessionEndHookAsksNothingEvenWithKeep() async throws {

@@ -122,7 +122,9 @@ extension AgentLinks {
             AgentBoard.allTabs(of: id).contains { $0.tab.agentActing != nil }
         }
         CodexDesktop.shared.settle(at: now)
+        AgentKeepHold.shared.expire(at: now)
         await AgentEndTabs.settle(at: now)
+        AgentFolders.shared.prune()
         links.forgetEnded { id in
             !AgentBoard.allTabs(of: id).isEmpty || links.link(id).map { CodexDesktop.holding($0, at: now) } == true
         }
@@ -203,31 +205,46 @@ enum PersonAgents {
                 given = AgentBoard.allTabs(of: target.id)
                 answer = "yes"
             } catch let refused as PersonRefusal {
-                answer = refused.code
+                answer = ["said_no", "never_here"].contains(refused.code) ? "said_no" : "waiting"
             }
         }
-        for found in given { found.browser.keepAgentTab(found.tab) }
+        let folders = AgentFolders.keep(given)
+        if answer == "waiting" { AgentKeepHold.shared.hold(target.id) } else { AgentFolders.shared.forget(task: target.id) }
         links.end(target.id, call.flag("failed") ? .failed(summary) : .done(summary))
         let ended = links.link(target.id)
         for found in given { links.noteGone(AgentWorkTabs.short(found.tab.id), from: ended, handed: true) }
         var said = AgentEndTabs.Outcome()
         if !call.hook, let ending = AgentEndTabs.ending(target.id) { said = await ending.value }
         said.handed = given.map { AgentWorkTabs.short($0.tab.id) } + said.handed
+        let held = said.kept.filter { $0.why == AgentKeepHold.why }
+        said.kept.removeAll { $0.why == AgentKeepHold.why }
+        if answer == "waiting" {
+            if held.isEmpty {
+                AgentKeepHold.shared.release(target.id)
+            } else {
+                AgentKeepHold.shared.ask(target.id, title: AgentEndTabs.keepTitle(AgentBoard.allTabs(of: target.id)),
+                                         quote: AgentQuestion.clean(call.line), label: "From \(target.title)")
+            }
+        }
         let left = AgentBoard.allTabs(of: target.id)
         var data: [String: Any] = ["ended": ended.map(links.row) ?? [:]]
         data.merge(said.object) { _, new in new }
+        if !held.isEmpty { data["waiting"] = held.map(\.id) }
+        if !folders.isEmpty { data["folders"] = folders.map(\.object) }
         data["tabs"] = left.map { AgentWorkTabs.row($0.tab, current: nil) }
         data["left"] = left.count
         if let answer { data["keep"] = answer }
-        let none = said.closed.isEmpty && said.handed.isEmpty && said.kept.isEmpty && !call.hook
+        let none = said.closed.isEmpty && said.handed.isEmpty && said.kept.isEmpty && held.isEmpty && !call.hook
         let first = none ? "Ended. You had no tabs open." : "Ended"
         let why: [String]
         switch answer {
         case nil, "yes": why = []
         case "said_no": why = ["The person said no to keeping your tabs, so they closed"]
-        default: why = ["Nobody answered about keeping your tabs, so they closed"]
+        default:
+            let count = held.count == 1 ? "Your tab stays" : "Your \(held.count) tabs stay"
+            why = held.isEmpty ? [] : ["The person hasn't answered about keeping your tabs yet. \(count) open, and the question stays up for up to a day. A yes makes them the person's, and a no or no answer closes them."]
         }
-        data["message"] = ([first] + why + AgentEndTabs.lines(said)).joined(separator: "\n")
+        data["message"] = ([first] + why + [AgentFolders.line(folders)].compactMap { $0 } + AgentEndTabs.lines(said)).joined(separator: "\n")
         return data
     }
 }

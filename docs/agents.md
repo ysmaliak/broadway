@@ -33,7 +33,7 @@ A person typing `broadway` at their own terminal gets a session named for the te
 - **The folded header** counts sessions as waiting for you, working (which includes Thinking), done (which includes a finished turn), failed and idle. A finished agent never counts as working or as needing the person.
 - **After the end.** However the session ended, its tabs close, in every space, whether the person looked at them or not. Three things change that:
   - The tab the person is looking at as the session ends becomes theirs, as `broadway tabs keep` makes it, and is never closed under them.
-  - The agent hands over what the person should see: `broadway tabs keep TAB` before the end, or `agents done --keep` for all of its tabs. `--keep` asks the person once, naming how many tabs and which spaces. Yes hands them all over. No, or no answer in time, hands nothing over and they close as with plain `done`. `--close` is still accepted and changes nothing.
+  - The agent hands over what the person should see: `broadway tabs keep TAB` before the end, `broadway folders give NAME` for a folder of its tabs (see [A folder of the agent's tabs](#a-folder-of-the-agents-tabs)), or `agents done --keep` for all of its tabs. `--keep` asks the person once, naming how many tabs and which spaces. Yes hands them all over, each tab in the folder the agent made for it. No hands nothing over and they close as with plain `done`. With no answer by the time the command stops waiting (at once with `--no-person`), the session still ends, but its tabs stay open under its card and the question stays up, with a notification: `agents done` answers `keep: waiting` and lists them under `waiting`. A later yes hands them over, a no closes them, and a day with no answer closes them. `--close` is still accepted and changes nothing.
   - A tab with a form not sent, a download under way, sound playing or a window it opened still open is spared. It is checked again every 30 seconds and closes once the reason is gone. A tab still spared 20 minutes after the end becomes the person's.
   `agents done` says what it closed, what it kept and why, and what became the person's. A `--tab` given to `agents done` is ignored. Once no tab is left the session leaves the card. The SessionEnd hook ends the session for every `reason` Claude Code sends (`clear`, `resume`, `logout`, `prompt_input_exit`, `other`) and for Codex, whose `reason` is always `other`. The hook answers at once and the tabs close in Broadway after it.
 - **Again.** A request from the same agent after its session ended starts a new session. A command that names one of the old tabs, or that works in no tab of its own, is refused once with `session_ended`, such as "Your Broadway session ended after 20 minutes without a command, and its tabs closed", and the hint to open the page again. It never acts on a tab that became the person's. A tab still spared when the agent comes back is its own again.
@@ -60,6 +60,25 @@ A session with a name of its own sees only its own tabs. That is a session named
 - This holds from the first command, before the session has a tab, and for a declared id that matches another session.
 
 Agents found by their process on this Mac (Claude Code, Codex and the like, with no `BROADWAY_AGENT`) keep the view they had: their own tabs first, then a count of the person's, and `--all` asks the person in Ask mode.
+
+### A folder of the agent's tabs
+
+An agent can gather its own tabs in a folder and leave the folder with the person, so the tabs outlast the session without a question at the end.
+
+- **Making it.** `broadway folders new NAME --tabs ID,ID` (over MCP `folders_new` with `tabs`) with the agent's own tab ids makes a folder of the agent's own. It stays with the agent's tabs under its card and is not in the person's sidebar yet. `folders new` with the same name again, or `folders add NAME TAB`, puts more tabs in it, and `folders remove TAB` takes one out. `folders list` shows it with `yours: true`. Ids may have spaces after the commas.
+- **What stays the person's.** An agent's tab never goes into one of the person's folders: `folders add` with the person's folder is refused. A list that mixes the agent's tabs with the person's is refused too, and a session with a name of its own can't name the person's tabs at all (`not_yours`). `--in` is refused for a folder of the agent's tabs.
+- **Giving it.** `broadway folders give NAME` (over MCP `folders_give`) makes the folder and its tabs the person's, in the space the tabs are in, which is the session's space, even when another space is on screen. They are ordinary tabs from then on, kept in the session and in history, and they stay when the agent ends. When the person already has a folder of that name in that space, theirs is left as it is and the given one is named `NAME 2` (`renamed: true`). It is gated like the other `folders` verbs: it asks in Ask mode or under an agent's Ask ceiling, and goes through in Auto and Bypass. The action log keeps it as `folders give` with who let it happen.
+- **Not given.** A folder never given goes with its tabs when the session ends, unless the person says yes to `agents done --keep`, which keeps each tab in its folder.
+
+A bot that leaves a set of pages for the person runs:
+
+```sh
+broadway open https://example.com/a        # note each id
+broadway open https://example.com/b
+broadway folders new "Reading" --tabs 1a2b3c4d,5e6f7a8b
+broadway folders give "Reading"
+broadway agents done --summary "Left Reading in your sidebar"
+```
 
 ### The session is who asks
 
@@ -285,9 +304,10 @@ A session's heading shows the strongest state over its tabs: waving, then drivin
 ## Code
 
 - `Sources/BroadwayCLI/Ancestor.swift`: the ancestor walk and the names sent with each request.
+- `Sources/Search/AgentFolders.swift`: an agent's own folders, `folders give` and the hand-over into the session's space, and the hold on tabs while `agents done --keep` waits for an answer.
 - `Sources/Search/AgentLinks.swift`: sessions, their keys, ends and states. `AgentPlaces.swift`: the session's space, its rules and what folders learned. `AgentLinkCommands.swift`: how a request finds its session, and the `agents` verbs.
 - `Sources/Search/AgentGate.swift`: the modes, the acts and the verdict for each. `AgentRules.swift`: the rules for each agent, the one place that works out a session's mode and hosts (`AgentLimits`), and the action log's writer. `Sources/BroadwayCLI/ActionLog.swift`: the log's lines, its file and `agents log`. `AgentFindsYou.swift`: the notification, its Approve and Deny buttons and which questions offer Approve. `AgentWall.swift`: which sessions see only their own tabs.
 - `Sources/Search/AgentRows.swift`: `read --rows`, which gathers every row of a list, table or grid. `AgentChecks.swift`: `audit`, `timings` and `styles`.
 - `Sources/Search/AgentCommands.swift`: the error codes (`ToolCode`) and the reply envelope. `MCPServer.swift`: the MCP server, its tool names, instructions and short list. `AgentHandoff.swift`: `handoff`. `AgentAskOutside.swift`: `ask` for outside agents, its limits and its card words. `Sources/BroadwayCLI/MCPRelay.swift`: `broadway mcp` and its hand-over after an update.
 - `Sources/Search/AgentsArea.swift`, `AgentCharacter.swift`, `AgentPointer.swift`, `AgentDriving.swift`: the area, the face, the pointer and take over. `SideCount.swift`: the count a folded folder and a folded agent share.
-- Tests: `Tests/SearchTests/AgentRulesTests.swift` and `Tests/BroadwayCLITests/ActionLogTests.swift` for rules and the log, `AgentNoticeActionsTests.swift` and `AgentWallTests.swift` for the notification buttons and the tabs an agent sees, `AgentLinksTests.swift`, `AgentPlacesTests.swift`, `AgentRowsTests.swift`, `AgentChecksTests.swift`, `AgentLeadTabTests.swift` for the area's headings and folds, and the hidden-world probes `Tests/agent_mode.py`, `Tests/agent_checks.py`, `Tests/agent_card.py`, `Tests/agent_spaces.py` and `Tests/agent_rules.py`. `Tests/agent_field.py` measures model agents on invented sites, the long list tasks (`ledger_sum`, `dispatch_count`, `stockroom_most`) among them.
+- Tests: `Tests/SearchTests/AgentRulesTests.swift` and `Tests/BroadwayCLITests/ActionLogTests.swift` for rules and the log, `AgentNoticeActionsTests.swift` and `AgentWallTests.swift` for the notification buttons and the tabs an agent sees, `AgentLinksTests.swift`, `AgentPlacesTests.swift`, `AgentRowsTests.swift`, `AgentChecksTests.swift`, `AgentLeadTabTests.swift` for the area's headings and folds, `AgentFoldersTests.swift` for an agent's folders and the keep hold, and the hidden-world probes `Tests/agent_mode.py`, `Tests/agent_checks.py`, `Tests/agent_card.py`, `Tests/agent_spaces.py`, `Tests/agent_rules.py` and `Tests/agent_folder_give.py`. `Tests/agent_field.py` measures model agents on invented sites, the long list tasks (`ledger_sum`, `dispatch_count`, `stockroom_most`) among them.

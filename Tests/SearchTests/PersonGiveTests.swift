@@ -174,7 +174,7 @@ final class PersonGiveTests {
         let said = ((more?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
         let direct = await give(link: link, request: ["op": NSNull()]).value
 
-        #expect(!names.contains { $0.contains("give") || $0.hasPrefix("logins") }, "\(names)")
+        #expect(!names.contains { $0.contains("give") && $0 != "folders_give" || $0.hasPrefix("logins") }, "\(names)")
         #expect(PersonTools.tool("logins_give") == nil)
         #expect(said.contains("broadway logins give"), "\(said)")
         #expect(said.contains("MCP"), "\(said)")

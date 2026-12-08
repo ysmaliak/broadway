@@ -862,6 +862,11 @@ def spaces_and_tabs(base):
     check("the folder went", with_tabs not in str(good("folders list", "folders", "list")))
     yes("folders close", "folders", "close", "Later")
     check("its tabs went", second_tab not in str(good("list", "tabs", "list")))
+    given_tab = broadway("open", base + "givenone").stdout.strip()
+    good("folders new of the agent's own tab", "folders", "new", "Handed", "--tabs", given_tab)
+    handed = good("folders give", "folders", "give", "Handed")
+    check("the given folder holds the agent's tab", handed.get("folder") == "Handed" and any(given_tab.startswith(t) or t.startswith(given_tab) for t in handed.get("tabs", [])), handed)
+    check("the given folder names its space", handed.get("space") and handed.get("renamed") is False, handed)
 
     bench("aigroups", "off")
     no("groups regroup while grouping is off", "refused", "groups", "regroup")

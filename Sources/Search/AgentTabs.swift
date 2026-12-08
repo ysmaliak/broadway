@@ -134,6 +134,7 @@ extension Browser {
         tab.agent = false
         tab.bench = false
         tab.agentTask = nil
+        tab.agentFolder = nil
         tab.agentFinished = nil
         tab.agentMood = nil
         tab.agentActing = nil

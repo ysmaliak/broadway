@@ -95,6 +95,10 @@ enum AgentEndTabs {
                 outcome.handed.append(id)
                 continue
             }
+            if AgentKeepHold.shared.holding(tab.agentTask) {
+                outcome.kept.append(Kept(id: id, why: AgentKeepHold.why))
+                continue
+            }
             let why = await AgentWorkTabs.busy(tab, among: others)
             guard there(tab) else { continue }
             if looking(tab, in: browser) || why != nil && waited >= limit {

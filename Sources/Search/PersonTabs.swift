@@ -390,6 +390,26 @@ enum PersonFolders {
         return only
     }
 
+    static func ids(_ text: String?) -> [String] {
+        (text ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    static func own(_ call: PersonCall, _ name: String, _ found: [PersonTab], link: AgentLink) throws -> [String: Any] {
+        guard found.allSatisfy({ AgentWall.owns($0.tab, link.id) }) else {
+            throw PersonRefusal("refused", "Your tabs and the person's can't share a folder", hint: AgentWall.ownHint)
+        }
+        guard call.string("in") == nil else {
+            throw PersonRefusal("refused", "A folder of your tabs can't go inside another folder", hint: "Leave out --in")
+        }
+        let (folder, made) = AgentFolders.shared.make(name, task: link.id)
+        for item in found { item.tab.agentFolder = folder.id }
+        let count = AgentFolders.shared.tabs(in: folder).count
+        let held = count == 1 ? "1 tab" : "\(count) tabs"
+        return ["id": PersonCommands.short(folder.id), "folder": folder.name, "tabs": count, "yours": true,
+                "message": (made ? "Made your folder \(folder.name) with \(held)" : "Your folder \(folder.name) holds \(held)")
+                    + ". It is yours until you give it to the person: broadway folders give \"\(folder.name)\""]
+    }
+
     private static func fold(_ call: PersonCall, _ want: Bool) throws -> [String: Any] {
         let folder = try find(call, try call.need("folder"))
         if folder.collapsed != want { call.browser.toggleTabGroup(folder.id) }
@@ -417,21 +437,39 @@ enum PersonFolders {
     static let verbs: [PersonVerb] = [
         PersonVerb("folders", "list", .look) { call in
             let groups = FolderTree.ordered(call.browser.tabGroups)
-            return ["folders": groups.map { group in
+            let theirs = groups.map { group in
                 ["id": PersonCommands.short(group.id), "name": group.name, "folded": group.collapsed,
                  "pinned": FolderTree.raised(group.id, in: groups),
                  "tabs": call.browser.tabs.filter { $0.groupID == group.id && BrowserToolbox.listed($0) }.count,
                  "parent": groups.first { $0.id == group.parent }?.name ?? ""] as [String: Any]
-            }]
+            }
+            guard let link = call.link else { return ["folders": theirs] }
+            let mine = AgentFolders.shared.mine(link.id).map { folder in
+                ["id": PersonCommands.short(folder.id), "name": folder.name, "folded": false, "pinned": false,
+                 "tabs": AgentFolders.shared.tabs(in: folder).count, "parent": "", "yours": true] as [String: Any]
+            }
+            return ["folders": theirs + mine]
         },
         PersonVerb("folders", "new", .arrange) { call in
             let browser = call.browser
+            let name = try call.need("name")
+            let named = PersonFolders.ids(call.string("tabs"))
+            if let link = call.link {
+                let found = try named.map { try PersonTabs.find(call, $0) }
+                if found.contains(where: { AgentWall.owns($0.tab, link.id) }) { return try PersonFolders.own(call, name, found, link: link) }
+            }
             let parent = try call.string("in").map { try find(call, $0).id }
-            let picked = try (call.string("tabs")?.split(separator: ",").map { try PersonTabs.onScreen(call, String($0)).tab }) ?? []
-            let made = picked.isEmpty ? browser.newFolder(inside: parent, named: try call.need("name"), editing: false)
-                : browser.newFolder(with: picked, inside: parent, named: try call.need("name"), editing: false)
-            guard let made else { throw PersonRefusal("refused", "No folder was made: those tabs can't be in one, or it would be too deep") }
-            return ["id": PersonCommands.short(made), "folder": try call.need("name")]
+            guard FolderTree.canAddChild(to: parent, groups: browser.tabGroups) else {
+                throw PersonRefusal("refused", "No folder was made: folders go \(FolderTree.deepest) deep")
+            }
+            let picked = try named.map { try PersonTabs.onScreen(call, $0).tab }
+            if let theirs = picked.first(where: \.agent) {
+                throw PersonRefusal("refused", "No folder was made: tab \(PersonCommands.short(theirs.id)) is an agent's, and only that agent can put it in a folder")
+            }
+            let made = picked.isEmpty ? browser.newFolder(inside: parent, named: name, editing: false)
+                : browser.newFolder(with: picked, inside: parent, named: name, editing: false)
+            guard let made else { throw PersonRefusal("refused", "No folder was made: pinned and private tabs can't be in one") }
+            return ["id": PersonCommands.short(made), "folder": name]
         },
         PersonVerb("folders", "rename", .arrange) { call in
             let folder = try find(call, try call.need("folder"))
@@ -443,6 +481,19 @@ enum PersonFolders {
         PersonVerb("folders", "unpin", .arrange) { call in try pin(call, false) },
         PersonVerb("folders", "unfold", .arrange) { call in try fold(call, false) },
         PersonVerb("folders", "add", .arrange) { call in
+            if let link = call.link {
+                let found = try call.strings("tab").map { try PersonTabs.find(call, $0) }
+                if found.contains(where: { AgentWall.owns($0.tab, link.id) }) {
+                    let named = try call.need("folder")
+                    guard let folder = AgentFolders.shared.named(named, task: link.id) else {
+                        let theirs = call.browser.tabGroups.contains { $0.name.lowercased() == named.lowercased() }
+                        throw PersonRefusal(theirs ? "refused" : "not_found",
+                                            theirs ? "\(named) is the person's folder. Your tabs go only in folders you made." : "You have no folder named \(named)",
+                                            hint: "Make one with broadway folders new NAME --tabs IDS")
+                    }
+                    return try PersonFolders.own(call, folder.name, found, link: link)
+                }
+            }
             let folder = try find(call, try call.need("folder"))
             guard !folder.live else { throw PersonRefusal("refused", "A live folder fills itself") }
             var moved: [String] = []
@@ -455,7 +506,13 @@ enum PersonFolders {
             return ["folder": folder.name, "moved": moved, "message": "Moved \(moved.count)"]
         },
         PersonVerb("folders", "remove", .arrange) { call in
-            for named in call.strings("tab") { call.browser.move(try PersonTabs.onScreen(call, named).tab, toGroup: nil) }
+            for named in call.strings("tab") {
+                if let link = call.link, let found = try? PersonTabs.find(call, named), AgentWall.owns(found.tab, link.id) {
+                    found.tab.agentFolder = nil
+                    continue
+                }
+                call.browser.move(try PersonTabs.onScreen(call, named).tab, toGroup: nil)
+            }
             return ["message": "Out of their folders"]
         },
         PersonVerb("folders", "delete", .arrange, names: { call in
@@ -465,6 +522,32 @@ enum PersonFolders {
             let folder = try find(call, try call.need("folder"))
             call.browser.removeTabGroup(folder.id)
             return ["folder": folder.name, "message": "Deleted. Its tabs stayed."]
+        },
+        PersonVerb("folders", "give", .arrange, names: { call in
+            guard let link = call.link, let folder = AgentFolders.shared.named(try call.need("folder"), task: link.id) else { return nil }
+            return PersonAsk.line(folder.name, PersonAsk.count(AgentFolders.shared.tabs(in: folder).count, "tab", "tabs"))
+        }) { call in
+            guard let link = call.link else {
+                throw PersonRefusal("no_agent", "Only an agent gives a folder of its own tabs", hint: "Set BROADWAY_AGENT to a name for this session")
+            }
+            let named = try call.need("folder")
+            guard let folder = AgentFolders.shared.named(named, task: link.id) else {
+                throw PersonRefusal("not_found", "You have no folder named \(named)", hint: "Make one with broadway folders new NAME --tabs IDS")
+            }
+            let found = AgentFolders.shared.tabs(in: folder)
+            guard !found.isEmpty else {
+                AgentFolders.shared.forget(folder.id)
+                throw PersonRefusal("refused", "Your folder \(folder.name) has no tabs left, so nothing was given")
+            }
+            let given = AgentFolders.hand(found, named: folder.name)
+            AgentFolders.shared.forget(folder.id)
+            guard let first = given.first else { throw PersonRefusal("refused", "No folder was given: those tabs can't be in one") }
+            var said = first.object
+            if given.count > 1 { said["folders"] = given.map(\.object) }
+            said["tabs"] = given.flatMap(\.tabs)
+            let renamed = given.filter(\.renamed).map { "The person already has a folder named \(folder.name) there, so yours is \($0.folder)" }
+            said["message"] = ([AgentFolders.line(given) ?? ""] + renamed).joined(separator: "\n")
+            return said
         },
         PersonVerb("folders", "close", .erase, first: { _ = try find($0, try $0.need("folder")) }) { call in
             let folder = try find(call, try call.need("folder"))
