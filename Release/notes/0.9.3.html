@@ -1,0 +1,12 @@
+<h2>Broadway 0.9.3</h2>
+<h3>New</h3>
+<ul>
+  <li><strong>Agents can leave you a folder.</strong> An agent can put the tabs it opened in a folder of its own and give it to you with <code>broadway folders give</code>. The folder and its tabs stay in your browser after the agent is done, in the space the agent works in. If you already have a folder with that name, the given one gets a number and yours stays as it was. Each give is written in the agent's action log.</li>
+</ul>
+<h3>Fixed and improved</h3>
+<ul>
+  <li><strong>Folders of an agent's tabs.</strong> <code>broadway folders new</code> now takes the tabs an agent opened. Before, it turned them away and said they couldn't be in a folder or would be too deep.</li>
+  <li><strong>Keeping an agent's tabs when you are away.</strong> When an agent ends with <code>agents done --keep</code> and you haven't answered yet, its tabs stay open and the question waits for up to a day. Before, the tabs closed at once.</li>
+  <li><strong>The new tab after the last loose tab.</strong> Closing the last tab outside a folder leaves its new tab below your folders.</li>
+</ul>
+<p>Requires macOS 27 on a Mac with Apple silicon.</p>
