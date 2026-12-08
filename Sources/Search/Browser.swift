@@ -3963,7 +3963,10 @@ extension Browser {
             prepare(fresh)
             remember(tab, at: index, partner: partner?.id, onLeft: pair?.left == tab.id, split: pair, live: live)
             tab.close()
-            tabs[index] = fresh
+            var row = tabs
+            row.remove(at: index)
+            row.append(fresh)
+            tabs = row
             activeID = fresh.id
             typed = ""
             removeEmptyGroup(tab.groupID)

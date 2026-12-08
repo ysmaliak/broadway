@@ -207,6 +207,18 @@ final class TabOutOfFolderTests {
         #expect(!browser.tabGroups.contains { $0.id == first })
     }
 
+    @Test func theNewTabLeftByTheLastLooseTabGoesBelowTheFolder() throws {
+        let browser = browser(3)
+        let tabs = browser.tabs
+        _ = try #require(browser.newFolder(with: [tabs[1], tabs[2]], named: "Two", editing: false))
+        #expect(listed(browser) == ["0", "[Two]"])
+        browser.select(tabs[0])
+        browser.close(tabs[0])
+        let fresh = try #require(browser.active)
+        #expect(fresh.isBlank)
+        #expect(listed(browser) == ["[Two]", ""])
+    }
+
     @Test func aTabOutOfANestedFolderLandsAmongTheLooseTabs() throws {
         let (browser, tabs, first, _) = try world()
         let inner = try #require(browser.newFolder(with: [tabs[1]], inside: first, named: "Inner", editing: false))
