@@ -141,6 +141,7 @@ struct Command: Identifiable {
         Command("app.passwords", "Passwords", .app, KeyCombo("l", option: true)) { $0.managing = true },
         Command("agent.takeOver", "Take Over from Agent", .view, KeyCombo(".")) { $0.takeOver() },
         Command("agent.handBack", "Hand Back to Agent", .view, nil) { $0.handBack() },
+        Command("agent.watch", "Watch Agents", .view, nil) { $0.watchAgents() },
 
         Command("file.newWindow", "New Window", .file, KeyCombo("n")) { _ in Browsers.newWindow() },
         Command("file.newTab", "New Tab", .file, KeyCombo("t")) { $0.launch() },

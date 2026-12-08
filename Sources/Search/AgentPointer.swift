@@ -34,9 +34,11 @@ final class AgentPointers {
     static let shared = AgentPointers()
 
     private(set) var shown: [Tab.ID: AgentPointer] = [:]
+    private(set) var last: [Tab.ID: AgentPointer] = [:]
 
     func point(_ tab: Tab.ID, _ pointer: AgentPointer) {
         shown[tab] = pointer
+        last[tab] = pointer
         let at = pointer.at
         DispatchQueue.main.asyncAfter(deadline: .now() + AgentPointer.lingers + 0.05) { [weak self] in
             guard let self, self.shown[tab]?.at == at else { return }
@@ -46,6 +48,7 @@ final class AgentPointers {
 
     func clear(_ tab: Tab.ID) {
         shown[tab] = nil
+        last[tab] = nil
     }
 }
 

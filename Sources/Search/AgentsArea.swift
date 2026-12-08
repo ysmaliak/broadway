@@ -388,6 +388,8 @@ extension Browser {
         let menu = NSMenu()
         let link = session.link
         if !session.tabs.isEmpty {
+            menu.addItem(PlusMenu.item("Watch Tabs") { [weak self] in self?.watchAgents(focus: session.id) })
+            menu.addItem(.separator())
             menu.addItem(PlusMenu.item("Keep Tabs") { [weak self] in for tab in session.tabs { self?.keepAgentTab(tab) } })
             menu.addItem(PlusMenu.item("Close Tabs") { [weak self] in self?.closeAgentTabs(session) })
         }
@@ -909,7 +911,7 @@ final class AgentsAreaView: NSView {
         row.ground = ground
         row.show(look)
         row.closing = only.map { session in { [weak browser] in browser?.closeAgentTabs(session) } }
-        row.menus = only.map { session in { [weak browser] in browser?.agentMenu(session) } }
+        row.menus = only.map { session in { [weak browser] in browser?.agentMenu(session) } } ?? { [weak browser] in browser?.watchMenu() }
 
         var keptHeads = Set<UUID>()
         var keptRows = Set<Tab.ID>()
@@ -1305,6 +1307,11 @@ final class AgentsAreaView: NSView {
 
     private func rehover() {
         for case let view as KitHoverView in list.subviews { view.settleHover() }
+    }
+
+    func watchAnchor(_ session: UUID?) -> NSView? {
+        if let session, let head = heads[session], head.window != nil, !head.isHiddenOrHasHiddenAncestor { return head }
+        return row.window != nil && !row.isHiddenOrHasHiddenAncestor ? row : nil
     }
 
     func benchOffset(_ y: CGFloat) {
@@ -1881,6 +1888,8 @@ final class AgentRowView: KitHoverView {
         let menu = NSMenu()
         menu.addItem(PlusMenu.item("Keep Tab") { [weak self] in if let self { browser.keepAgentTab(tab) } })
         menu.addItem(PlusMenu.item("Close Tab") { [weak self] in if let self { browser.closeAgentTab(tab) } })
+        menu.addItem(.separator())
+        menu.addItem(PlusMenu.item("Watch Tabs") { [weak self] in if let self { browser.watchAgents(focus: tab.agentTask) } })
         return menu
     }
 }
