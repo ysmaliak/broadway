@@ -228,4 +228,48 @@ final class AgentMemoryTests {
         #expect(add.map { PersonTools.annotations($0)["destructiveHint"] as? Bool } == false)
         #expect(add?.required == ["text"])
     }
+    @Test func theEditSheetSavesAndKeepsWhatAnAgentAddedMeanwhile() async throws {
+        let policy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.accessory)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+            NSApp.setActivationPolicy(policy)
+        }
+        let who = AgentMemoryWho(name: "Courier")
+        let kept = try store.add("Staging is slow", to: .agent, who: who, at: at)
+
+        AgentMemorySheet.show(kept.file, store: store, over: window)
+        for _ in 0..<100 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let sheet = try #require(window.attachedSheet)
+        let content = try #require(sheet.contentView)
+        let editor = try #require(content.kitSubviews(of: NSTextView.self).first)
+        #expect(editor.string == kept.file.text)
+        editor.string = "# Courier\n\n- Staging is fast now\n"
+        editor.didChangeText()
+        try store.add("Added while the sheet was open", to: .agent, who: who, at: at)
+        let save = try #require(content.kitSubviews(of: NSButton.self).first { $0.title == "Save" })
+        save.performClick(nil)
+        for _ in 0..<100 where window.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+
+        #expect(window.attachedSheet == nil)
+        #expect(store.file(.agent, key: "Courier").text == "# Courier\n\n- Staging is fast now\n- \(stamp(at)) · Added while the sheet was open\n")
+    }
+
+    @Test func folderMemoryFollowsWhereTheCommandRunsNotWhereTheSessionBegan() async {
+        let first = "/tmp/made-up/One-\(UUID().uuidString)"
+        let second = "/tmp/made-up/Two-\(UUID().uuidString)"
+        let link = AgentLinks.shared.join(.named(UUID().uuidString), name: "Courier", wish: AgentWish(folder: first))
+        made.append(link.id)
+
+        let added = await perform("add", ["text": "Lives in the second", "folder": true], agent: ["folder": second], link: link.id)
+
+        #expect(AgentLinks.shared.link(link.id)?.folder == first)
+        #expect(data(added)["path"] as? String == AgentMemoryStore.shared.url(.folder, key: second).path)
+        try? FileManager.default.removeItem(at: AgentMemoryStore.shared.url(.folder, key: second))
+    }
 }

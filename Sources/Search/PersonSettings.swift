@@ -127,7 +127,7 @@ enum PersonSettings {
         "agents.give": held(\.agentsGivePasswords),
         "agents.sites": SettingAccess(bar: .always, instead: "broadway agents status reads them"),
         "agents.hooks": SettingAccess(bar: .always, instead: "broadway hooks list reads them"),
-        "agents.memory": SettingAccess(bar: .always, instead: "broadway memory reads it"),
+        "agents.memory": SettingAccess(bar: .always, instead: "broadway memory show reads it"),
         "ai.agents": held(\.agentsOn),
         "ai.command": row("broadway setup"),
         "ai.groups": shared({ AIGroups.shared.on }, { AIGroups.shared.on = $0 }),

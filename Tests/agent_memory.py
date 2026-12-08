@@ -168,6 +168,18 @@ def mcp():
     process.wait(timeout=10)
 
 
+def after_done():
+    named = {"BROADWAY_AGENT": "courier-probe", "BROADWAY_AGENT_NAME": "Courier"}
+    connected, result = data("agents", "connect", env=named)
+    check("a named session starts", connected and connected["ok"], result.stdout + result.stderr)
+    ended, result = data("agents", "done", "--summary", "Done", env=named)
+    check("and ends", ended and ended["ok"], result.stdout + result.stderr)
+    late, result = data("memory", "add", "Written after the session ended", env=named)
+    check("a note after agents done is kept", late and late["ok"], result.stdout + result.stderr)
+    shown, _ = data("memory", "show", "--agent", env=named)
+    check("and reads back", shown and "Written after the session ended" in shown["data"]["text"], shown)
+
+
 def main():
     if not os.access(BROADWAY, os.X_OK):
         sys.exit("build first: ./build.sh")
@@ -186,6 +198,7 @@ def main():
         reading()
         remote()
         mcp()
+        after_done()
     finally:
         subprocess.run([BROADWAY, "--world", WORLD, "quit", "--force"], capture_output=True)
         for _ in range(40):

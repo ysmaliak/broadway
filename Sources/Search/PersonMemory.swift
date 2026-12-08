@@ -10,7 +10,7 @@ enum PersonMemory {
             return text
         }
         let name = call.link?.name ?? given("name") ?? given("executable").map(AgentLinks.displayName(executable:)) ?? given("id")
-        let folder = remote ? nil : call.link?.folder ?? AgentWish(said).folder
+        let folder = remote ? nil : AgentWish(said).folder ?? call.link?.folder
         return AgentMemoryWho(name: name, folder: folder, remote: remote)
     }
 

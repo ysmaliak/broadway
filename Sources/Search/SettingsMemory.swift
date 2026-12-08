@@ -47,7 +47,7 @@ extension SettingsPageView {
         shape { [store.revision] as [AnyHashable] }
         section("Memory") {
             for file in store.all {
-                let edit = button(AgentMemoryWords.edit) { [weak self] in AgentMemorySheet.show(file.url, store: store, over: self?.window) }
+                let edit = button(AgentMemoryWords.edit) { [weak self] in AgentMemorySheet.show(file, store: store, over: self?.window) }
                 edit.kitAccess(id: "settings.memory.edit.\(file.scope.rawValue).\(file.url.deletingPathExtension().lastPathComponent)", label: "Edit \(AgentMemoryWords.title(file))")
                 _ = line(AgentMemoryWords.title(file), AgentMemoryWords.detail(file), symbol: AgentMemoryWords.symbol(file.scope),
                          id: "agents.memory.\(file.scope.rawValue).\(file.url.deletingPathExtension().lastPathComponent)", control: edit)
@@ -63,8 +63,9 @@ extension SettingsPageView {
 enum AgentMemorySheet {
     private(set) static weak var shown: NSPanel?
 
-    static func show(_ url: URL, store: AgentMemoryStore, over window: NSWindow?) {
-        guard let file = store.all.first(where: { $0.url == url }) else { return }
+    static func show(_ picked: AgentMemoryFile, store: AgentMemoryStore, over window: NSWindow?) {
+        let url = picked.url
+        let file = store.read(url, scope: picked.scope, fallback: picked.name, folder: picked.folder)
         let opened = file.text
         var draft = opened.isEmpty && file.scope == .shared ? AgentMemory.header(.shared, name: AgentMemory.sharedTitle, folder: nil) : opened
         var trouble: String?
