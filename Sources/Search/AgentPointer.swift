@@ -46,6 +46,10 @@ final class AgentPointers {
         }
     }
 
+    func rest(_ tab: Tab.ID) {
+        shown[tab] = nil
+    }
+
     func clear(_ tab: Tab.ID) {
         shown[tab] = nil
         last[tab] = nil

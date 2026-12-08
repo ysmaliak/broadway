@@ -165,6 +165,18 @@ struct AgentPreviewsTests {
         #expect(AgentPointers.shared.shown[tab] == nil)
     }
 
+    @Test func aRestingAgentLeavesItsPointerInThePreview() {
+        let tab = UUID()
+        let pointer = AgentPointer(target: CGRect(x: 10, y: 20, width: 30, height: 10), kind: .click, at: Date(), name: "Claude", accent: 1)
+
+        AgentPointers.shared.point(tab, pointer)
+        AgentPointers.shared.rest(tab)
+
+        #expect(AgentPointers.shared.shown[tab] == nil)
+        #expect(AgentPointers.shared.last[tab] == pointer)
+        AgentPointers.shared.clear(tab)
+    }
+
     @Test func watchAgentsIsACommandPeopleCanGiveAKey() {
         let command = Command.named("agent.watch")
 

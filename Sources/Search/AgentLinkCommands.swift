@@ -111,7 +111,7 @@ extension AgentLinks {
         links.resting = { id in
             for found in AgentBoard.allTabs(of: id) where found.tab.agentFinished == nil && found.tab.agentActing == nil {
                 if found.tab.agentMood == .reading || found.tab.agentMood == .typing { found.tab.agentMood = .done }
-                AgentPointers.shared.clear(found.tab.id)
+                AgentPointers.shared.rest(found.tab.id)
             }
         }
     }
