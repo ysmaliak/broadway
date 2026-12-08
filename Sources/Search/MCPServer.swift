@@ -134,7 +134,7 @@ final class MCPServer {
     static let tilesAtOnce = 8
     static let secretKey = "com.broadway/secret"
     static let moreSpec: [String: Any] = [
-        "name": moreTools, "description": "More tools, such as upload, download, drag, console, pdf, history, ask, sign in, spaces, folders, bookmarks, live folders and settings. Say what you need.",
+        "name": moreTools, "description": "More tools, such as upload, download, drag, console, pdf, history, ask, sign in, spaces, folders, bookmarks, live folders, settings and memory. Say what you need.",
         "inputSchema": ["type": "object", "properties": ["query": ["type": "string"]]] as [String: Any],
         "annotations": ["readOnlyHint": true, "openWorldHint": false],
     ]

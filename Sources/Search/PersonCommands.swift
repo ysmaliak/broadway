@@ -139,7 +139,7 @@ struct PersonVerb {
 
 @MainActor
 enum PersonCommands {
-    static let table: [PersonVerb] = PersonTabs.verbs + PersonFolders.verbs + PersonGroups.verbs + PersonStuff.verbs + PersonPages.verbs + PersonSettings.verbs + PersonConfig.verbs + PersonKnowledge.verbs + PersonAgents.verbs + PersonAgentRules.verbs + completionVerbs
+    static let table: [PersonVerb] = PersonTabs.verbs + PersonFolders.verbs + PersonGroups.verbs + PersonStuff.verbs + PersonPages.verbs + PersonSettings.verbs + PersonConfig.verbs + PersonKnowledge.verbs + PersonMemory.verbs + PersonAgents.verbs + PersonAgentRules.verbs + completionVerbs
 
     private static let completionVerbs = [
         PersonVerb("complete", "values", .look) { call in

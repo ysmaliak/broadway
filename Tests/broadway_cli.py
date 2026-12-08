@@ -443,8 +443,8 @@ def browsing(base):
     check("a read with no tab of its own says whose tab it read", "Reading the person's tab" in tabless.stderr or tabless.returncode != 0, tabless.stderr)
 
     check("history", broadway("history", "--limit", "3").returncode == 0)
-    check("skills is a command, and notes and routines no longer are", broadway("skills").returncode == 0
-          and all(broadway(word).returncode == 2 for word in ("notes", "every", "memory", "routines", "eye")))
+    check("skills and memory are commands, and notes and routines no longer are", broadway("skills").returncode == 0
+          and broadway("memory").returncode == 0 and all(broadway(word).returncode == 2 for word in ("notes", "every", "routines", "eye")))
     other = broadway("open", base + "agentonly").stdout.strip()
     broadway("wait", "--tab", other)
     check("an agent's visit stays out of history", "agentonly" not in broadway("history", "agentonly").stdout)
@@ -594,9 +594,9 @@ def old_task_words():
               and "Broadway no longer runs tasks" in lines[0], said.stdout + said.stderr)
     typo = broadway("buy", "some", "tea")
     check("buy some tea is an unknown command, not a task", typo.returncode == 2 and "Unknown command buy" in typo.stderr and "no longer runs tasks" not in typo.stderr, typo.stderr)
-    memory = broadway("memory")
-    check("memory is simply an unknown command", memory.returncode == 2 and memory.stdout == ""
-          and memory.stderr.startswith("broadway: Unknown command memory") and "notes" not in memory.stderr, memory.stderr)
+    notes = broadway("notes")
+    check("notes is simply an unknown command", notes.returncode == 2 and notes.stdout == ""
+          and notes.stderr.startswith("broadway: Unknown command notes"), notes.stderr)
     refused, parsed = envelope("say hello")
     check("its envelope", refused.returncode == 2 and parsed["error"]["code"] == "no_tasks" and parsed["ok"] is False, refused.stdout)
     shown = broadway("help").stdout
@@ -1350,6 +1350,11 @@ def everyday(base):
     gone, unknown = envelope("brief", "read")[1], envelope("zzzz", "read")[1]
     same = lambda answer: (answer["command"].replace("zzzz", "brief"), answer["ok"], (answer["error"] or {}).get("code"), str((answer["data"] or {}).get("answer", "")).replace("zzzz", "brief"))
     check("…with --json too", same(gone) == same(unknown), (gone, unknown))
+    kept = good("memory add", "memory", "add", "The probe keeps a note")
+    check("memory add keeps it in the agent's own memory", kept.get("scope") == "agent", kept)
+    check("memory show reads it", "The probe keeps a note" in good("memory show", "memory", "show").get("text", ""))
+    check("memory search finds it", any("probe keeps" in row["text"] for row in good("memory search", "memory", "search", "probe note").get("hits", [])))
+    check("memory list names the file", any(row["scope"] == "agent" for row in good("memory list", "memory", "list").get("files", [])))
     drift_cli = envelope("__nouns")[1]["data"]["verbs"]
     drift_app = [name for name in envelope("__nouns", "--app")[1]["data"]["verbs"] if not name.startswith("complete ")]
     check("the two tables say the same", sorted(drift_cli) == sorted(drift_app), set(drift_cli) ^ set(drift_app))

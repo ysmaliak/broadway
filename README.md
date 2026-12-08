@@ -73,7 +73,7 @@ broadway click @e3
 broadway read | head
 ```
 
-`broadway help` lists every command, and `broadway guide` is the short version for agents. Add `--json` to any command for one stable envelope. See [docs/cli.md](docs/cli.md).
+`broadway help` lists every command, and `broadway guide` is the short version for agents. Agents keep notes for later with `broadway memory`, in Markdown files on this Mac that you read and edit in Settings › Agents › Memory ([docs/agents.md](docs/agents.md#memory)). Add `--json` to any command for one stable envelope. See [docs/cli.md](docs/cli.md).
 
 ## Layout
 

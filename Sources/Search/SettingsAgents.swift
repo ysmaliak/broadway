@@ -65,6 +65,7 @@ extension SettingsPageView {
                 }
             }
         }
+        memory()
         if let path = AgentCommand.path {
             section("Command line") {
                 let made = AgentCommand.isSetUp(drafts.setup)
