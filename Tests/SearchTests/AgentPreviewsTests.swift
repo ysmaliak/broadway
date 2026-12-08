@@ -8,12 +8,15 @@ struct AgentPreviewsTests {
     private let one = UUID(), two = UUID(), three = UUID()
     private let a = UUID(), b = UUID(), c = UUID(), d = UUID(), e = UUID()
 
-    @Test func anAgentsLeadTabComesFirstThenItsOthersInOrder() {
-        let sessions = [AgentPreviews.Listed(session: one, tabs: [a, b, c], lead: b)]
+    @Test func tilesKeepTheAgentsTabOrderWhicheverTabItLeads() {
+        let onB = [AgentPreviews.Listed(session: one, tabs: [a, b, c], lead: b)]
+        let onC = [AgentPreviews.Listed(session: one, tabs: [a, b, c], lead: c)]
 
-        let listed = AgentPreviews.tabs(sessions, focus: nil)
+        let first = AgentPreviews.tabs(onB, focus: nil)
+        let then = AgentPreviews.tabs(onC, focus: nil)
 
-        #expect(listed == [b, a, c])
+        #expect(first == [a, b, c])
+        #expect(then == first)
     }
 
     @Test func watchingOneAgentListsOnlyItsTabs() {
@@ -22,7 +25,7 @@ struct AgentPreviewsTests {
 
         let listed = AgentPreviews.tabs(sessions, focus: two)
 
-        #expect(listed == [d, c])
+        #expect(listed == [c, d])
     }
 
     @Test func aFullGridStillShowsEveryAgentsLeadTab() {
@@ -33,11 +36,7 @@ struct AgentPreviewsTests {
 
         let listed = AgentPreviews.tabs(sessions, focus: nil, most: 4)
 
-        #expect(listed.count == 4)
-        #expect(listed.contains(busy[3]))
-        #expect(listed.contains(a))
-        #expect(listed.contains(c))
-        #expect(listed.first == busy[3])
+        #expect(listed == [busy[0], busy[3], a, c])
     }
 
     @Test func noAgentsListNoTabs() {

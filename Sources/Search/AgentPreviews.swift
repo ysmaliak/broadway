@@ -32,17 +32,17 @@ enum AgentPreviews {
 
     static func tabs(_ sessions: [Listed], focus: UUID?, most: Int = most) -> [UUID] {
         let picked = focus.map { id in sessions.filter { $0.session == id } } ?? sessions
-        let ordered = picked.map { session -> [UUID] in
+        let ranked = picked.map { session -> [UUID] in
             guard let lead = session.lead, session.tabs.contains(lead) else { return session.tabs }
             return [lead] + session.tabs.filter { $0 != lead }
         }
         var kept = Set<UUID>()
         var round = 0
-        while kept.count < most, ordered.contains(where: { $0.count > round }) {
-            for tabs in ordered where tabs.count > round && kept.count < most { kept.insert(tabs[round]) }
+        while kept.count < most, ranked.contains(where: { $0.count > round }) {
+            for tabs in ranked where tabs.count > round && kept.count < most { kept.insert(tabs[round]) }
             round += 1
         }
-        return ordered.flatMap { $0.filter(kept.contains) }
+        return picked.flatMap { $0.tabs.filter(kept.contains) }
     }
 
     static func columns(_ count: Int) -> Int {
@@ -152,7 +152,6 @@ final class AgentPreviewer: NSObject, NSPopoverDelegate {
     private(set) var captures = 0
     private var watch: [NSObjectProtocol] = []
     private var reads: KitReads?
-    private weak var anchored: NSView?
 
     var isOpen: Bool { popover != nil }
 
@@ -195,7 +194,6 @@ final class AgentPreviewer: NSObject, NSPopoverDelegate {
         made.delegate = self
         made.contentSize = AgentPreviews.size(order.count)
         popover = made
-        anchored = anchor
         made.show(relativeTo: spot, of: anchor, preferredEdge: edge)
         if Store.testing, !Store.shownOnScreen, window.level < .normal { grid.window?.level = window.level }
         let center = NotificationCenter.default
@@ -326,9 +324,6 @@ final class AgentPreviewer: NSObject, NSPopoverDelegate {
 
     var benchState: [String: Any] {
         ["open": popover != nil, "shown": popover?.isShown ?? false, "runs": timer != nil, "captures": captures,
-         "anchor": anchored.map { String(describing: type(of: $0)) } ?? "", "anchorWindow": anchored?.window?.windowNumber ?? 0,
-         "anchorBox": anchored.map { view in let box = view.convert(view.bounds, to: nil); return [box.minX, box.minY, box.width, box.height].map(Double.init) } ?? [],
-         "appActive": NSApp.isActive, "appHidden": NSApp.isHidden,
          "window": grid.window?.windowNumber ?? 0,
          "size": popover.map { [Double($0.contentSize.width), Double($0.contentSize.height)] } ?? [],
          "tiles": grid.tiles.map(\.benchState)]

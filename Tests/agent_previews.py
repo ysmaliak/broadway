@@ -180,16 +180,14 @@ def main():
 
         bench({"do": "agents", "action": "stage", "dark": False, "size": list(SIZE), "shown": True})
         time.sleep(0.8)
-        bench({"do": "ui", "covered": True})
         card("watch")
         said = wait_for(lambda: (lambda w: w if w.get("open") and len(w.get("tiles", [])) == 3 else None)(watch()), 5) or watch()
         whole = card()
         said = whole.get("watch") or said
         tiles = said.get("tiles", [])
         t.ok("list", "Watch Agents opens previews of every agent tab", {x["tab"] for x in tiles} == {short(order), short(notes), short(docs)}, said)
-        lead = short(next((a for a in whole.get("agents", []) if a["title"] == "Claude Code"), {}).get("lead"))
-        mine = [x["tab"] for x in tiles if x["tab"] in (short(order), short(notes))]
-        t.ok("list", "an agent's tab it works in comes before its others", not lead or mine[0] == lead, (lead, mine))
+        listed = [short(x) for a in whole.get("agents", []) for x in a.get("tabs", [])]
+        t.ok("list", "tiles keep the card's order", [x["tab"] for x in tiles] == listed, (listed, tiles))
         t.ok("list", "the person's own tab is not in the previews", len(tiles) == 3, tiles)
         t.ok("list", "each tile names its page and its agent",
              all(x["title"] and x["line"].split(" · ")[0] in ("Claude Code", "Codex") for x in tiles), tiles)
@@ -219,7 +217,6 @@ def main():
         grew = wait_for(lambda: watch().get("captures", 0) > before, 4)
         t.ok("pace", "a page the agent acts on is pictured again within a few seconds", bool(grew), (before, watch().get("captures")))
 
-        bench({"do": "ui", "covered": False})
         bench({"do": "idle", "action": "mini"})
         time.sleep(1.5)
         before = watch().get("captures", 0)
@@ -229,7 +226,6 @@ def main():
         t.ok("hidden", "and no pictures are taken while it is there", watch().get("captures", 0) == before, (before, watch()))
         bench({"do": "idle", "action": "unmini"})
         time.sleep(1.5)
-        bench({"do": "ui", "covered": True})
 
         card("unwatch")
         t.ok("close", "closing the previews stops the pictures", not watch().get("open") and not watch().get("runs"), watch())
