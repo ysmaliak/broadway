@@ -33,6 +33,7 @@ public enum NounSchema {
     }
 
     public static func text(noun: String, verb: String, data: [String: Any]) -> String {
+        if noun == "memory", verb == "show", let text = data["text"] as? String { return text }
         guard let found = Nouns.noun(noun)?.verb(verb) else { return Render.lines(Command([:]), data).joined(separator: "\n") }
         return Render.lines(found.command, data).joined(separator: "\n")
     }

@@ -46,7 +46,7 @@ enum PersonTools {
     }
 
     static let nouns: [String] = ["spaces", "folders", "bookmarks", "live", "settings", "shortcuts", "extensions", "shields", "permissions",
-                                  "links", "keywords", "actions", "snippets", "fill"]
+                                  "links", "keywords", "actions", "snippets", "fill", "memory"]
 
     static let leftOut: [String: String] = [
         "space": "not asked for", "tabs": "not asked for", "groups": "not asked for", "split": "not asked for",
@@ -60,8 +60,10 @@ enum PersonTools {
     static let gentle: Set<String> = [
         "spaces_new", "spaces_switch", "folders_new", "folders_give", "folders_fold", "folders_unfold",
         "bookmarks_add", "bookmarks_folder", "bookmarks_open", "live_add", "live_update", "settings_open",
-        "shields_on", "shields_update", "links_add", "keywords_add", "actions_add", "snippets_add",
+        "shields_on", "shields_update", "links_add", "keywords_add", "actions_add", "snippets_add", "memory_add",
     ]
+
+    static let reads: Set<String> = ["memory_show", "memory_search", "memory_list"]
 
     static let reachesSites: Set<String> = ["bookmarks_open", "live_add", "live_update", "live_resume", "extensions_install", "shields_update"]
 
@@ -81,7 +83,7 @@ enum PersonTools {
 
     static func annotations(_ tool: Tool) -> [String: Any] {
         var found: [String: Any] = ["title": tool.line.summary]
-        if tool.kind == .look {
+        if tool.kind == .look || reads.contains(tool.name) {
             found["readOnlyHint"] = true
         } else if gentle.contains(tool.name) {
             found["destructiveHint"] = false
