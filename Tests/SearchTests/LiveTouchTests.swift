@@ -44,6 +44,7 @@ final class LiveTouchTests {
         live.idleness = idleness
         live.frontmost = frontmost
         live.mergedHold = LiveFolders.hold
+        live.closedPause = LiveFolders.closedHold
         live.saidHold = LiveFolders.pageHold
         live.resetPace()
         for folder in live.folders { live.remove(folder.id) }
@@ -172,6 +173,7 @@ final class LiveTouchTests {
     }
 
     @Test func aClosedPullRequestSaysClosedAndIsLeftToLeaveWithoutARead() async throws {
+        live.closedPause = 30
         let made = folder([pull(1, draft: true)])
         answers = [pull(1, label: PullState.closed)]
 
