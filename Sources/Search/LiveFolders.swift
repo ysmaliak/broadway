@@ -1815,6 +1815,7 @@ final class LiveFolders {
         pageReads = [:]
         pageSoon = [:]
         pageReading = []
+        said = [:]
         asleep = [:]
         if here != .distantPast { here = .distantPast }
         online = true
