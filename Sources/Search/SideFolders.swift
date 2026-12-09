@@ -528,7 +528,7 @@ final class FolderEditField: NSTextField, NSTextFieldDelegate {
         stringValue = name
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
-            window.makeFirstResponder(self)
+            window.kitGiveKeys(to: self)
             self.currentEditor()?.selectAll(nil)
         }
     }

@@ -243,7 +243,7 @@ final class TabAddressFieldView: NSTextField {
         keys.claimed = true
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
-            window.makeFirstResponder(self)
+            window.kitGiveKeys(to: self)
             guard let editor = self.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
                 .backgroundColor: Palette.NS.ink.withAlphaComponent(0.11),
@@ -292,7 +292,7 @@ final class PinFieldView: NSTextField {
         keys.claimed = true
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
-            window.makeFirstResponder(self)
+            window.kitGiveKeys(to: self)
             guard let editor = self.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
                 .backgroundColor: Palette.NS.ink.withAlphaComponent(0.12),
