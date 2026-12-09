@@ -15,6 +15,7 @@ final class FolderRenameTests {
     }
 
     private func tearDown() async {
+        for question in AgentDesk.shared.pending { AgentDesk.shared.take(question.id, .dropped) }
         for browser in browsers { ContentView.forget(browser) }
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.closeAll() }
@@ -94,6 +95,107 @@ final class FolderRenameTests {
         #expect(editing == folder)
         #expect(open)
         #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip")
+    }
+
+    @Test func returnNamesTheFolderWhileAnAgentQuestionWaits() async throws {
+        let (browser, folder, window) = try await scene()
+        let question = try await ask(.approval(.tab))
+
+        browser.editingGroupID = folder
+        await settle(window)
+        try type("Trip", in: window, browser: browser)
+
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip")
+        #expect(browser.editingGroupID == nil)
+        #expect(AgentDesk.shared.front?.id == question.id)
+    }
+
+    @Test func aDigitGoesIntoTheNameWhileAnAgentChoiceWaits() async throws {
+        let (browser, folder, window) = try await scene()
+        let question = try await ask(.choice(["Left", "Right"]))
+
+        browser.editingGroupID = folder
+        await settle(window)
+        try type("Trip2", in: window, browser: browser)
+
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == "Trip2")
+        #expect(AgentDesk.shared.front?.id == question.id)
+    }
+
+    @Test func escapeLeavesTheRenameAndNotTheAgentQuestion() async throws {
+        let (browser, folder, window) = try await scene()
+        let named = browser.tabGroups.first { $0.id == folder }?.name
+        let question = try await ask(.approval(.tab))
+
+        browser.editingGroupID = folder
+        await settle(window)
+        try press("\u{1b}", code: 53, in: window, browser: browser)
+        await settle(window)
+
+        #expect(browser.editingGroupID == nil)
+        #expect(browser.tabGroups.first { $0.id == folder }?.name == named)
+        #expect(AgentDesk.shared.front?.id == question.id)
+    }
+
+    @Test func escapeLeavesTheRenameAndKeepsTheNewTabInFront() async throws {
+        let (browser, folder, window) = try await scene()
+        browser.newTab()
+        await settle(window)
+        let blank = try #require(browser.active)
+        let count = browser.tabs.count
+
+        browser.editingGroupID = folder
+        await settle(window)
+        let fields = all(FolderEditField.self, in: window).count
+        try press("\u{1b}", code: 53, in: window, browser: browser)
+        await settle(window)
+
+        #expect(blank.isBlank)
+        #expect(fields == 1)
+        #expect(browser.editingGroupID == nil)
+        #expect(browser.tabs.count == count)
+        #expect(browser.active?.id == blank.id)
+    }
+
+    @Test func inAFullScreenWindowEscapeLeavesTheRenameInTheSlidOutSidebar() async throws {
+        let (browser, folder, window) = try await scene()
+        browser.folded = true
+        browser.fullScreen = true
+        await settle(window)
+
+        browser.editingGroupID = folder
+        await settle(window)
+        let fields = all(FolderEditField.self, in: window).count
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53
+        ))
+        let kept = browser.escapesSide(escape)
+
+        #expect(fields == 1)
+        #expect(!kept)
+        #expect(browser.peeking)
+    }
+
+    private func ask(_ kind: AgentQuestion.Kind) async throws -> AgentQuestion {
+        let question = AgentQuestion(kind: kind, title: "Rename fixture", shown: Date(timeIntervalSinceNow: -5))
+        Task { _ = await AgentDesk.shared.ask(question) }
+        for _ in 0..<200 where AgentDesk.shared.front?.id != question.id {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(AgentDesk.shared.front?.id == question.id)
+        return question
+    }
+
+    private func press(_ chars: String, code: UInt16, in window: NSWindow, browser: Browser) throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+            isARepeat: false, keyCode: code
+        ))
+        if let hook = ContentView.keyHooks[ObjectIdentifier(browser)], hook(event) == nil { return }
+        window.sendEvent(event)
     }
 
     private func scene() async throws -> (Browser, UUID, NSWindow) {
