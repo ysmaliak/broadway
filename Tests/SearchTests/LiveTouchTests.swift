@@ -171,7 +171,7 @@ final class LiveTouchTests {
         #expect(live.departed(pull(1).key, from: made.id))
     }
 
-    @Test func aClosedPullRequestSaysClosedAndTheFolderIsReadSoon() async throws {
+    @Test func aClosedPullRequestSaysClosedAndIsLeftToLeaveWithoutARead() async throws {
         let made = folder([pull(1, draft: true)])
         answers = [pull(1, label: PullState.closed)]
 
@@ -181,7 +181,8 @@ final class LiveTouchTests {
 
         #expect(row(made, pull(1).key)?.label == PullState.closed)
         #expect(row(made, pull(1).key)?.draft == nil)
-        #expect(reads == [made.id])
+        #expect(live.closing(pull(1).key))
+        #expect(reads.isEmpty)
     }
 
     @Test func actingOnAPageReadsTheFolderAtOnce() async throws {
