@@ -237,7 +237,7 @@ extension Browser {
     }
 
     func escapesSide(_ event: NSEvent) -> Bool {
-        guard editingTab == nil, !editing, !bookmarksOpen, !downloadsOpen else { return false }
+        guard editingTab == nil, !editing, !bookmarksOpen, !downloadsOpen, !namesFolder(event) else { return false }
         if FullScreenSide.shared.shown(for: self) {
             if !event.isARepeat { FullScreenSide.shared.sendAway() }
             FullScreenEscape.shared.keepUp()

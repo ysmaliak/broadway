@@ -368,6 +368,7 @@ extension Browser {
         guard let question = desk.front, !event.isARepeat else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
         let isReturn = event.keyCode == 36 || event.keyCode == 76
+        if flags.isEmpty, namesFolder(event) { return false }
         if event.keyCode == 53 {
             if flags == .option, canRule(question) { return desk.press(.never) }
             return flags.isEmpty ? desk.press(.no) : false

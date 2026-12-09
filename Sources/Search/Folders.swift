@@ -232,6 +232,11 @@ extension Browser {
         }
     }
 
+    func namesFolder(_ event: NSEvent) -> Bool {
+        guard editingGroupID != nil, let editor = event.window?.firstResponder as? NSTextView else { return false }
+        return editor.delegate is FolderEditField
+    }
+
     var frontFolder: TabGroup? {
         guard let tab = active, let id = group(of: tab) else { return nil }
         return tabGroups.first { $0.id == id }

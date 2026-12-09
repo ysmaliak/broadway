@@ -151,6 +151,7 @@ extension ContentView {
         }
 
         if event.keyCode == 53 {
+            if browser.namesFolder(event) { return false }
             if browser.downloadsOpen {
                 browser.downloadsOpen = false
                 return true
