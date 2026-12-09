@@ -178,6 +178,45 @@ final class FolderRenameTests {
         #expect(browser.peeking)
     }
 
+    @Test func aFolderRenameAsksItsWindowForTheKeys() async throws {
+        let (browser, folder, window) = try await scene(counting: true)
+        let counter = try #require(window as? KeyCountWindow)
+        let before = counter.asked
+
+        browser.editingGroupID = folder
+        await settle(window)
+
+        #expect(all(FolderEditField.self, in: window).count == 1)
+        #expect(counter.asked == before + 1)
+    }
+
+    @Test func aTabRenameAsksItsWindowForTheKeys() async throws {
+        let (browser, _, window) = try await scene(counting: true)
+        let counter = try #require(window as? KeyCountWindow)
+        let before = counter.asked
+
+        browser.beginTabRename(browser.tabs[4])
+        await settle(window)
+
+        #expect(browser.editingTab == browser.tabs[4].id)
+        #expect(counter.asked == before + 1)
+    }
+
+    @Test func aPinLetterEditAsksItsWindowForTheKeys() async throws {
+        let (browser, _, window) = try await scene(counting: true)
+        let counter = try #require(window as? KeyCountWindow)
+        let tab = browser.tabs[4]
+        browser.pin(tab)
+        await settle(window)
+        let before = counter.asked
+
+        browser.editLetter(tab)
+        await settle(window)
+
+        #expect(browser.editingPin == tab.id)
+        #expect(counter.asked == before + 1)
+    }
+
     private func ask(_ kind: AgentQuestion.Kind) async throws -> AgentQuestion {
         let question = AgentQuestion(kind: kind, title: "Rename fixture", shown: Date(timeIntervalSinceNow: -5))
         Task { _ = await AgentDesk.shared.ask(question) }
@@ -198,14 +237,14 @@ final class FolderRenameTests {
         window.sendEvent(event)
     }
 
-    private func scene() async throws -> (Browser, UUID, NSWindow) {
+    private func scene(counting: Bool = false) async throws -> (Browser, UUID, NSWindow) {
         let browser = makeBrowser(count: 6)
         let tabs = browser.tabs
         let folder = browser.addTabGroup(containing: tabs[1])
         for tab in tabs[2...3] { browser.move(tab, toGroup: folder) }
         browser.editingGroupID = nil
         browser.select(tabs[5])
-        let window = makeWindow(browser)
+        let window = makeWindow(browser, counting: counting)
         await settle(window)
         return (browser, folder, window)
     }
@@ -267,13 +306,23 @@ final class FolderRenameTests {
         return browser
     }
 
-    private func makeWindow(_ browser: Browser) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: 700),
-                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    private func makeWindow(_ browser: Browser, counting: Bool = false) -> NSWindow {
+        let made: NSWindow.Type = counting ? KeyCountWindow.self : NSWindow.self
+        let window = made.init(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: 700),
+                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = ContentView(browser: browser)
         window.orderFrontRegardless()
         windows.append(window)
         return window
+    }
+}
+
+private final class KeyCountWindow: NSWindow {
+    var asked = 0
+
+    override func makeKey() {
+        asked += 1
+        super.makeKey()
     }
 }
