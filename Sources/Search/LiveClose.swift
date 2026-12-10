@@ -73,5 +73,7 @@ extension Browser {
         tab.liveItem = nil
         tab.leads = false
         tab.arrives = false
+        tab.stay = nil
+        tab.washRun = nil
     }
 }

@@ -1039,6 +1039,7 @@ final class TabRowView: KitHoverView {
         let merged = tab.liveItem?.label == PullState.merged
         if tab.liveItem != nil { mergedLook = merged }
         let turning = merged && !editing && (tab.liveItem.map { LiveFolders.shared.turning($0.key) } ?? false)
+        if !merged, tab.washRun != nil { tab.washRun = nil }
         if let waning, !waning.fading {
             waning.end()
             self.waning = nil
@@ -1236,12 +1237,21 @@ final class TabRowView: KitHoverView {
                 var form: MergedForm = Motion.reduced || !seen ? .still
                     : leading && MergedCrowd.first(one) ? .full : leading ? .quiet : arrived ? .follow : .still
                 let since = form == .follow ? tab.liveKey.flatMap(LiveFolders.shared.followed) : nil
-                let lasts = since.map { MergedWash.lasts(elapsed: CACurrentMediaTime() - $0, hold: LiveFolders.shared.mergedHold) } ?? MergedWash.sweep
+                var lasts = since.map { MergedWash.lasts(elapsed: CACurrentMediaTime() - $0, hold: LiveFolders.shared.mergedHold) } ?? MergedWash.sweep
                 if form == .follow, lasts <= 0 { form = .quiet }
+                var carried: CFTimeInterval?
+                if form == .still, seen, !Motion.reduced, let run = tab.washRun, run.runs(at: CACurrentMediaTime()) {
+                    form = run.form
+                    lasts = run.lasts
+                    carried = run.began
+                }
                 mergedForm = form
                 wornAt = CACurrentMediaTime()
-                if form == .full { plays += 1 }
-                wash.wear(scene, in: face, below: content, form: form, lasts: lasts)
+                if form == .full, carried == nil { plays += 1 }
+                wash.wear(scene, in: face, below: content, form: form, lasts: lasts, since: carried)
+                if carried == nil, form == .full || form == .follow, let began = wash.began {
+                    tab.washRun = MergedRun(form: form, began: began, lasts: lasts)
+                }
             } else {
                 wash.fit(scene)
             }

@@ -624,6 +624,8 @@ final class Tab: Identifiable {
     @ObservationIgnored var onAddress: ((Tab, URL) -> Void)?
     @ObservationIgnored var leads = false
     @ObservationIgnored var arrives = false
+    @ObservationIgnored var stay: LiveStay?
+    @ObservationIgnored var washRun: MergedRun?
     /// The middle button was let go over a link. The browser opens it in a
     /// tab of its own beside this one, without leaving the page you are on.
     @ObservationIgnored var onMiddleClick: ((Tab, URL) -> Void)?

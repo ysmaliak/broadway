@@ -1070,6 +1070,125 @@ final class MergedTurnTests {
         #expect(fill(after)?.animation(forKey: "merged.grow") === grow || fill(after)?.animation(forKey: "merged.grow")?.beginTime == grow?.beginTime)
     }
 
+    private func stacked(_ number: Int, position: Int?, draft: Bool) -> LiveItem {
+        var item = pull(number, position: position, label: draft ? PullState.draft : "Approved")
+        item.draft = draft ? true : nil
+        return item
+    }
+
+    private func order(_ made: LiveFolder) -> [String] {
+        browser.tabs(in: made.id).compactMap(\.liveKey).map { String($0.split(separator: "/").last ?? "") }
+    }
+
+    @Test func aMergedRowWhoseStackIsReadAgainStaysInItsGroupAndKeepsItsFill() throws {
+        let made = prs([pull(1), stacked(12, position: 2, draft: true), stacked(11, position: 1, draft: false)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try #require(tab(made, 11))
+        browser.select(page)
+        settle(column)
+        let turned = try #require(row(11, in: column))
+        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .draft)
+
+        browser.livePullState(page, at: try #require(URL(string: key(11))), said: .merged)
+        settle(column)
+        let grow = fill(turned)?.animation(forKey: "merged.grow")
+        #expect(turned.mergedForm == .full)
+        #expect(grow != nil)
+
+        var alone = stacked(12, position: nil, draft: true)
+        alone.branch?.stack = nil
+        LiveFolders.shared.apply(.items([pull(1), alone], nil), to: made.id)
+        settle(column)
+        CATransaction.flush()
+
+        let after = try #require(row(11, in: column))
+        #expect(order(made) == ["1", "12", "11"])
+        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .draft)
+        #expect(after === turned)
+        #expect(after.mergedForm == .full)
+        #expect(after.plays == 1)
+        #expect(fill(after)?.animation(forKey: "merged.grow") != nil)
+        #expect(column.kitSubviews(of: TabRowView.self).filter { $0.tab === page && $0.window != nil && !$0.pooled }.count == 1)
+    }
+
+    @Test func aClosedDraftStaysUnderDraftUntilItLeaves() throws {
+        LiveFolders.shared.closedPause = 60
+        let made = prs([pull(1), stacked(3, position: nil, draft: true), pull(4)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        let page = try #require(tab(made, 3))
+        #expect(order(made) == ["1", "4", "3"])
+
+        LiveFolders.shared.pageSays(.closed, at: try #require(URL(string: key(3))), space: browser.spaceID)
+        settle(column)
+
+        #expect(page.liveItem?.label == PullState.closed)
+        #expect(order(made) == ["1", "4", "3"])
+        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .draft)
+    }
+
+    @Test func aRowBuiltAgainDuringItsFillCarriesTheFillOn() throws {
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        merge(1, column: column)
+        let turned = try #require(row(1, in: column))
+        let page = try #require(tab(made, 1))
+        let began = try #require(turned.mergedBegan)
+        #expect(turned.mergedForm == .full)
+
+        let again = TabRowView()
+        column.addSubview(again)
+        again.frame = turned.frame
+        again.show(page, in: browser, state: turned.state)
+        again.layoutSubtreeIfNeeded()
+        defer { again.removeFromSuperview() }
+
+        #expect(again.mergedForm == .full)
+        #expect(again.mergedBegan == began)
+        #expect(again.mergedLasts == MergedWash.sweep)
+        #expect(again.plays == 0)
+        #expect(fill(again)?.animation(forKey: "merged.grow") != nil)
+    }
+
+    @Test func aRowBuiltAfterItsFillEndedIsFullAtOnce() throws {
+        #expect(MergedRun(form: .full, began: 10, lasts: MergedWash.sweep).runs(at: 10 + MergedWash.sweep - 0.01))
+        #expect(!MergedRun(form: .full, began: 10, lasts: MergedWash.sweep).runs(at: 10 + MergedWash.sweep))
+
+        let made = prs([pull(1), pull(2)])
+        let (column, window) = shown(made)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        merge(1, column: column)
+        let turned = try #require(row(1, in: column))
+        let page = try #require(tab(made, 1))
+        let run = try #require(page.washRun)
+        page.washRun = MergedRun(form: run.form, began: run.began - MergedWash.sweep, lasts: run.lasts)
+
+        let again = TabRowView()
+        column.addSubview(again)
+        again.frame = turned.frame
+        again.show(page, in: browser, state: turned.state)
+        again.layoutSubtreeIfNeeded()
+        defer { again.removeFromSuperview() }
+
+        #expect(again.mergedForm == .still)
+        #expect(again.mergedLayers == 1)
+        #expect(fill(again)?.animation(forKey: "merged.grow") == nil)
+    }
+
     @Test func onlyTheFirstRowOfACrowdPlays() {
         MergedCrowd.forget()
         #expect(MergedCrowd.first(now: 10))

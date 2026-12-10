@@ -5,6 +5,14 @@ enum MergedForm: String {
     case full, follow, quiet, still
 }
 
+struct MergedRun {
+    var form: MergedForm
+    var began: CFTimeInterval
+    var lasts: CFTimeInterval
+
+    func runs(at now: CFTimeInterval) -> Bool { now < began + lasts }
+}
+
 @MainActor
 enum MergedCrowd {
     static let gap: CFTimeInterval = 0.35
@@ -166,7 +174,8 @@ final class MergedWash {
         return most
     }
 
-    func wear(_ scene: MergedScene, in face: NSView, below content: NSView, form: MergedForm, lasts: CFTimeInterval = sweep) {
+    func wear(_ scene: MergedScene, in face: NSView, below content: NSView, form: MergedForm, lasts: CFTimeInterval = sweep,
+              since: CFTimeInterval? = nil) {
         face.addSubview(canvas, positioned: .below, relativeTo: content)
         canvas.layer?.masksToBounds = true
         canvas.layer?.cornerCurve = .continuous
@@ -179,7 +188,7 @@ final class MergedWash {
         case .full, .follow:
             guard lasts > 0 else { break }
             let width = canvas.bounds.width
-            let now = CACurrentMediaTime()
+            let now = since ?? CACurrentMediaTime()
             began = now
             self.lasts = lasts
             let grow = CABasicAnimation(keyPath: "bounds.size.width")

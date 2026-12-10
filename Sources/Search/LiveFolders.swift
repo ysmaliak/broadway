@@ -2206,6 +2206,8 @@ extension Browser {
                     tab.liveItem = nil
                     tab.leads = false
                     tab.arrives = false
+                    tab.stay = nil
+                    tab.washRun = nil
                 }
                 changed = true
                 continue
@@ -2249,12 +2251,20 @@ extension Browser {
                 }
             }
             row = row.filter { tab in made.contains(tab.id) || tabs.contains { $0.id == tab.id } }
+            let seated = row.filter { $0.groupID == folder.id }
+            let holds = folder.items.contains { live.turning($0.key) }
+            let groupsBefore = holds && folder.groupsByStatus ? PullGroups.groups(seated) : [:]
             for item in folder.items {
                 let identity = LiveIdentity.of(item.key)
                 if let tab = row.first(where: { $0.groupID == folder.id && $0.liveKey.map(LiveIdentity.of) == identity }) {
                     if tab.liveKey != item.key {
                         tab.liveKey = item.key
                         changed = true
+                    }
+                    if !live.turning(item.key) {
+                        tab.stay = nil
+                    } else if tab.stay == nil {
+                        tab.stay = LiveStay(group: groupsBefore[tab.id])
                     }
                     if tab.liveItem != item {
                         if item.label == PullState.merged, tab.liveItem?.label != PullState.merged, live.turning(item.key), !Motion.reduced {
@@ -2279,7 +2289,12 @@ extension Browser {
             let shown = LiveOrder.shown(folder.items, by: folder.order)
             let order = (folder.groupsByStatus ? PullGroups.arranged(shown) : shown).map { LiveIdentity.of($0.key) }
             let members = row.filter { $0.groupID == folder.id }
-            let inside = LiveOrder.seats(members.map(\.liveKey), by: order).map { members[$0] }
+            var inside = LiveOrder.seats(members.map(\.liveKey), by: order).map { members[$0] }
+            for (was, tab) in seated.enumerated() where tab.stay != nil && inside.contains(where: { $0 === tab }) {
+                inside.removeAll { $0 === tab }
+                let above = seated[..<was].last { one in inside.contains { $0 === one } }
+                inside.insert(tab, at: above.flatMap { one in inside.firstIndex { $0 === one } }.map { $0 + 1 } ?? 0)
+            }
             var next = inside.makeIterator()
             row = row.map { tab in tab.groupID == folder.id ? next.next() ?? tab : tab }
         }

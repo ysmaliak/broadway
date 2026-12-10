@@ -36,6 +36,10 @@ enum PullGroup: String, CaseIterable {
     }
 }
 
+struct LiveStay: Equatable {
+    var group: PullGroup?
+}
+
 @MainActor
 enum PullGroups {
     static func arranged(_ items: [LiveItem]) -> [LiveItem] {
@@ -51,11 +55,16 @@ enum PullGroups {
         var last = PullGroup.open
         for (index, tab) in tabs.enumerated() {
             let lead = runs[index].map { tabs[$0] } ?? tab
-            let group = (lead.liveItem ?? tab.liveItem).map(PullGroup.of) ?? last
+            let group = held(tab) ?? held(lead) ?? (lead.liveItem ?? tab.liveItem).map(PullGroup.of) ?? last
             out[tab.id] = group
             last = group
         }
         return out
+    }
+
+    static func held(_ tab: Tab) -> PullGroup? {
+        guard let group = tab.stay?.group, let key = tab.liveKey, LiveFolders.shared.turning(key) else { return nil }
+        return group
     }
 
     static func sections(_ tabs: [Tab]) -> [(group: PullGroup, tabs: [Tab])] {
