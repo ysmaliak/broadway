@@ -1249,6 +1249,7 @@ final class TabRowView: KitHoverView {
                 wornAt = CACurrentMediaTime()
                 if form == .full, carried == nil { plays += 1 }
                 wash.wear(scene, in: face, below: content, form: form, lasts: lasts, since: carried)
+                MergedLog.wore(form, leading: leading, arrived: arrived, seen: seen, carried: carried != nil, front: state.live, lasts: lasts)
                 if carried == nil, form == .full || form == .follow, let began = wash.began {
                     tab.washRun = MergedRun(form: form, began: began, lasts: lasts)
                 }

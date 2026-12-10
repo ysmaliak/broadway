@@ -1,8 +1,21 @@
 import AppKit
 import QuartzCore
+import os
 
 enum MergedForm: String {
     case full, follow, quiet, still
+}
+
+enum MergedLog {
+    private static let log = Logger(subsystem: "com.ysmaliak.broadway", category: "Merged")
+
+    static func turned(leads: Bool, claimed: Bool, seen: Bool) {
+        log.notice("turned leads=\(leads) claimed=\(claimed) seen=\(seen)")
+    }
+
+    static func wore(_ form: MergedForm, leading: Bool, arrived: Bool, seen: Bool, carried: Bool, front: Bool, lasts: Double) {
+        log.notice("wore \(form.rawValue, privacy: .public) leading=\(leading) arrived=\(arrived) seen=\(seen) carried=\(carried) front=\(front) lasts=\(lasts)")
+    }
 }
 
 struct MergedRun {

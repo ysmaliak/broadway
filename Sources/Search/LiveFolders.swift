@@ -2270,6 +2270,7 @@ extension Browser {
                         if item.label == PullState.merged, tab.liveItem?.label != PullState.merged, live.turning(item.key), !Motion.reduced {
                             tab.leads = live.leads(item.key)
                             tab.arrives = windowSeen
+                            MergedLog.turned(leads: tab.leads, claimed: live.claimedRow(item.key), seen: tab.arrives)
                         }
                         tab.liveItem = item
                     }
