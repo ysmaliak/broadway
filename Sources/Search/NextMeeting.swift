@@ -381,7 +381,7 @@ final class Meetings {
     static func isCalendar(_ url: URL?) -> Bool {
         guard let url, let host = url.host()?.lowercased() else { return false }
         if Store.testing, testCalendars.contains(host) { return true }
-        let bare = PageIndex.bare(host)
+        let bare = Address.withoutWWW(host)
         if ["calendar.google.com", "calendar.notion.so", "cal.com", "app.cal.com", "app.reclaim.ai", "fantastical.app",
             "web.flexibits.com", "calendar.yahoo.com"].contains(bare) { return true }
         if bare == "outlook.office.com" || bare == "outlook.live.com" || bare == "outlook.office365.com" {

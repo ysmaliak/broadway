@@ -166,7 +166,7 @@ extension Browser {
     func keepsAwake(_ tab: Tab) -> Bool {
         guard prefs.keepsSitesAwake, let host = tab.awakeHost else { return false }
         let sites = tab.shy ? tab.awakeSites : prefs.awakeSites
-        return sites.contains(host) || host.hasPrefix("www.") && sites.contains(String(host.dropFirst(4)))
+        return sites.contains(host) || sites.contains(Address.withoutWWW(host))
     }
 
     func keepAwake(_ on: Bool, for tab: Tab) {
@@ -177,7 +177,7 @@ extension Browser {
             if on {
                 prefs.awakeSites.insert(host)
             } else {
-                prefs.awakeSites.subtract([host, host.hasPrefix("www.") ? String(host.dropFirst(4)) : host])
+                prefs.awakeSites.subtract([host, Address.withoutWWW(host)])
             }
         }
     }

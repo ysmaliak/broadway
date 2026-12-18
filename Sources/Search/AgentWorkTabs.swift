@@ -8,7 +8,7 @@ enum AgentAddress {
     static func key(_ url: URL?) -> String? {
         guard let url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
-        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let bare = Address.withoutWWW(host)
         let scheme = parts.scheme?.lowercased() ?? ""
         let port = parts.port.flatMap { ($0 == 443 && scheme == "https") || ($0 == 80 && scheme == "http") ? nil : $0 }
         var path = parts.percentEncodedPath

@@ -115,7 +115,7 @@ final class PaneBarView: NSView {
 
     private var host: String {
         guard let host = tab.address?.host(), !tab.isBlank else { return "" }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return Address.withoutWWW(host)
     }
 
     private func refresh(animated: Bool, moving: Bool = false) {

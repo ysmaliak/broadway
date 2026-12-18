@@ -8,7 +8,7 @@ enum SearchFolders {
 
     static func query(of url: URL?, title: String = "", customTemplate: String? = nil) -> String? {
         guard let url, let host = url.host()?.lowercased() else { return nil }
-        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let bare = Address.withoutWWW(host)
         let path = url.path()
         func item(_ name: String) -> String? {
             let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -50,7 +50,7 @@ enum SearchFolders {
         guard let parts = URLComponents(string: text.replacingOccurrences(of: "%s", with: "broadway-words")),
               let host = parts.host?.lowercased(),
               let item = parts.queryItems?.first(where: { $0.value == "broadway-words" }) else { return nil }
-        return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, item.name)
+        return (Address.withoutWWW(host), item.name)
     }
 
     static func words(of query: String) -> [String] {

@@ -21,7 +21,7 @@ struct QuickAction: Codable, Identifiable, Equatable {
         for scheme in ["https://", "http://"] where text.lowercased().hasPrefix(scheme) {
             text = String(text.dropFirst(scheme.count))
         }
-        if text.lowercased().hasPrefix("www.") { text = String(text.dropFirst(4)) }
+        text = Address.withoutWWW(text)
         while text.hasSuffix("/") { text.removeLast() }
         return text
     }
@@ -102,7 +102,7 @@ enum QuickCatalog {
     static func evidence(for offer: Offer, among pages: [URL]) -> Int {
         pages.filter { page in
             guard let host = page.host()?.lowercased() else { return false }
-            let bare = PageIndex.bare(host)
+            let bare = Address.withoutWWW(host)
             guard bare == offer.host || bare.hasSuffix("." + offer.host) else { return false }
             let path = page.path()
             if offer.paths == ["/"] { return path.count > 1 }

@@ -255,10 +255,10 @@ enum PersonStuff {
                 guard let url = Address.url(from: text) else { throw PersonRefusal("refused", "That isn't a web address") }
                 history.forget(History.identity(for: url))
             } else if let host = call.string("site")?.lowercased() {
-                let bare = PageIndex.bare(host)
+                let bare = Address.withoutWWW(host)
                 for trace in history.everything() {
                     guard let there = trace.url.host()?.lowercased() else { continue }
-                    let site = PageIndex.bare(there)
+                    let site = Address.withoutWWW(there)
                     if site == bare || site.hasSuffix("." + bare) { history.forget(trace.key) }
                 }
                 history.forget(site: host)

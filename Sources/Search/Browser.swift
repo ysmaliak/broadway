@@ -2939,7 +2939,7 @@ extension Browser {
             // Arc's own on one site are two favourites, and stay two.
             for favourite in favourites where !had.contains(where: { Browser.samePin($0, favourite.url) })
                 && !defs.contains(where: { $0.home == favourite.url.absoluteString }) {
-                let host = favourite.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
+                let host = Address.withoutWWW(favourite.url.host() ?? "")
                 defs.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: favourite.url.absoluteString, title: favourite.title, name: nil))
                 pins += 1
@@ -3005,7 +3005,7 @@ extension Browser {
 
     private static func site(of url: URL) -> String? {
         guard let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
-        let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let name = Address.withoutWWW(host)
         return url.port.map { "\(name):\($0)" } ?? name
     }
 
