@@ -228,11 +228,19 @@ enum Store {
 /// overtaken is dropped, including when the newer one was written at once
 /// on the way out.
 enum Disk {
+    static let writeFailed = Notification.Name("BroadwayDiskWriteFailed")
+
     private static let queue = DispatchQueue(label: "search.disk", qos: .utility)
     private static let lock = NSLock()
     /// The newest write asked for, by file.
     nonisolated(unsafe) private static var newest: [URL: Int] = [:]
+    nonisolated(unsafe) private static var reported: Set<URL> = []
     nonisolated(unsafe) private static var count = 0
+
+    private static let retries = 2
+    private static let commitLock = NSLock()
+
+    private enum Commit { case success, obsolete, failed }
 
     /// `encode` runs where the write does. `now` writes on the calling
     /// thread: quitting doesn't wait for a queue.
@@ -242,16 +250,7 @@ enum Disk {
         let turn = count
         newest[file] = turn
         lock.unlock()
-        let put: @Sendable () -> Void = {
-            guard let data = encode() else { return }
-            lock.lock()
-            defer { lock.unlock() }
-            // Overtaken: something newer of this file was asked for since.
-            guard newest[file] == turn else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file, options: .atomic)
-            if let mode { try? FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path) }
-        }
+        let put: @Sendable () -> Void = { attempt(file, turn: turn, mode: mode, remaining: retries, encode: encode) }
         if now { put() } else { queue.async(execute: put) }
     }
 
@@ -263,16 +262,92 @@ enum Disk {
         let turn = count
         newest[file] = turn
         lock.unlock()
-        queue.async {
-            lock.lock()
-            defer { lock.unlock() }
-            guard newest[file] == turn else { return }
-            try? FileManager.default.removeItem(at: file)
-        }
+        queue.async { removeAttempt(file, turn: turn, remaining: retries) }
     }
 
     /// Everything asked for so far, written — for the way out.
     static func drain() {
         queue.sync {}
+    }
+
+    private static func current(_ file: URL, turn: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return newest[file] == turn
+    }
+
+    private static func succeeded(_ file: URL, turn: Int) {
+        lock.lock()
+        if newest[file] == turn { reported.remove(file) }
+        lock.unlock()
+    }
+
+    private static func failed(_ file: URL, turn: Int, operation: String) {
+        lock.lock()
+        guard newest[file] == turn else {
+            lock.unlock()
+            return
+        }
+        let first = reported.insert(file).inserted
+        lock.unlock()
+        guard first else { return }
+        NotificationCenter.default.post(name: writeFailed, object: nil,
+                                        userInfo: ["file": file.lastPathComponent, "operation": operation])
+    }
+
+    private static func attempt(_ file: URL, turn: Int, mode: Int?, remaining: Int,
+                                encode: @escaping @Sendable () -> Data?) {
+        guard current(file, turn: turn) else { return }
+        guard let data = encode() else {
+            if current(file, turn: turn) { failed(file, turn: turn, operation: "encode") }
+            return
+        }
+        for _ in 0...remaining {
+            switch commit(file, turn: turn, data: data, mode: mode) {
+            case .success: return succeeded(file, turn: turn)
+            case .obsolete: return
+            case .failed: continue
+            }
+        }
+        failed(file, turn: turn, operation: "write")
+    }
+
+    private static func removeAttempt(_ file: URL, turn: Int, remaining: Int) {
+        for _ in 0...remaining {
+            switch delete(file, turn: turn) {
+            case .success: return succeeded(file, turn: turn)
+            case .obsolete: return
+            case .failed: continue
+            }
+        }
+        failed(file, turn: turn, operation: "remove")
+    }
+
+    private static func commit(_ file: URL, turn: Int, data: Data, mode: Int?) -> Commit {
+        commitLock.lock()
+        defer { commitLock.unlock() }
+        guard current(file, turn: turn) else { return .obsolete }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+            if let mode { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path) }
+            return .success
+        } catch {
+            return .failed
+        }
+    }
+
+    private static func delete(_ file: URL, turn: Int) -> Commit {
+        commitLock.lock()
+        defer { commitLock.unlock() }
+        guard current(file, turn: turn) else { return .obsolete }
+        do {
+            try FileManager.default.removeItem(at: file)
+            return .success
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return .success
+        } catch {
+            return .failed
+        }
     }
 }

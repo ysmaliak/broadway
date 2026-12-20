@@ -152,7 +152,7 @@ struct OpenRouterClient: Sendable {
 protocol OpenRouterKeyStore: AnyObject {
     func read() -> String?
     func write(_ key: String) -> Bool
-    func erase()
+    func erase() -> Bool
 }
 
 final class OpenRouterMemoryStore: OpenRouterKeyStore {
@@ -160,7 +160,7 @@ final class OpenRouterMemoryStore: OpenRouterKeyStore {
     init(_ key: String? = nil) { held = key }
     func read() -> String? { held }
     func write(_ key: String) -> Bool { held = key; return true }
-    func erase() { held = nil }
+    func erase() -> Bool { held = nil; return true }
 }
 
 final class OpenRouterKeychain: OpenRouterKeyStore {
@@ -194,8 +194,10 @@ final class OpenRouterKeychain: OpenRouterKeyStore {
         return status == errSecSuccess
     }
 
-    func erase() {
-        _ = quietly { Keychain.delete(slot) }
+    func erase() -> Bool {
+        let status = quietly { Keychain.delete(slot) }
+        if status != errSecSuccess, status != errSecItemNotFound { log.notice("keychain erase failed (\(status))") }
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
     private func quietly<T>(_ body: () -> T) -> T {
@@ -236,7 +238,7 @@ final class OpenRouterKey {
     }
 
     @discardableResult
-    func save(_ typed: String) async -> Bool {
+    func save(_ typed: String, ifValid: @escaping @MainActor () -> Bool = { true }) async -> Bool {
         let key = Self.plain(typed)
         guard !key.isEmpty, state != .checking else { return false }
         let before = state
@@ -247,6 +249,10 @@ final class OpenRouterKey {
         } catch {
             state = before
             trouble = OpenRouterTrouble.from(error).words
+            return false
+        }
+        guard ifValid() else {
+            state = before
             return false
         }
         guard store.write(key) else {
@@ -260,7 +266,10 @@ final class OpenRouterKey {
     }
 
     func remove() {
-        store.erase()
+        guard store.erase() else {
+            trouble = "Broadway couldn't remove the key from this Mac's Keychain"
+            return
+        }
         cached = nil
         state = .none
         trouble = nil

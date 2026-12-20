@@ -167,12 +167,13 @@ enum DownloadLine {
 }
 
 enum DownloadVerb: String, CaseIterable {
-    case open, reveal, pause, resume, retry, cancel, remove, forget
+    case open, reveal, move, pause, resume, retry, cancel, remove, forget
 
     var title: String {
         switch self {
         case .open: "Open"
         case .reveal: "Show in Finder"
+        case .move: "Move to Downloads"
         case .pause: "Pause"
         case .resume: "Resume"
         case .retry: "Retry"
@@ -185,6 +186,7 @@ enum DownloadVerb: String, CaseIterable {
     var symbol: String? {
         switch self {
         case .reveal: "magnifyingglass.circle.fill"
+        case .move: "folder.badge.plus"
         case .pause: "pause.circle.fill"
         case .resume: "play.circle.fill"
         case .retry: "arrow.clockwise.circle.fill"
@@ -228,7 +230,14 @@ extension FetchEntry {
 }
 
 extension Keep {
-    var verbs: [DownloadVerb] { [.reveal] }
+    var contextText: String? {
+        let source = from.isEmpty ? nil : "from \(from)"
+        let space = space.map { "in \($0)" }
+        let parts = [source, space].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var verbs: [DownloadVerb] { [.reveal] + (held == true ? [.move] : []) }
 }
 
 final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDelegate {
@@ -523,6 +532,8 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
         case (.kept(let keep), .reveal):
             browser.downloadsOpen = false
             loot.reveal(keep)
+        case (.kept(let keep), .move):
+            browser.moveDownload(keep)
         case (.kept(let keep), .forget): loot.forget(keep)
         case (.entry(let entry), .pause): browser.pauseDownload(entry)
         case (.entry(let entry), .resume): browser.resumeDownload(entry)
@@ -534,7 +545,7 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
 
     static func menuVerbs(for line: DownloadLine) -> [DownloadVerb] {
         switch line {
-        case .kept(let keep): (keep.stillThere ? [.open, .reveal] : []) + [.forget]
+        case .kept(let keep): (keep.stillThere ? [.open, .reveal] + (keep.held == true ? [.move] : []) : []) + [.forget]
         case .entry(let entry): entry.verbs
         case .none: []
         }
@@ -542,8 +553,10 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
 
     static func menuNames(for line: DownloadLine) -> [String] {
         switch line {
-        case .kept(let keep): DownloadMenu.entries(there: keep.stillThere, forgets: true).filter { $0 != .separator }.map(\.rawValue)
-        case .entry, .none: menuVerbs(for: line).map(\.rawValue)
+        case .kept(let keep):
+            if keep.held == true { return menuVerbs(for: line).map(\.rawValue) }
+            return DownloadMenu.entries(there: keep.stillThere, forgets: true).filter { $0 != .separator }.map(\.rawValue)
+        case .entry, .none: return menuVerbs(for: line).map(\.rawValue)
         }
     }
 
@@ -557,6 +570,15 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
         let line = lines[row]
         if case .kept(let keep) = line {
             let cell = list.view(atColumn: 0, row: row, makeIfNecessary: false) ?? list
+            if keep.held == true {
+                let verbs = Self.menuVerbs(for: line)
+                var items: [KitMenuItem] = []
+                for verb in verbs {
+                    if verb == .forget, !items.isEmpty { items.append(.separator) }
+                    items.append(.action(verb.title, id: "downloads.row." + verb.rawValue) { [weak self] in self?.run(verb, on: line) })
+                }
+                return KitMenu.make(items)
+            }
             return DownloadMenu.menu(for: keep.url, there: keep.stillThere, open: { [weak self] in self?.run(.open, on: line) },
                                      reveal: { [weak self] in self?.run(.reveal, on: line) }, forget: { [weak self] in self?.run(.forget, on: line) },
                                      from: cell)
@@ -845,7 +867,7 @@ final class DownloadCell: NSTableCellView {
             if watched != entry.id {
                 watched = entry.id
                 watch = kitObserve({ [weak entry] in
-                    entry.map { ($0.state, $0.name, $0.fraction, $0.completedBytes, $0.totalBytes, $0.errorDescription) }
+                    entry.map { ($0.state, $0.name, $0.fraction, $0.completedBytes, $0.totalBytes, $0.errorDescription, $0.destination, $0.sourceHost, $0.sourceSpace) }
                 }) { [weak self] _ in self?.fill() }
                 return
             }
@@ -867,7 +889,7 @@ final class DownloadCell: NSTableCellView {
             name.stringValue = entry.name
             name.textColor = .labelColor
             detail.stringValue = entry.detailText
-            detail.toolTip = entry.state == .failed ? entry.detailText : nil
+            detail.toolTip = entry.contextText ?? (entry.state == .failed ? entry.detailText : nil)
             detail.isHidden = false
             tall = entry.showsBar
             bar.isHidden = !tall
@@ -898,12 +920,12 @@ final class DownloadCell: NSTableCellView {
             icon.alphaValue = there ? 1 : 0.45
             name.stringValue = keep.name
             gone = !there
-            detail.stringValue = keep.from
-            detail.toolTip = nil
-            detail.isHidden = keep.from.isEmpty
+            detail.stringValue = keep.contextText ?? ""
+            detail.toolTip = keep.path
+            detail.isHidden = keep.contextText == nil
             bar.isHidden = true
             next = keep.verbs
-            setAccessibilityLabel(keep.from.isEmpty ? keep.name : "\(keep.name), \(keep.from)")
+            setAccessibilityLabel(keep.contextText.map { "\(keep.name), \($0)" } ?? keep.name)
         case .none:
             break
         }

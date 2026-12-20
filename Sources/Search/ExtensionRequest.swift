@@ -12,12 +12,17 @@ enum ExtensionRequest {
 
     static var answered: [String: Answer] = [:]
 
+    static func cancel(_ id: String) {
+        answered[id] = nil
+    }
+
     static let silent: Set<String> = ["tabGroups", "sidePanel", "offscreen", "idle", "power", "fontSettings", "search",
                                       "system.cpu", "system.memory", "system.display", "favicon"]
 
     static func ask(mine: [String], theirs: [String], sites: [String], gesture: Bool,
                     context: WKWebExtensionContext, owner: Extensions) async throws -> Bool {
         let id = context.uniqueIdentifier
+        let generation = owner.permissionRequestGeneration(for: id)
         let found = context.webExtension
         let manifest = found.manifest
         let named = Set(((manifest["permissions"] as? [Any] ?? []) + (manifest["optional_permissions"] as? [Any] ?? [])).compactMap { $0 as? String })
@@ -48,10 +53,13 @@ enum ExtensionRequest {
         }
         let spoken = ours.filter { !silent.contains($0) } + missing.map(\.rawValue)
         if !spoken.isEmpty || !unreached.isEmpty {
-            let yes = await owner.ask("asks for more access", detail: words(names: spoken, sites: unreached), context: context)
+            let yes = await owner.ask("asks for more access", detail: detail(names: spoken, sites: unreached),
+                                      context: context, generation: generation)
+            guard owner.permissionRequestGeneration(for: id) == generation else { return false }
             answered[id] = Answer(permissions: Set(missing), sites: Set(unreached.map(\.string)), allowed: yes, at: Date())
             guard yes else { return false }
         }
+        guard owner.permissionRequestGeneration(for: id) == generation else { return false }
         if !ours.isEmpty { Store.settings.set(Array(Set(stored + ours)).sorted(), forKey: key) }
         for permission in missing { context.setPermissionStatus(.grantedExplicitly, for: permission) }
         for pattern in unreached { context.setPermissionStatus(.grantedExplicitly, for: pattern) }
@@ -68,6 +76,11 @@ enum ExtensionRequest {
         var seen = Set(wants)
         wants += names.sorted().map(Extensions.sentence(for:)).filter { seen.insert($0).inserted }
         return Extensions.abilities(wants)
+    }
+
+    static func detail(names: [String], sites: [WKWebExtension.MatchPattern]) -> String {
+        let scope = words(names: names, sites: sites)
+        return "Scope:\n\(scope)\n\nIt applies across all browser spaces. Private windows stay off unless you allow them separately.\nDuration: until you revoke it in Settings › Extensions or remove the extension."
     }
 
     static func recent(_ id: String, permissions: Set<WKWebExtension.Permission> = [], sites: Set<String> = []) -> Bool? {

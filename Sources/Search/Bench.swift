@@ -1082,6 +1082,20 @@ final class Bench {
                 ?? (browser.window ?? Links.window)?.windowNumber ?? 0
             // "letgo": the modifiers let go of, as a flags change with
             // none left, after the press.
+            if request["withBookmarksList"] as? Bool == true {
+                guard let hook = ContentView.keyHooks[ObjectIdentifier(browser)],
+                      let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                                                 context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                                                 isARepeat: false, keyCode: UInt16(code))
+                else { answer(["error": "No key handler"]); return }
+                browser.bookmarkCard = nil
+                browser.bookmarksOpen = true
+                let before = browser.bookmarksOpen
+                let taken = hook(key) == nil
+                answer(["before": before, "taken": taken, "after": browser.bookmarksOpen])
+                return
+            }
             let types: [NSEvent.EventType] = request["letgo"] as? Bool == true
                 ? [.keyDown, .keyUp, .flagsChanged] : [.keyDown, .keyUp]
             for type in types {
@@ -1227,6 +1241,8 @@ final class Bench {
             }
             let clock = LoopClock()
             Bench.bodies = [:]
+            Bodies.counts = [:]
+            Bodies.on = true
             clock.start()
             func walk(_ n: Int) {
                 guard n < path.count else {
@@ -1237,9 +1253,11 @@ final class Bench {
                         answer([
                             "rows": rows, "crossings": crossings, "tabs": browser.tabs.count,
                             "bodies": Bench.bodies,
+                            "bodyPhases": Bodies.counts,
                             "crossingMs": LoopClock.summary(clock.marked),
                             "otherMs": LoopClock.summary(clock.unmarked),
                         ])
+                        Bodies.on = false
                     }
                     return
                 }
@@ -1789,7 +1807,7 @@ final class Bench {
             guard let path = request["path"] as? String else { answer(["error": "import-file needs a path"]); return }
             Task { @MainActor in
                 let took = await browser.takeFile(URL(fileURLWithPath: path))
-                answer(["said": took.said, "bookmarks": took.bookmarks, "already": took.already, "places": took.places,
+                answer(["said": took.said, "bookmarks": took.bookmarks, "already": took.already, "places": took.places, "placesAlready": took.placesAlready,
                         "kept": took.kept, "skipped": took.skipped, "cancelled": took.cancelled,
                         "total": browser.bookmarks.count, "top": browser.bookmarks.roots.map(\.title), "saved": browser.saved.count])
             }
@@ -5268,6 +5286,7 @@ final class Bench {
     }
 
     private func splitState(_ browser: Browser) -> [String: Any] {
+        let visible = browser.visibleTabIDs
         func short(_ id: UUID?) -> Any {
             guard let id, let tab = browser.tabs.first(where: { $0.id == id }) else { return NSNull() }
             return Bench.short(tab)
@@ -5321,7 +5340,7 @@ final class Bench {
             },
             "activeID": short(browser.activeID),
             "displayedIDs": browser.displayedTabs.map { Bench.short($0) },
-            "visibleIDs": browser.tabs.filter { browser.visibleTabIDs.contains($0.id) }.map { Bench.short($0) },
+            "visibleIDs": browser.tabs.filter { visible.contains($0.id) }.map { Bench.short($0) },
             "shownIDs": browser.shownTabs.map { Bench.short($0) },
             "groups": browser.tabGroups.map { ["id": $0.id.uuidString, "collapsed": $0.collapsed] as [String: Any] },
             "groupIDs": browser.tabs.map { $0.groupID?.uuidString ?? "" },

@@ -41,7 +41,8 @@ struct SettingsIndexTests {
         #expect(rows.contains { $0.rowID == "ai.agents" })
         #expect(rows.contains { $0.rowID == "agents.mode" })
         #expect(rows.allSatisfy { $0.control != nil })
-        #expect(view.kitSubviews(of: SettingsFooter.self).count == 1)
+        #expect(rows.contains { $0.rowID == "agents.activity" })
+        #expect(view.kitSubviews(of: SettingsFooter.self).count == 2)
     }
 
     @Test func theSidebarOffersAgentsAndNoAIPage() {

@@ -171,8 +171,9 @@ extension Browser {
 
     func leaveOrder() -> [Tab] {
         let all = tabs + parkedTabs
-        let front = all.filter { visibleTabIDs.contains($0.id) }
-        return front + all.filter { !visibleTabIDs.contains($0.id) }
+        let visible = visibleTabIDs
+        let front = all.filter { visible.contains($0.id) }
+        return front + all.filter { !visible.contains($0.id) }
     }
 
     func closeAsking(_ tab: Tab) {

@@ -20,6 +20,7 @@ final class ShieldLists {
         var rules = 0
         var skipped = 0
         var version = 0
+        var pending: Bool?
     }
 
     nonisolated static let every: TimeInterval = 7 * 24 * 60 * 60
@@ -34,6 +35,7 @@ final class ShieldLists {
     @ObservationIgnored var sources = FilterLists.sources
     @ObservationIgnored private var started = false
     @ObservationIgnored private var clock: Timer?
+    @ObservationIgnored private var restoring: Task<Void, Never>?
     @ObservationIgnored private var running: Task<Void, Never>?
     private let session = URLSession(configuration: .ephemeral)
 
@@ -52,8 +54,8 @@ final class ShieldLists {
     }
 
     nonisolated static func usable(_ data: Data) -> Bool {
-        guard data.count > 16, data.count < 40_000_000, let text = String(data: data.prefix(4096), encoding: .utf8) else { return false }
-        let start = text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(16).lowercased()
+        guard data.count > 16, data.count < 40_000_000, let text = String(data: data, encoding: .utf8) else { return false }
+        let start = text.prefix(4096).trimmingCharacters(in: .whitespacesAndNewlines).prefix(16).lowercased()
         return !start.hasPrefix("<") && !start.hasPrefix("{")
     }
 
@@ -63,8 +65,11 @@ final class ShieldLists {
         if let data = try? Data(contentsOf: Self.stateFile), let read = try? JSONDecoder().decode(Saved.self, from: data) {
             saved = read
         }
+        let initial = Task { await restore() }
+        restoring = initial
         Task {
-            await restore()
+            await initial.value
+            restoring = nil
             guard !Store.testing else { return }
             try? await Task.sleep(for: .seconds(20))
             await refresh(force: false)
@@ -93,23 +98,27 @@ final class ShieldLists {
         }
         if !saved.identifiers.isEmpty, found.count == saved.identifiers.count {
             Shield.shared.use(found)
-        } else if !inputs().isEmpty {
-            _ = await rebuild()
+            if saved.pending != true { return }
         }
+        _ = await rebuild()
     }
 
-    private func inputs() -> [FilterLists.Input] {
-        sources.compactMap { source in
-            (try? String(contentsOf: Self.textFile(source.id), encoding: .utf8)).map { FilterLists.Input(text: $0, strict: source.strict) }
-        }
+    private func inputs() async -> [FilterLists.Input] {
+        let files = sources.map { (Self.textFile($0.id), $0.strict) }
+        return await Task.detached(priority: .utility) {
+            files.compactMap { file, strict in
+                (try? String(contentsOf: file, encoding: .utf8)).map { FilterLists.Input(text: $0, strict: strict) }
+            }
+        }.value
     }
 
     var fallingBack: Bool { trouble != nil && Shield.shared.downloaded.isEmpty }
 
     func refresh(force: Bool) async {
+        await restoring?.value
         if let running { return await running.value }
         let wanted = Shield.shared.enabled
-        guard force || (wanted && Self.due(checked: saved.checked, missing: missing)) else { return }
+        guard force || (wanted && (saved.pending == true || Self.due(checked: saved.checked, missing: missing))) else { return }
         let work = Task { await update() }
         running = work
         await work.value
@@ -130,7 +139,9 @@ final class ShieldLists {
         }
         if failed.count < sources.count { saved.checked = Date() }
         var compiled = true
-        if changed || Shield.shared.downloaded.isEmpty { compiled = await rebuild() || inputs().isEmpty }
+        if changed || saved.pending == true || Shield.shared.downloaded.isEmpty {
+            compiled = await rebuild()
+        }
         trouble = !compiled ? Self.unbuilt : failed.isEmpty ? nil : "Couldn't fetch \(failed.joined(separator: ", "))"
         write()
     }
@@ -146,13 +157,18 @@ final class ShieldLists {
         let cached = FileManager.default.fileExists(atPath: Self.textFile(source.id).path)
         if cached, let etag = known?.etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         if cached, let modified = known?.modified { request.setValue(modified, forHTTPHeaderField: "If-Modified-Since") }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.limitedData(for: request, maximum: 39_999_999)
         if let http = response as? HTTPURLResponse {
             if http.statusCode == 304 { return false }
             guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
         }
-        guard Self.usable(data) else { throw URLError(.cannotParseResponse) }
-        try data.write(to: Self.textFile(source.id), options: .atomic)
+        let file = Self.textFile(source.id)
+        guard await Task.detached(priority: .utility, operation: { Self.usable(data) }).value else {
+            throw URLError(.cannotParseResponse)
+        }
+        saved.pending = true
+        write()
+        try await Task.detached(priority: .utility) { try data.write(to: file, options: .atomic) }.value
         let http = response as? HTTPURLResponse
         saved.fetched[source.id] = .init(etag: http?.value(forHTTPHeaderField: "ETag"),
                                          modified: http?.value(forHTTPHeaderField: "Last-Modified"))
@@ -161,8 +177,11 @@ final class ShieldLists {
 
     @discardableResult
     func rebuild() async -> Bool {
-        let inputs = inputs()
-        guard !inputs.isEmpty, let store = Shield.store else { return false }
+        let inputs = await inputs()
+        guard !inputs.isEmpty else { return saved.pending != true }
+        saved.pending = true
+        write()
+        guard let store = Shield.store else { return false }
         let made = await Task.detached(priority: .utility) { () -> (parts: [FilterLists.Part], rules: Int, skipped: Int, stamp: String) in
             let converted = FilterLists.convert(inputs)
             var hash = SHA256()
@@ -175,14 +194,21 @@ final class ShieldLists {
         var lists: [WKContentRuleList] = []
         var budget = Self.attempts
         for (index, part) in made.parts.enumerated() {
-            lists += await build(part, named: "\(Self.prefix)\(made.stamp)-\(index)", store: store, budget: &budget)
+            guard let accepted = await build(part, named: "\(Self.prefix)\(made.stamp)-\(index)", store: store, budget: &budget) else {
+                trouble = Self.unbuilt
+                sweep(store)
+                return false
+            }
+            lists += accepted
         }
-        guard !lists.isEmpty || made.parts.isEmpty else {
+        guard !lists.isEmpty || saved.rules == 0 else {
             trouble = Self.unbuilt
             return false
         }
         Shield.shared.use(lists)
         saved.identifiers = lists.compactMap(\.identifier)
+        saved.pending = nil
+        trouble = nil
         saved.rules = made.rules
         saved.skipped = made.skipped
         saved.version = FilterLists.version
@@ -191,16 +217,17 @@ final class ShieldLists {
         return true
     }
 
-    private func build(_ part: FilterLists.Part, named name: String, store: WKContentRuleListStore, budget: inout Int) async -> [WKContentRuleList] {
-        guard budget > 0 else { return [] }
+    private func build(_ part: FilterLists.Part, named name: String, store: WKContentRuleListStore, budget: inout Int) async -> [WKContentRuleList]? {
+        guard budget > 0 else { return nil }
         budget -= 1
         if let list = await compile(part.rules, named: name, store: store) { return [list] }
-        guard part.head.count > 1 else { return [] }
+        guard part.head.count > 1 else { return nil }
         let middle = part.head.count / 2
         let left = FilterLists.Part(head: Array(part.head[..<middle]), tail: part.tail)
         let right = FilterLists.Part(head: Array(part.head[middle...]), tail: part.tail)
-        let first = await build(left, named: name + "a", store: store, budget: &budget)
-        return first + (await build(right, named: name + "b", store: store, budget: &budget))
+        guard let first = await build(left, named: name + "a", store: store, budget: &budget),
+              let second = await build(right, named: name + "b", store: store, budget: &budget) else { return nil }
+        return first + second
     }
 
     private func compile(_ rules: [FilterRule], named name: String, store: WKContentRuleListStore) async -> WKContentRuleList? {

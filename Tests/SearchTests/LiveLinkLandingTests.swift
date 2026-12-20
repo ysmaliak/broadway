@@ -414,7 +414,7 @@ final class LiveLinkLandingTests {
         #expect(tab?.liveKey == nil)
         #expect(browser.tabs.count == before)
         #expect(browser.parked[second]?.tabs.contains { $0.liveKey == nil && $0.address?.absoluteString == base + "1/files" } == true)
-        #expect(browser.linkNotice?.text == "Opened in Work by a rule")
+        #expect(browser.linkNotice?.text == "Opened in Work because a rule for 127.0.0.1:9/* matched")
     }
 
     @Test func holdingOptionOnALinkFromAnotherAppGoesToTheRowWithNoChooser() throws {

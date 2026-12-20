@@ -71,6 +71,53 @@ struct ScreenPermissionTests {
         #expect(browser.asking?.wants == "microphone")
     }
 
+    @Test func aCaptureCardIsCanceledWithItsTabWithoutRememberingTheAnswer() async throws {
+        let (browser, tab, frame) = try await fixture()
+        defer { browser.closeAll() }
+        var replies: [WKPermissionDecision] = []
+
+        browser.askedForCapture(tab.web, origin: frame.securityOrigin, frame: frame, type: .microphone) {
+            replies.append($0)
+        }
+        try await until { browser.asking != nil || !replies.isEmpty }
+        #expect(browser.asking?.tabID == tab.id)
+        #expect(browser.asking?.documentTurn == tab.documentTurn)
+
+        browser.close(tab)
+
+        #expect(replies == [.deny])
+        #expect(browser.asking == nil)
+        #expect(Store.settings.object(forKey: "capture.https://screen.example|1") == nil)
+    }
+
+    @Test func aNewTabGetsItsOwnCaptureRequestAfterTheOldOneIsCanceled() async throws {
+        let (browser, tab, frame) = try await fixture()
+        defer { browser.closeAll() }
+        var first: [WKPermissionDecision] = []
+        browser.askedForCapture(tab.web, origin: frame.securityOrigin, frame: frame, type: .microphone) {
+            first.append($0)
+        }
+        try await until { browser.asking != nil || !first.isEmpty }
+        let firstRequest = try #require(browser.asking?.requestID)
+
+        browser.newTab()
+        #expect(first == [.deny])
+        #expect(browser.asking == nil)
+
+        let other = try #require(browser.active)
+        var second: [WKPermissionDecision] = []
+        browser.askedForCapture(other.web, origin: frame.securityOrigin, frame: frame, type: .microphone) {
+            second.append($0)
+        }
+        try await until { browser.asking != nil || !second.isEmpty }
+        #expect(browser.asking?.tabID == other.id)
+        #expect(browser.asking?.requestID != firstRequest)
+
+        browser.cancelCapture()
+        #expect(second == [.deny])
+        #expect(first == [.deny])
+    }
+
     @Test func visibleRequestEndsOnSwitchNavigationCloseAndWindowClose() async throws {
         for event in ["switch", "navigate", "close", "window", "crash", "replace", "discard"] {
             let (browser, tab, frame) = try await fixture()

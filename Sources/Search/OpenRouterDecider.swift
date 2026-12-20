@@ -20,9 +20,9 @@ final class OpenRouterDecider: AIGroupDecider {
         var by: String?
 
         init(_ tab: AIGroupTab) {
-            title = tab.title
+            title = AIGroupText.remote(tab.title)
             site = tab.host
-            let author = tab.by.trimmingCharacters(in: .whitespacesAndNewlines)
+            let author = AIGroupText.remote(tab.by.trimmingCharacters(in: .whitespacesAndNewlines))
             by = author.isEmpty ? nil : String(author.prefix(60))
         }
     }
@@ -142,7 +142,7 @@ final class OpenRouterDecider: AIGroupDecider {
             if let only {
                 guard only.contains(group.id) else { continue }
             } else {
-                let folder = Folder(name: group.name, tabs: group.members.prefix(most).map(Seen.init))
+                let folder = Folder(name: AIGroupText.remote(group.name), tabs: group.members.prefix(most).map(Seen.init))
                 questions[id] = Question(instructions: Instructions(question: Self.sameFolder, folder: folder), criteria: Self.criteria)
                 asked[id] = .group(group.id)
                 named[id] = "folder " + group.name

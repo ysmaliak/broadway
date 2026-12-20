@@ -27,6 +27,7 @@ final class Float {
     var onClose: (() -> Void)?
     /// Bring the window forward and go to the tab it came from.
     var onReturn: (() -> Void)?
+    var onReturnLabel: (() -> String)?
     /// Stop or start the video. Answers with whether it is playing now.
     var onPlayPause: ((@escaping (Bool) -> Void) -> Void)?
     /// Step over the bit you missed, or back to it.
@@ -273,6 +274,7 @@ final class Float {
 
     private func ask() {
         guard let controls else { return }
+        controls.returnDestination(onReturnLabel?() ?? "Back to Tab")
         let read = controls.rateRead()
         onProgress? { [weak self, weak controls] state in
             controls?.polled(state, read: read)
@@ -686,6 +688,15 @@ final class Float {
         func answered(_ playing: Bool) {
             play.answered(playing)
             chrome.playing = play.playing
+        }
+
+        func returnDestination(_ label: String) {
+            let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = trimmed.isEmpty ? "Back to Tab" : trimmed
+            guard back.key.accessibilityLabel() != label else { return }
+            back.key.toolTip = label
+            back.key.setAccessibilityLabel(label)
+            back.key.setAccessibilityHelp(label)
         }
 
         func rateRead() -> FloatRate.Read { rate.read() }

@@ -53,6 +53,9 @@ final class FormFill {
         var address: String?
         var card: String?
         var plan: FormPlan
+        var turn: Int = 0
+        var request: Int = 0
+        var selection: Int = 0
     }
 
     struct Done: Equatable {
@@ -82,6 +85,7 @@ final class FormFill {
     @ObservationIgnored var pause: (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     @ObservationIgnored private var heldTurn = 0
     @ObservationIgnored private var answeredTurn = 0
+    @ObservationIgnored private var request = 0
 
     init(book: AutofillBook = .shared, answers: FormAnswers = .shared) {
         self.book = book
@@ -92,22 +96,48 @@ final class FormFill {
     private func tab(_ id: Tab.ID) -> Tab? { browser?.tabs.first { $0.id == id } }
 
     func begin() {
-        if preview != nil { return confirm() }
+        if let up = preview {
+            if valid(up, tab: browser?.active) { return confirm() }
+            cancel()
+        }
         guard let tab = browser?.active else { return }
         guard let page = pageFor(tab) else { return }
-        Task { await prepare(tab, page) }
+        let token = nextRequest()
+        let turn = tab.documentTurn
+        let expectedPage = tab.pageAddress
+        let expectedShy = tab.shy
+        let selection = browser?.selectionTurn ?? 0
+        Task {
+            await prepare(tab, page, request: token, turn: turn, selection: selection,
+                          expectedPage: expectedPage, expectedShy: expectedShy)
+        }
     }
 
     func prepare(_ tab: Tab, _ page: FormPageAccess) async {
+        let token = nextRequest()
+        let expectedPage = tab.pageAddress
+        let expectedShy = tab.shy
+        let selection = browser?.selectionTurn ?? 0
+        await prepare(tab, page, request: token, turn: tab.documentTurn, selection: selection,
+                      expectedPage: expectedPage, expectedShy: expectedShy)
+    }
+
+    private func prepare(_ tab: Tab, _ page: FormPageAccess, request token: Int, turn: Int, selection: Int,
+                         expectedPage: URL?, expectedShy: Bool) async {
         let fields = await page.fields()
-        let address = book.addresses.first?.id
+        guard current(tab, turn: turn, selection: selection), request == token,
+              tab.pageAddress == expectedPage, tab.shy == expectedShy else { return }
+        let profileID = book.addresses.first?.id
         let card = book.cards.first?.id
-        let plan = await plan(fields, page: tab.pageAddress, shy: tab.shy, address: address, card: card)
+        let plan = await plan(fields, page: expectedPage, shy: expectedShy, address: profileID, card: card)
+        guard current(tab, turn: turn, selection: selection), request == token,
+              tab.pageAddress == expectedPage, tab.shy == expectedShy else { return }
         guard !plan.rows.isEmpty else {
             browser?.announce(plan.note ?? "Nothing here for Broadway to fill")
             return
         }
-        preview = Preview(tab: tab.id, page: tab.pageAddress, shy: tab.shy, fields: fields, address: address, card: card, plan: plan)
+        preview = Preview(tab: tab.id, page: expectedPage, shy: expectedShy, fields: fields, address: profileID, card: card, plan: plan,
+                          turn: turn, request: token, selection: selection)
     }
 
     private func plan(_ fields: [FormField], page: URL?, shy: Bool, address: String?, card: String?) async -> FormPlan {
@@ -119,28 +149,43 @@ final class FormFill {
     }
 
     func choose(address: String?) async {
-        guard var up = preview else { return }
+        guard let old = preview, let tab = tab(old.tab), contextMatches(old, tab: tab) else {
+            cancel()
+            return
+        }
+        let token = nextRequest()
+        var up = old
         up.address = address
         up.plan = await plan(up.fields, page: up.page, shy: up.shy, address: address, card: up.card)
-        if preview?.tab == up.tab { preview = up }
+        guard contextMatches(old, tab: tab), request == token else { return }
+        up.request = token
+        preview = up
     }
 
     func choose(card: String?) async {
-        guard var up = preview else { return }
-        up.card = card
-        up.plan = await plan(up.fields, page: up.page, shy: up.shy, address: up.address, card: card)
-        if preview?.tab == up.tab { preview = up }
-    }
-
-    func cancel() { preview = nil }
-
-    func confirm() {
-        guard let up = preview, let tab = tab(up.tab) else {
-            preview = nil
+        guard let old = preview, let tab = tab(old.tab), contextMatches(old, tab: tab) else {
+            cancel()
             return
         }
-        guard tab.pageAddress == up.page, tab.shy == up.shy else {
-            preview = nil
+        let token = nextRequest()
+        var up = old
+        up.card = card
+        up.plan = await plan(up.fields, page: up.page, shy: up.shy, address: up.address, card: card)
+        guard contextMatches(old, tab: tab), request == token else { return }
+        up.request = token
+        preview = up
+    }
+
+    func cancel() {
+        _ = nextRequest()
+        preview = nil
+    }
+
+    func selectionChanged() { cancel() }
+
+    func confirm() {
+        guard let up = preview, let tab = tab(up.tab), valid(up, tab: tab) else {
+            cancel()
             return
         }
         preview = nil
@@ -152,6 +197,7 @@ final class FormFill {
     }
 
     private func release(_ up: Preview, _ tab: Tab) {
+        guard valid(up, tab: tab) else { return }
         guard up.plan.needsCard, let row = book.cards.first(where: { $0.id == up.card }) else {
             return write(up, tab, card: nil)
         }
@@ -161,16 +207,19 @@ final class FormFill {
                 browser?.announce(Owner.cardRefusal(), kind: .error)
                 return
             }
-            guard tab.pageAddress == up.page else { return }
+            guard self.valid(up, tab: tab) else { return }
             write(up, tab, card: secret)
         }
     }
 
     private func write(_ up: Preview, _ tab: Tab, card: CardSecret?) {
+        guard valid(up, tab: tab) else { return }
         guard let page = pageFor(tab) else { return }
         let values = FormPlanner.values(up.plan, card: card)
         Task {
+            guard self.valid(up, tab: tab) else { return }
             let applied = await page.apply(values, fields: up.plan.fields)
+            guard self.valid(up, tab: tab) else { return }
             lastReport = applied
             if let card { tab.seal(card.number) }
             guard applied.filled > 0 else {
@@ -193,6 +242,26 @@ final class FormFill {
     }
 
     func dismissDone() { done = nil }
+
+    private func nextRequest() -> Int {
+        request &+= 1
+        return request
+    }
+
+    private func current(_ tab: Tab, turn: Int, selection: Int) -> Bool {
+        guard let browser else { return false }
+        return browser.activeID == tab.id && browser.tabs.contains { $0 === tab } &&
+            browser.selectionTurn == selection && tab.documentTurn == turn
+    }
+
+    private func contextMatches(_ up: Preview, tab: Tab) -> Bool {
+        current(tab, turn: up.turn, selection: up.selection) && tab.pageAddress == up.page && tab.shy == up.shy
+    }
+
+    private func valid(_ up: Preview, tab: Tab?) -> Bool {
+        guard let tab else { return false }
+        return up.request == request && contextMatches(up, tab: tab)
+    }
 
     func heard(_ event: FormEvent, from tab: Tab) {
         switch event {
@@ -273,11 +342,16 @@ final class FormFill {
 
     func keepOffer() {
         guard let up = offer else { return }
-        offer = nil
+        let kept: Bool
         switch up.keep {
-        case .card(let card): book.save(card: card)
-        case .address(let address): book.save(address: address)
+        case .card(let card): kept = book.save(card: card)
+        case .address(let address): kept = book.save(address: address)
         }
+        guard kept else {
+            browser?.announce("Broadway couldn't keep that in your keychain", kind: .error)
+            return
+        }
+        offer = nil
         browser?.announce("Kept in your keychain")
     }
 

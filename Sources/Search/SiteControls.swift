@@ -19,6 +19,16 @@ enum SitePermissions {
             guard popup == nil, let bar = key.lastIndex(of: "|") else { return "popups" }
             return String(key[key.index(after: bar)...])
         }
+
+        var detail: String {
+            let state = allowed ? "Allowed" : "Refused"
+            let scope = tab == nil ? "Remembered for this site" : "Only this tab"
+            return "\(state) · \(scope)"
+        }
+
+        var removalNote: String {
+            "Remove this choice to have the site ask again next time. Reload the page to stop active access."
+        }
     }
 
     struct Site: Equatable {

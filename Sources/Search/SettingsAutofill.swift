@@ -7,6 +7,7 @@ final class SettingsDrafts {
     var address = AutofillAddress()
     var card = ["label": "", "number": "", "expiry": "", "holder": "", "code": ""]
     var cardTrouble: String?
+    var autofillTrouble: String?
     var fetched: AutofillBook.Editing?
     var appleCode = ""
     var setup: [[String: Any]] = []
@@ -67,6 +68,7 @@ extension SettingsPageView {
         if editing != drafts.fetched {
             drafts.fetched = editing
             drafts.cardTrouble = nil
+            drafts.autofillTrouble = nil
             drafts.card = drafts.card.mapValues { _ in "" }
             switch editing {
             case .profile:
@@ -96,9 +98,14 @@ extension SettingsPageView {
                 labeled(title, field(title, text: { drafts.profile[keyPath: path] }, prompt: "", set: { drafts.profile[keyPath: path] = $0 }))
             }
             labeled("Links", field("Links", text: { drafts.links }, prompt: "", set: { drafts.links = $0 }))
-            editorButtons(save: {
+            if let trouble = drafts.autofillTrouble { note(trouble) }
+            editorButtons(save: { [weak self] in
                 drafts.profile.links = drafts.links.split(whereSeparator: \.isWhitespace).map(String.init)
-                book.save(profile: drafts.profile)
+                guard book.save(profile: drafts.profile) else {
+                    drafts.autofillTrouble = "The keychain wouldn't save it"
+                    self?.refresh()
+                    return
+                }
                 book.editing = nil
             }, cancel: { book.editing = nil })
         }
@@ -154,8 +161,13 @@ extension SettingsPageView {
         for (title, path) in fields {
             labeled(title, field(title, text: { drafts.address[keyPath: path] }, prompt: "", set: { drafts.address[keyPath: path] = $0 }))
         }
-        editorButtons(save: {
-            guard book.save(address: drafts.address) else { return }
+        if let trouble = drafts.autofillTrouble { note(trouble) }
+        editorButtons(save: { [weak self] in
+            guard book.save(address: drafts.address) else {
+                drafts.autofillTrouble = "The keychain wouldn't save it"
+                self?.refresh()
+                return
+            }
             book.editing = nil
         }, cancel: { book.editing = nil }, remove: id.map { id in { [weak self] in
             let name = book.addresses.first { $0.id == id }?.note ?? ""

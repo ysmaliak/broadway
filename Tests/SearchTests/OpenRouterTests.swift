@@ -82,6 +82,16 @@ final class TroubleNotes: @unchecked Sendable {
     func add(_ trouble: OpenRouterTrouble?) { lock.withLock { said.append(trouble) } }
 }
 
+final class EraseRejectingStore: OpenRouterKeyStore {
+    private var held: String?
+
+    init(_ key: String) { held = key }
+
+    func read() -> String? { held }
+    func write(_ key: String) -> Bool { held = key; return true }
+    func erase() -> Bool { false }
+}
+
 final class NamingStub: AIGroupNamer, @unchecked Sendable {
     let local: Bool
     private let lock = NSLock()
@@ -273,6 +283,32 @@ final class OpenRouterTests {
 
         #expect(!keys.present)
         #expect(store.read() == nil)
+    }
+
+    @Test func removingAKeyKeepsItWhenTheKeychainRejectsDeletion() {
+        let store = EraseRejectingStore("sk-or-existing")
+        let keys = OpenRouterKey(store: store)
+
+        keys.remove()
+
+        #expect(keys.key == "sk-or-existing")
+        #expect(keys.state == .saved)
+        #expect(keys.trouble == "Broadway couldn't remove the key from this Mac's Keychain")
+        #expect(store.read() == "sk-or-existing")
+    }
+
+    @Test func anObsoleteValidationCannotReplaceAKey() async {
+        let stub = OpenRouterStub.naming("Kyoto Trip")
+        let store = OpenRouterMemoryStore("sk-or-existing")
+        let keys = OpenRouterKey(store: store)
+        keys.client = { stub.client }
+
+        let saved = await keys.save("sk-or-new") { false }
+
+        #expect(!saved)
+        #expect(keys.key == "sk-or-existing")
+        #expect(keys.state == .saved)
+        #expect(store.read() == "sk-or-existing")
     }
 
     @Test func theKeyNeverAppearsInTracesHowOrNotes() async {
@@ -530,7 +566,7 @@ final class OpenRouterTests {
         #expect(AIGroupWords.line(mac: true, key: true) == "Related tabs find each other as you open them. OpenRouter sorts and names them with your key.")
         #expect(AIGroupWords.line(mac: false, key: false) == AIGroupWords.needs)
         #expect(AIGroupWords.keyLine(state: .saved, trouble: nil)
-                == "Tab titles, site names, folder names and searches go to OpenRouter, never addresses, authors or pages")
+                == "Tab titles, site names, folder names and searches go to OpenRouter. They may include personal details.")
         #expect(AIGroupWords.keyLine(state: .none, trouble: nil)
                 == "Add your own key and OpenRouter sorts and names folders. The key stays in this Mac's Keychain.")
         #expect(AIGroupWords.keyLine(state: .saved, trouble: "Your OpenRouter account is out of credit")

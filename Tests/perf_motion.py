@@ -5,8 +5,10 @@ Build first (`./build.sh`), then `python3 Tests/perf_motion.py [--runs N]
 [--only a,b] [--local]`. The same world as perf_idle.py, drawn on screen
 behind the app in front. Each motion is driven through the bench while a
 display link on the window logs its frames (bench `idle frames` / `gaps`):
-a frame later than 1.5 periods is a hitch. This sees the main thread only;
-what the render server does with the frames it gets is not measured here.
+a frame later than 1.5 periods is a hitch. The reported frame-pacing claim is
+valid only for the on-screen run; `--hidden` remains useful for main-thread
+diagnostics but is marked unavailable for pacing. This sees the main thread
+only; what the render server does with the frames it gets is not measured here.
 """
 import argparse
 import json
@@ -171,7 +173,19 @@ def main():
                 "worstMs": max(r["worstMs"] for r in runs),
                 "hitchMsPerS": statistics.median(r["hitchMsPerS"] for r in runs),
                 "gapsMs": [r["gapsMs"] for r in runs],
+                "frames": [r.get("frames", 0) for r in runs],
+                "seconds": [r.get("seconds", 0) for r in runs],
+                "sampleValid": all(r.get("sampleValid", False) for r in runs),
             }
+            unavailable = []
+            if a.hidden:
+                unavailable.append("on-screen run required for frame pacing claim")
+            if not results[name]["sampleValid"]:
+                unavailable.append("too few display-link timestamps")
+            results[name]["onScreen"] = not a.hidden
+            results[name]["framePacingClaim"] = not unavailable
+            if unavailable:
+                results[name]["unavailable"] = "; ".join(unavailable)
             print(f"{name:10} {json.dumps(results[name])}", flush=True)
     finally:
         if giver:

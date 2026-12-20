@@ -56,6 +56,7 @@ extension Browser {
 
     func clearSite(_ site: String, of tab: Tab) async {
         await SiteClearing.clear(site, in: tab.store)
+        guard (tabs + parkedTabs).contains(where: { $0 === tab }), clearableSite(tab) == site else { return }
         tab.reload(fromOrigin: false)
     }
 }

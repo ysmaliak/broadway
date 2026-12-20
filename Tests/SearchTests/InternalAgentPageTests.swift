@@ -83,4 +83,15 @@ final class InternalAgentPageTests {
         #expect(tab.built == nil)
         #expect(browser.tabs.contains { $0 === tab })
     }
+
+    @Test func watchRowsDistinguishVisibleAndParkedOpenTabs() throws {
+        let tab = Tab()
+        tab.restore(url: URL(string: "https://example.com/visible")!, title: "Visible")
+        let visible = PersonWatch.tabRow(PersonTab(tab: tab, browser: browser, space: browser.spaceID, onScreen: true), box: box)
+        let parked = PersonWatch.tabRow(PersonTab(tab: tab, browser: browser, space: browser.spaceID, onScreen: false), box: box)
+
+        #expect(visible["visibility"] as? String == "visible")
+        #expect(parked["visibility"] as? String == "parked")
+        #expect(visible["id"] as? String == parked["id"] as? String)
+    }
 }

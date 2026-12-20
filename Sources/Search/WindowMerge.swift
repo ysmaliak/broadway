@@ -79,7 +79,7 @@ enum WindowMerge {
             let ids = Set(movers.map(\.id))
             let splits = source.splits.filter { $0.tabs.allSatisfy(ids.contains) }
             for tab in movers {
-                if let web = tab.built { source.cancelDisplay(for: web) }
+                if let web = tab.built { source.cancelCapture(for: web) }
                 if source.split(for: tab) != nil { source.detachSplit(tab) }
             }
             source.replaceRow(source.tabs.filter { !ids.contains($0.id) })

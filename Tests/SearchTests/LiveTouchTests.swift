@@ -8,6 +8,7 @@ final class LiveTouchTests {
     private let live = LiveFolders.shared
     private let reader = LiveFolders.shared.reader
     private let pointReader = LiveFolders.shared.pointReader
+    private let pageFetcher = LiveFolders.shared.pageFetcher
     private let looking = LiveFolders.shared.looking
     private let idleness = LiveFolders.shared.idleness
     private let frontmost = LiveFolders.shared.frontmost
@@ -40,6 +41,7 @@ final class LiveTouchTests {
     private func tearDown() async {
         live.reader = reader
         live.pointReader = pointReader
+        live.pageFetcher = pageFetcher
         live.looking = looking
         live.idleness = idleness
         live.frontmost = frontmost
@@ -87,6 +89,124 @@ final class LiveTouchTests {
         #expect(asks.first?.map(\.key) == [pull(1).key])
         #expect(row(made, pull(1).key)?.checks == .passing)
         #expect(reads.isEmpty)
+    }
+
+    @Test func aPointResponseCannotCrossPauseAndResume() async throws {
+        let made = folder([pull(1, checks: .pending)], read: Date())
+        live.pointReader = { [weak self] asked in
+            guard let self else { return [] }
+            self.asks.append(asked)
+            live.pause(made.id, true)
+            live.pause(made.id, false)
+            return [pull(1, checks: .passing)]
+        }
+
+        live.touch(url(1), space: space, cause: .landed)
+        await live.flush()
+
+        #expect(asks.count == 1)
+        #expect(row(made, pull(1).key)?.checks == .pending)
+    }
+
+    @Test func aPausedRecipientDoesNotBlockAnActiveSibling() async throws {
+        let paused = folder([pull(1, checks: .pending)], read: Date())
+        let active = folder([pull(1, checks: .pending)], read: Date())
+        live.pointReader = { [weak self] asked in
+            guard let self else { return [] }
+            self.asks.append(asked)
+            live.pause(paused.id, true)
+            return [pull(1, checks: .passing)]
+        }
+
+        live.touch(url(1), space: space, cause: .landed)
+        await live.flush()
+
+        #expect(row(paused, pull(1).key)?.checks == .pending)
+        #expect(row(active, pull(1).key)?.checks == .passing)
+    }
+
+    @Test func aRemovedRecipientCannotReceiveAnOldPointResponse() async throws {
+        let made = folder([pull(1, checks: .pending)], read: Date())
+        live.pointReader = { [weak self] asked in
+            guard let self else { return [] }
+            self.asks.append(asked)
+            live.remove(made.id)
+            return [pull(1, checks: .passing)]
+        }
+
+        live.touch(url(1), space: space, cause: .landed)
+        await live.flush()
+
+        #expect(live.folder(made.id) == nil)
+    }
+
+    @Test func aSourceEditInvalidatesAnOldPointResponse() async throws {
+        let source = LiveSource(kind: .repository, address: "https://github.com/acme/rocket/pulls", range: .open)
+        let made = folder([pull(1, checks: .pending)], source: source, read: Date())
+        live.pointReader = { [weak self] asked in
+            guard let self else { return [] }
+            self.asks.append(asked)
+            live.setRange(made.id, .week)
+            return [pull(1, checks: .passing)]
+        }
+
+        live.touch(url(1), space: space, cause: .landed)
+        await live.flush()
+        try await settle()
+
+        #expect(row(made, pull(1).key)?.checks == .pending)
+    }
+
+    @Test func aPageResponseCannotCrossPauseAndResume() async throws {
+        let made = folder([pull(1)], read: Date())
+        defer { LiveRefs.known = [:] }
+        answers = [pull(1)]
+        let html = #"<script type="application/json" data-target="react-app.embeddedData">{"payload":{"pullRequest":{"baseBranch":"main","headBranch":"feature","headRepositoryName":"rocket","headRepositoryOwnerLogin":"acme","number":1,"state":"OPEN"},"stack":null}}</script>"#
+        live.pageFetcher = { [weak self] _ in
+            self?.live.pause(made.id, true)
+            self?.live.pause(made.id, false)
+            return LiveReader.PageFetch(host: "github.com", also: nil, fetch: { _ in (Data(html.utf8), 200) })
+        }
+
+        live.touch(url(1), space: space, cause: .landed)
+        await live.flush()
+
+        #expect(LiveRefs.known[LiveRefs.slot(pull(1).key, space: space)]?.branch != nil)
+        #expect(row(made, pull(1).key)?.branch == nil)
+    }
+
+    @Test func identicalItemsInDifferentSpacesAreAskedAndUpdatedIndependently() async throws {
+        let other = UUID()
+        let first = folder([pull(1, checks: .pending)], read: Date(), in: space)
+        let second = folder([pull(1, checks: .pending)], read: Date(), in: other)
+        answers = [pull(1, checks: .passing)]
+
+        live.touch(url(1), space: space, cause: .landed)
+        live.touch(url(1), space: other, cause: .landed)
+        await live.flush()
+
+        #expect(asks.count == 1)
+        #expect(Set(asks.first?.map(\.space) ?? []) == [space, other])
+        #expect(row(first, pull(1).key)?.checks == .passing)
+        #expect(row(second, pull(1).key)?.checks == .passing)
+    }
+
+    @Test func pageReadCompletionInOneSpaceDoesNotClearAnotherSpace() async throws {
+        let other = UUID()
+        _ = folder([pull(1)], read: Date(), in: space)
+        _ = folder([pull(1)], read: Date(), in: other)
+        let now = Date()
+        let identity = LiveIdentity.of(pull(1).key)
+        defer { LiveRefs.known = [:] }
+        LiveRefs.known = [:]
+
+        live.pageShown(url(1), space: space, now: now)
+        live.pageShown(url(1), space: other, now: now)
+        LiveRefs.known[LiveRefs.slot(pull(1).key, space: space)] = LiveRefs.Known(updated: nil, branch: nil, read: now.addingTimeInterval(1))
+        live.pagesRead()
+        try await settle()
+
+        #expect(live.rereads.contains(identity))
     }
 
     @Test func aReviewSeenOnThePageChangesTheLabelAndReadsTheFolderSoon() async throws {

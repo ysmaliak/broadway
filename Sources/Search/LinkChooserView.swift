@@ -50,7 +50,7 @@ final class LinkChooserView: NSView {
     private let inside = KitFlippedView()
     private let mark: FieldMark
     private let address = KitLabel()
-    private let heading = FieldLine.label("Open Link In", size: 13, opacity: 0.75)
+    private let heading: KitLabel
     private let scroll = NSScrollView()
     private let page = KitFlippedView()
     private let slab = FieldSlabTrack()
@@ -63,12 +63,15 @@ final class LinkChooserView: NSView {
     private var shownLit: Int??
     private var tint: NSColor?
 
-    init(rows choices: [LinkChooser.Row], url: URL, site: String?, marks: [UUID: Mark]) {
+    init(rows choices: [LinkChooser.Row], url: URL, site: String?, marks: [UUID: Mark],
+         sharesSignIns: [UUID: Bool] = [:], pending: Int = 0) {
         let words = LinkChooserLook.words(for: url)
         mark = FieldMark(icon: Favicons.shared.cached(for: url), letter: words.site.first.map { String($0).uppercased() } ?? "•", size: 20)
-        remember = LinkChooserAlways(site.map { "Always for \($0)" } ?? "")
+        remember = LinkChooserAlways(site ?? "")
         (hereKey, openKey) = Self.keys()
+        heading = FieldLine.label(Self.heading(pending), size: 13, opacity: 0.75)
         super.init(frame: NSRect(origin: .zero, size: LinkChooserLook.size))
+        self.pending = pending
         wantsLayer = true
         layer?.allowsGroupOpacity = true
         glass.wantsLayer = true
@@ -98,7 +101,8 @@ final class LinkChooserView: NSView {
         rows = choices.enumerated().map { index, choice in
             var art: Mark?
             if case .space(let id, _) = choice { art = marks[id] ?? Mark(icon: TabIcon(symbol: "square.stack"), look: SpaceLook()) }
-            let row = LinkChooserRow(choice, number: index < 9 ? index + 1 : nil, mark: art)
+            let shared: Bool? = if case .space(let id, _) = choice { sharesSignIns[id] } else { nil }
+            let row = LinkChooserRow(choice, number: index < 9 ? index + 1 : nil, mark: art, sharesSignIns: shared)
             row.action = { [weak self] in self?.choose?(index) }
             row.moved = { [weak self] in self?.point?(index) }
             page.addSubview(row)
@@ -120,6 +124,19 @@ final class LinkChooserView: NSView {
         setAccessibilityRole(.group)
         setAccessibilityLabel("Open Link In")
         setAccessibilityModal(true)
+    }
+
+    private static func heading(_ pending: Int) -> String {
+        pending > 0 ? "Open Link In · \(pending) waiting" : "Open Link In"
+    }
+
+    var pending: Int = 0 {
+        didSet {
+            guard pending != oldValue else { return }
+            heading.text = Self.heading(pending)
+            heading.setAccessibilityLabel(Self.heading(pending))
+            needsLayout = true
+        }
     }
 
     @available(*, unavailable)
@@ -242,23 +259,30 @@ final class LinkChooserRow: KitButton {
 
     private let art: NSView
     private let title: KitLabel
+    private let detail: KitLabel?
     private let cap: FieldKeyCap?
     private var motion: NSTrackingArea?
 
-    init(_ choice: LinkChooser.Row, number: Int?, mark: LinkChooserView.Mark?) {
+    init(_ choice: LinkChooser.Row, number: Int?, mark: LinkChooserView.Mark?, sharesSignIns: Bool? = nil) {
         title = FieldLine.label(choice.title, size: 14)
         cap = number.map { FieldKeyCap("\($0)") }
         let help: String
         switch choice {
         case .space:
             art = mark.map { LinkSpaceTile($0) as NSView } ?? FieldLine.symbol("square.stack", size: 13)
-            help = "Opens the link in this space"
+            let shared = sharesSignIns == true
+            detail = FieldLine.label(shared ? "Shared sign-ins" : "Separate sign-ins", size: 11, color: KitColor.muted,
+                                     overflow: .tail)
+            help = shared ? "Opens the link in this space and shares sign-ins with other spaces" :
+                "Opens the link in this space and uses separate sign-ins"
         case .window:
             art = FieldLine.symbol("macwindow.badge.plus", size: 13)
-            help = "Opens the link in a new window"
+            detail = nil
+            help = "Opens the link in a new window using the current space's sign-ins"
         case .peek:
             art = FieldLine.symbol("eye", size: 13)
-            help = "Opens the link over this page"
+            detail = nil
+            help = "Opens the link over this page using the current space's sign-ins"
         }
         super.init(.plain(press: 0.98), label: choice.title)
         identifier = NSUserInterfaceItemIdentifier("link.chooser.row." + choice.title)
@@ -266,6 +290,8 @@ final class LinkChooserRow: KitButton {
         addSubview(art)
         addSubview(title)
         title.setAccessibilityElement(false)
+        detail?.setAccessibilityElement(false)
+        if let detail { addSubview(detail) }
         art.setAccessibilityElement(false)
         if let cap {
             cap.setAccessibilityElement(false)
@@ -291,6 +317,7 @@ final class LinkChooserRow: KitButton {
     override func layout() {
         super.layout()
         var items: [FieldLine.Item] = [.box(art, 20, 20), .text(title), .spacer(0)]
+        if let detail { items.append(.text(detail, fixed: true)) }
         if let cap { items.append(.box(cap, cap.intrinsicContentSize.width, 18)) }
         FieldLine.place(items, in: self, padding: 10, spacing: 12)
     }
@@ -348,15 +375,17 @@ final class LinkChooserAlways: KitButton {
     private let box = FieldLine.symbol("square", size: 15)
     private let words: KitLabel
     private let cap = FieldKeyCap("Space")
+    private let site: String
 
     init(_ text: String) {
-        words = FieldLine.label(text, size: 13)
+        site = text
+        words = FieldLine.label(Self.label(site: text, on: false), size: 13)
         super.init(.plain(press: 1))
         setAccessibilityRole(.checkBox)
-        setAccessibilityLabel(text)
-        setAccessibilityHelp("Space turns this on or off")
+        setAccessibilityLabel(Self.label(site: text, on: false))
+        setAccessibilityHelp(Self.help(site: text, on: false))
         setAccessibilityIdentifier("link.chooser.always")
-        toolTip = "Keep this choice for every link to the site"
+        toolTip = Self.tip(site: text, on: false)
         words.setAccessibilityElement(false)
         cap.setAccessibilityElement(false)
         for view in [box, words, cap] as [NSView] { addSubview(view) }
@@ -364,6 +393,7 @@ final class LinkChooserAlways: KitButton {
             guard let self else { return }
             self.toggled?(!self.isOn)
         }
+        show()
     }
 
     @available(*, unavailable)
@@ -372,6 +402,29 @@ final class LinkChooserAlways: KitButton {
     private func show() {
         box.name = isOn ? "checkmark.square.fill" : "square"
         box.tint = isOn ? KitColor.ink : KitColor.muted
+        words.text = Self.label(site: site, on: isOn)
+        setAccessibilityLabel(Self.label(site: site, on: isOn))
+        setAccessibilityHelp(Self.help(site: site, on: isOn))
+        toolTip = Self.tip(site: site, on: isOn)
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+        superview?.needsLayout = true
+    }
+
+    private static func label(site: String, on: Bool) -> String {
+        guard !site.isEmpty else { return on ? "Always" : "This link only" }
+        return on ? "Always for \(site)" : "Once · Always for \(site)"
+    }
+
+    private static func help(site: String, on: Bool) -> String {
+        let destination = site.isEmpty ? "this destination" : "this destination for \(site)"
+        return on ? "A saved rule uses this destination for every link to \(site). Space turns it off for this link only." :
+            "Uses \(destination) once. Turn this on to save a rule for every link to \(site). Space turns it on."
+    }
+
+    private static func tip(site: String, on: Bool) -> String {
+        on ? "A saved rule sends every link to \(site) here. Turn off to use this destination once." :
+            "Use this destination once. Turn on to save a rule for every link to \(site)"
     }
 
     override func accessibilityValue() -> Any? { NSNumber(value: isOn) }

@@ -87,6 +87,17 @@ struct FieldCommandsTests {
         #expect(!actions(rows).contains("command:tabs.split"))
     }
 
+    @Test func pageCommandsMatchThePageThatCanRunThem() {
+        let browser = fresh()
+        defer { browser.closeAll() }
+
+        #expect(!actions(FieldCommands.rows(for: "find on page", in: browser)).contains("command:edit.find"))
+
+        browser.active?.go(to: URL(string: "https://example.com/")!)
+        #expect(actions(FieldCommands.rows(for: "find on page", in: browser)).contains("command:edit.find"))
+        #expect(actions(FieldCommands.rows(for: "fill whole form", in: browser)).contains("command:edit.fillForm"))
+    }
+
     @Test func onlySpacesThatExistAreListed() {
         let browser = fresh()
         defer { browser.closeAll() }

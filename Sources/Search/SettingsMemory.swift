@@ -74,17 +74,37 @@ enum AgentMemorySheet {
         sheet.editor(draft, height: 360, mono: true, label: AgentMemoryWords.title(file)) { draft = $0 }
         sheet.live { trouble }
         sheet.finish {
-            let now = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-            let kept = store.merged(draft, opened: opened, now: now)
+            guard let now = (FileManager.default.fileExists(atPath: url.path) ? try? String(contentsOf: url, encoding: .utf8) : "") else {
+                trouble = "Memory changed on disk. Reload it before saving."
+                return false
+            }
+            let merge = store.merge(draft, opened: opened, now: now)
+            let kept: String
+            let expected: String
+            switch merge {
+            case .unchanged(let text):
+                kept = text
+                expected = now
+            case .appended(let text, current: let current):
+                kept = text
+                expected = current
+            case .conflict:
+                trouble = "Memory changed on disk. Reload it before saving."
+                return false
+            }
             guard kept.utf8.count <= AgentMemory.fileMost else {
                 trouble = "A memory file holds 64 KB at most"
                 return false
             }
-            guard store.save(kept, to: url) else {
+            switch store.saveIfCurrent(kept, to: url, expected: expected) {
+            case .saved:
+                return true
+            case .changed:
+                trouble = "Memory changed on disk. Reload it before saving."
+            case .failed:
                 trouble = "Broadway couldn't save this file"
-                return false
             }
-            return true
+            return false
         }
         shown = sheet.panel
         sheet.show(over: window)

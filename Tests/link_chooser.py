@@ -289,7 +289,8 @@ def checks():
         ask("one")
         ask("two")
         time.sleep(0.5)
-        t.ok("a second link takes the chooser over: one panel", len(panels()) == 1, panels())
+        t.ok("a second link waits behind the chooser: one panel", len(panels()) == 1 and route()["chooserPending"] == 1,
+             [panels(), route()["chooserPending"]])
         ui(linkChooserDrop=True)
         t.ok("dropped", gone() and bool(until(lambda: not panels(), 2)))
         sv.sp("select", id=page)

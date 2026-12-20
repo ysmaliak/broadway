@@ -45,7 +45,8 @@ final class Favicons {
     private var dropped: Set<String> = []
 
     private var memory: [String: NSImage] = [:]
-    private var busy: Set<String> = []
+    private var busy: [String: UUID] = [:]
+    private var generation = 0
     private var missing: Set<String> = []
     /// Icon addresses that came back with nothing usable this session.
     private var failed: Set<URL> = []
@@ -70,7 +71,12 @@ final class Favicons {
     /// Clear History: every icon kept on disk goes. The tabs open now keep
     /// theirs until they are closed.
     func forgetAll() {
-        try? FileManager.default.removeItem(at: Favicons.folder)
+        generation &+= 1
+        saving = false
+        busy.removeAll()
+        memory.removeAll()
+        let folder = Favicons.folder
+        Favicons.disk.sync { try? FileManager.default.removeItem(at: folder) }
         pages.removeAll()
         shyPages.removeAll()
         dropped.removeAll()
@@ -89,6 +95,8 @@ final class Favicons {
         guard let site = Favicons.site(url) else { return }
         load()
         let page = Favicons.page(url)
+        busy[site + page] = nil
+        missing.remove(site + page)
         guard let gone = pages[site]?[page] else { return }
         pages[site]?[page] = nil
         if pages[site]?.isEmpty == true { pages[site] = nil }
@@ -99,10 +107,10 @@ final class Favicons {
     /// The last private tab closed: what its pages wore goes with it, and
     /// the icons only they wore go from memory.
     func forgetShy() {
-        guard !shyPages.isEmpty else { return }
-        for site in shyPages.values { for page in site.values { dropped.formUnion([page.light, page.dark].compactMap { $0 }) } }
+        busy = busy.filter { !$0.key.hasPrefix("private:") }
         shyPages.removeAll()
-        save()
+        memory = memory.filter { !$0.key.hasPrefix("private-") }
+        absent = absent.filter { !$0.hasPrefix("private-") }
     }
     private static func file(_ ident: String) -> URL { folder.appendingPathComponent(ident + ".png") }
 
@@ -182,7 +190,9 @@ final class Favicons {
     private func save() {
         guard !saving else { return }
         saving = true
+        let turn = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+            guard generation == turn else { return }
             saving = false
             let gone = prune().map(Favicons.file)
             guard let data = try? JSONEncoder().encode(pages) else { return }
@@ -318,7 +328,8 @@ final class Favicons {
     /// kept for the whole site, unless the site already has one here.
     func adopt(_ data: Data, for host: String) async {
         let site = host.lowercased()
-        guard cached(site) == nil, let image = await Favicons.square(data) else { return }
+        let turn = generation
+        guard cached(site) == nil, let image = await Favicons.square(data), turn == generation else { return }
         let ident = Favicons.ident("adopted:" + site)
         memory[ident] = image
         absent.remove(ident)
@@ -350,17 +361,25 @@ final class Favicons {
             tab.icon = known
             return
         }
-        let busyKey = site + page
-        guard !busy.contains(busyKey), changed || !missing.contains(busyKey) else { return }
-        busy.insert(busyKey)
-
-        tab.web.evaluateJavaScript(Favicons.probe) { [weak self, weak tab] answer, _ in
-            MainActor.assumeIsolated {
+        let shy = tab.shy
+        let key = (shy ? "private:" : "") + site + page
+        guard busy[key] == nil, changed || !missing.contains(key) else { return }
+        let ticket = UUID()
+        busy[key] = ticket
+        let web = tab.web
+        let turn = tab.documentTurn
+        let valid = { [weak tab, weak web, weak self] in
+            guard let tab, let web else { return false }
+            return self?.busy[key] == ticket && tab.built === web && tab.documentTurn == turn && tab.address == url && tab.shy == shy
+        }
+        web.evaluateJavaScript(Favicons.probe) { [weak self] answer, _ in
+            Task { @MainActor in
                 guard let self else { return }
+                defer { if self.busy[key] == ticket { self.busy[key] = nil } }
+                guard valid() else { return }
                 let declared = (answer as? [[String: String]]) ?? []
                 let candidates = Favicons.rank(declared, page: url, dark: dark)
-                let shy = tab?.shy ?? false
-                Task { await self.download(candidates, site: site, page: page, dark: dark, shy: shy) }
+                await self.download(candidates, site: site, page: page, dark: dark, shy: shy, valid: valid)
             }
         }
     }
@@ -377,19 +396,20 @@ final class Favicons {
         return .any
     }
 
-    private func download(_ candidates: [URL], site: String, page: String, dark: Bool, shy: Bool, again: Bool = true) async {
-        let busyKey = site + page
-        defer { busy.remove(busyKey) }
+    private func download(_ candidates: [URL], site: String, page: String, dark: Bool, shy: Bool, valid: () -> Bool, again: Bool = true) async {
+        guard valid() else { return }
         let session = URLSession(configuration: {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 8
             return config
         }())
+        defer { session.finishTasksAndInvalidate() }
         var unanswered: [URL] = []
         var asked = false
-        for candidate in candidates where !failed.contains(candidate) {
-            if let until = unreachable[candidate], until > Date() { continue }
-            let ident = Favicons.ident(candidate)
+        for candidate in candidates where shy || !failed.contains(candidate) {
+            guard valid() else { return }
+            if !shy, let until = unreachable[candidate], until > Date() { continue }
+            let ident = (shy ? "private-" : "") + Favicons.ident(candidate)
             // Another page of the site wears the same file, and it is fresh.
             if !shy, Favicons.fresh(ident), let image = known(ident) {
                 wear(ident, image, site: site, page: page, dark: dark, shy: shy)
@@ -397,14 +417,15 @@ final class Favicons {
             }
             asked = true
             // No answer at all is the network, not the site.
-            guard let (data, response) = try? await session.data(from: candidate) else {
+            guard let (data, response) = try? await session.limitedData(for: URLRequest(url: candidate), maximum: 1_999_999) else {
                 unanswered.append(candidate)
                 continue
             }
+            guard valid() else { return }
             guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
                   data.count > 60, data.count < 2_000_000
             else {
-                failed.insert(candidate)
+                if !shy { failed.insert(candidate) }
                 continue
             }
             var decoded = await Favicons.square(data)
@@ -414,8 +435,9 @@ final class Favicons {
                let png = await SVGIcons.shared.png(from: data) {
                 decoded = await Favicons.square(png)
             }
+            guard valid() else { return }
             guard let image = decoded else {
-                failed.insert(candidate)
+                if !shy { failed.insert(candidate) }
                 continue
             }
             memory[ident] = image
@@ -428,11 +450,13 @@ final class Favicons {
         // makes to a machine on the local network fail while macOS is still
         // deciding whether it may. Still nothing, and the address is left
         // alone for a while rather than asked by every page of the site.
+        guard valid() else { return }
         if !unanswered.isEmpty {
             if again {
                 try? await Task.sleep(for: .seconds(3))
-                await download(candidates, site: site, page: page, dark: dark, shy: shy, again: false)
+                await download(candidates, site: site, page: page, dark: dark, shy: shy, valid: valid, again: false)
             } else {
+                if shy { return }
                 for candidate in unanswered { unreachable[candidate] = Date() + Favicons.backoff }
             }
             return
@@ -441,7 +465,7 @@ final class Favicons {
         guard asked else { return }
         // Not asked again this session: hammering a site for an icon it
         // doesn't have is exactly the kind of thing a quiet browser doesn't do.
-        missing.insert(busyKey)
+        if !shy { missing.insert(site + page) }
     }
 
     private func wear(_ ident: String, _ image: NSImage, site: String, page: String, dark: Bool, shy: Bool) {

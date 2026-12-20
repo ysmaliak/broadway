@@ -230,6 +230,25 @@ final class PageIndexTests {
         #expect(after.map(\.key) == [key])
     }
 
+    @Test func undoDoesNotReplaceTextFromANewerVisit() async throws {
+        _ = NSApplication.shared
+        let history = self.history()
+        let page = url("https://newer.example/page")
+        let key = History.identity(for: page)
+        history.record(page, title: "Old")
+        history.keepText(key: key, url: page, title: "Old", text: "old passage")
+        let gone = try #require(history.forgetPage(key))
+
+        history.record(page, title: "New")
+        history.keepText(key: key, url: page, title: "New", text: "new passage")
+        history.restore(gone)
+
+        let old = await history.pages.search("old")
+        let new = await history.pages.search("new")
+        #expect(old.isEmpty)
+        #expect(new.map(\.key) == [key])
+    }
+
     @Test func forgettingAHistoryRowInTheMainListSaysSoAndOffersUndo() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -272,6 +291,46 @@ final class PageIndexTests {
         let count = await history.pages.count()
 
         #expect(count == 0)
+    }
+
+    @Test func clearingHistoryWaitsForTheFullTextIndexAndBlocksStaleUndoText() async throws {
+        _ = NSApplication.shared
+        let history = self.history()
+        let page = url("https://clear-race.example/page")
+        let key = History.identity(for: page)
+        history.record(page, title: "Page")
+        history.keepText(key: key, url: page, title: "Page", text: "stale passage")
+        let gone = try #require(history.forgetPage(key))
+
+        var completed = false
+        history.forget(after: { completed = true })
+        history.restore(gone)
+
+        for _ in 0..<200 where !completed { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(completed)
+        #expect(!history.knows(key))
+        let stale = await history.pages.search("stale")
+        #expect(stale.isEmpty)
+    }
+
+    @Test func bulkHistoryDeletionRemovesAllSelectedTextRows() async {
+        _ = NSApplication.shared
+        let history = self.history()
+        let first = url("https://bulk.example/one")
+        let second = url("https://bulk.example/two")
+        let kept = url("https://keep.example/page")
+        for (page, words) in [(first, "bulk first text"), (second, "bulk second text"), (kept, "bulk retained text")] {
+            let key = History.identity(for: page)
+            history.record(page, title: page.path())
+            history.keepText(key: key, url: page, title: page.path(), text: words)
+        }
+
+        history.forget(keys: [History.identity(for: first), History.identity(for: second)])
+        let removed = await history.pages.search("first") + history.pages.search("second")
+        let retained = await history.pages.search("retained")
+
+        #expect(removed.isEmpty)
+        #expect(retained.map(\.key) == [History.identity(for: kept)])
     }
 
     @Test func textForAPageNotInHistoryIsRefused() async {

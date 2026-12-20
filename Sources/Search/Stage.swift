@@ -1131,12 +1131,12 @@ final class PageTroubleView: KitFlippedView {
         let waiting = tab.troubleWaits(before: trouble?.waiting ?? false)
         let tab = tab
         let view = trouble ?? {
-            let made = TroubleView(message: failure, host: host, waiting: waiting, search: search, retry: { tab.reload() })
+            let made = TroubleView(message: failure, host: host, waiting: waiting, search: search, retry: { _ = tab.retryFailedLoad() })
             addSubview(made)
             trouble = made
             return made
         }()
-        view.onRetry = { tab.reload() }
+        view.onRetry = { _ = tab.retryFailedLoad() }
         view.onSearch = search
         if view.message != failure || view.host != host || view.waiting != waiting {
             view.show(message: failure, host: host, waiting: waiting)

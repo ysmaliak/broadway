@@ -116,6 +116,12 @@ extension SettingsQuestion {
                          confirm: "Remove")
     }
 
+    static func extensionAccess(_ name: String) -> SettingsQuestion {
+        SettingsQuestion(title: "Revoke extra access for “\(name)”?",
+                         detail: "Optional permissions and website access granted after installation are removed. It can ask again when you use it. Required install access stays.",
+                         confirm: "Revoke")
+    }
+
     static func recorder(_ name: String) -> SettingsQuestion {
         SettingsQuestion(title: "Remove screen recording for “\(name)”?",
                          detail: "It asks again the next time it wants to record your screen",

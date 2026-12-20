@@ -48,6 +48,15 @@ struct AccessAuditTests {
         #expect(gaps.isEmpty, "\(gaps.map(\.report))")
     }
 
+    @Test func theAddressBackdropIsNotAStandaloneVoiceOverAction() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let field = OmniboxView(browser: browser)
+        let gaps = AccessAudit.gaps(in: host([field]))
+
+        #expect(!gaps.contains { $0.type == "OmniboxView" || $0.type == "OmniboxPanel" }, "\(gaps.map(\.report))")
+    }
+
     @Test(arguments: ["general", "privacy", "passwords", "spaces", "ai", "accounts", "extensions", "about"])
     func settingsPagesHaveNoGaps(page: String) async throws {
         let browser = Browser(record: WindowRecord())

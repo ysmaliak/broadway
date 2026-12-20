@@ -94,4 +94,33 @@ struct ExtensionAskedGrantTests {
         ExtensionGrants.forget(id)
         #expect(Store.settings.stringArray(forKey: ExtensionGrants.permissionsKey(id)) == nil)
     }
+
+    @Test func extraAccessCanBeRevokedWithoutRemovingTheExtension() {
+        let id = "askedgrants\(UUID().uuidString.prefix(8).lowercased())"
+        ExtensionGrants.keep([.cookies], sites: [], for: id)
+        #expect(ExtensionGrants.hasRememberedAccess(for: id))
+
+        Extensions.shared.revokeExtraAccess(id)
+
+        #expect(!ExtensionGrants.hasRememberedAccess(for: id))
+    }
+
+    @Test func revokingAccessInvalidatesAQueuedQuestion() async throws {
+        let (folder, ext) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let id = "askedgrants\(UUID().uuidString.prefix(8).lowercased())"
+        let context = made(ext, id: id)
+        let owner = Extensions.shared
+        let generation = owner.permissionRequestGeneration(for: id)
+        ExtensionRequest.answered[id] = ExtensionRequest.Answer(permissions: [.cookies], sites: [], allowed: true, at: Date())
+
+        owner.revokePermissionRequests(for: id)
+
+        #expect(owner.permissionRequestGeneration(for: id) == generation + 1)
+        #expect(ExtensionRequest.recent(id, permissions: [.cookies]) == nil)
+        let asked = owner.asked.count
+        let accepted = await owner.ask("asks for more access", detail: "stale", context: context, generation: generation)
+        #expect(!accepted)
+        #expect(owner.asked.count == asked)
+    }
 }

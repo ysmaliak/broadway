@@ -34,6 +34,7 @@ import split_view as sv  # noqa: E402
 sv.use("perf-rows")
 
 ROWS = ("SideRow", "PinSquare", "SplitTabItem")
+PHASES = ("configure", "state", "layout", "paint")
 FIELD = ("Omnibox", "FieldBar", "FieldList", "FieldRow", "ContentView", "SideBar")
 
 
@@ -150,13 +151,30 @@ def measure(action, settle):
     time.sleep(settle)
     gaps = c(do="idle", action="gaps")
     bodies = c(do="idle", action="report")["bodies"]
-    return {"rows": {k: bodies.get(k, 0) for k in ROWS}, "bodies": sum(bodies.values()),
-            "all": bodies, "busyMs": gaps["busyMs"], "longestMs": gaps["longestMs"]}
+    phases = {row: {phase: bodies.get(f"{row}.{phase}", 0) for phase in PHASES} for row in ROWS}
+    available = {row: any(phases[row].values()) for row in ROWS}
+    return {"rows": {k: sum(phases[k].values()) for k in ROWS}, "phases": phases,
+            "available": available, "bodies": sum(bodies.values()), "all": bodies,
+            "busyMs": gaps["busyMs"], "longestMs": gaps["longestMs"]}
+
+
+def positive_control(tab):
+    """Deliberately toggle one known loose row before collecting measurements."""
+    c(do="idle", action="start")
+    c(do="rowhover", id=tab, on=True)
+    c(do="rowhover", id=tab, on=False)
+    bodies = c(do="idle", action="report")["bodies"]
+    phases = {row: {phase: bodies.get(f"{row}.{phase}", 0) for phase in PHASES} for row in ROWS}
+    available = {row: any(phases[row].values()) for row in ROWS}
+    return {"phases": phases, "available": available, "bodies": sum(bodies.values())}
 
 
 def hover():
     got = c(do="hoversweep", rows=10, interval=1 / 30)
-    return {"rows": {"SideRow": got["bodies"].get("row", 0)}, "bodies": sum(got["bodies"].values()),
+    phases = {row: {phase: got.get("bodyPhases", {}).get(f"{row}.{phase}", 0) for phase in PHASES} for row in ROWS}
+    available = {row: any(phases[row].values()) for row in ROWS}
+    return {"rows": {row: sum(phases[row].values()) for row in ROWS}, "phases": phases,
+            "available": available, "bodies": sum(got.get("bodyPhases", {}).values()),
             "crossings": got["crossings"], "crossingMs": got["crossingMs"]}
 
 
@@ -178,6 +196,10 @@ def main():
             sys.exit(f"expected one probe, got {pids}")
         made = world()
         print(f"world: {made['count']} tabs", flush=True)
+        control = positive_control(made["loose"][0])
+        if not control["available"]["SideRow"]:
+            control["unavailable"] = "positive control emitted no SideRow lifecycle counters"
+        print(f"positive control: {json.dumps(control)}", flush=True)
         table = events(made)
         c(do="idle", action="start")
         time.sleep(2)
@@ -187,6 +209,8 @@ def main():
             runs = [hover() if name == "hover" else measure(table[name], a.settle) for _ in range(a.runs)]
             row = {
                 "rows": {k: statistics.median(r["rows"].get(k, 0) for r in runs) for k in ROWS},
+                "phases": {k: {phase: statistics.median(r["phases"][k][phase] for r in runs) for phase in PHASES} for k in ROWS},
+                "available": {k: any(r["available"][k] for r in runs) for k in ROWS},
                 "bodies": statistics.median(r["bodies"] for r in runs),
             }
             if name == "hover":
@@ -197,8 +221,11 @@ def main():
                 row["longestMs"] = statistics.median(r["longestMs"] for r in runs)
                 row["top"] = dict(sorted(runs[-1]["all"].items(), key=lambda kv: -kv[1])[:8])
                 row["field"] = {k: statistics.median(r["all"].get(k, 0) for r in runs) for k in FIELD}
+            if not any(row["available"].values()):
+                row["unavailable"] = "no row lifecycle counters emitted"
             results[name] = row
             print(f"{name:7} {json.dumps(row)}", flush=True)
+        results["positiveControl"] = control
     finally:
         sv.finish()
     if a.json:
@@ -208,6 +235,9 @@ def main():
                if k in ("bgload", "title", "type") and sum(v["rows"].values()) > a.most}
         if bad:
             sys.exit(f"rows rebuilt beyond the ones that changed: {bad}")
+        unavailable = [k for k, v in results.items() if v.get("unavailable")]
+        if unavailable:
+            sys.exit(f"row instrumentation unavailable: {unavailable}")
 
 
 if __name__ == "__main__":

@@ -122,6 +122,7 @@ final class MiniPlayer {
         var title: String
         var detail: String
         var site: String
+        var space: String = ""
         var art: NSImage?
         var playing: Bool
         var pair: MiniPair
@@ -139,7 +140,7 @@ final class MiniPlayer {
 
         static func == (a: Item, b: Item) -> Bool {
             a.id == b.id && a.title == b.title && a.detail == b.detail && a.site == b.site && a.art === b.art
-                && a.playing == b.playing && a.pair == b.pair && a.previous == b.previous && a.next == b.next
+                && a.space == b.space && a.playing == b.playing && a.pair == b.pair && a.previous == b.previous && a.next == b.next
                 && a.position == b.position && a.live == b.live && a.rate == b.rate && a.speed == b.speed
                 && a.seekable == b.seekable && a.muted == b.muted && a.skip == b.skip && a.waiting == b.waiting
                 && a.icon === b.icon
@@ -160,7 +161,8 @@ final class MiniPlayer {
     @ObservationIgnored private var picked: (id: Tab.ID, at: Double)?
     @ObservationIgnored private var artwork: [String: NSImage] = [:]
     @ObservationIgnored private var fetching: Set<String> = []
-    @ObservationIgnored private var failed: Set<String> = []
+    @ObservationIgnored private var failed: [String: Date] = [:]
+    @ObservationIgnored private var retrying: Set<String> = []
     @ObservationIgnored private var follow: AnyCancellable?
     @ObservationIgnored private var front: AnyCancellable?
     @ObservationIgnored private var surface = false
@@ -225,6 +227,7 @@ final class MiniPlayer {
         let live = reading?.live ?? false
         let duration = live ? 0 : reading?.duration ?? 0
         let site = Dusk.host(of: tab.pageAddress).map(Address.withoutWWW) ?? ""
+        let space = browser?.spaceOf(tab).flatMap { id in browser?.spaces.first { $0.id == id }?.name } ?? ""
         let now = Date()
         var playing = tab.sound.playing
         let rate = reading?.rate ?? 1
@@ -249,6 +252,7 @@ final class MiniPlayer {
             title: session.title.isEmpty ? MiniRule.bare(tab.label) : session.title,
             detail: session.artist.isEmpty ? site : session.artist,
             site: site,
+            space: space,
             art: fetched,
             playing: playing,
             pair: MiniRule.pair(actions: session.actions, duration: duration, live: live, spoken: prefs.miniSpoken),
@@ -262,7 +266,7 @@ final class MiniPlayer {
             muted: tab.muted,
             skip: prefs.miniSkip,
             waiting: fetched == nil && !session.art.isEmpty && !tab.shy && fetching.contains(session.art) && artwork[session.art] == nil
-                && !failed.contains(session.art),
+                && failed[session.art] == nil,
             icon: icon
         )
     }
@@ -270,31 +274,52 @@ final class MiniPlayer {
     private func art(_ address: String, shy: Bool) -> NSImage? {
         guard !address.isEmpty else { return nil }
         if let kept = artwork[address] { return kept }
-        guard !shy, !fetching.contains(address), let url = URL(string: address) else { return nil }
-        fetching.insert(address)
+        guard !shy, let url = URL(string: address) else { return nil }
         if url.scheme == "data" {
             if let data = try? Data(contentsOf: url), data.count < 4_000_000, let image = NSImage(data: data) { keep(image, for: address) }
             return artwork[address]
         }
         guard ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+        if let until = failed[address], until > Date() { return nil }
+        failed[address] = nil
+        guard !fetching.contains(address) else { return nil }
+        fetching.insert(address)
         Task { [weak self] in
-            guard let (data, _) = try? await Self.session.data(from: url), data.count < 4_000_000,
+            defer { self?.fetching.remove(address) }
+            guard let (data, _) = try? await Self.session.limitedData(for: URLRequest(url: url), maximum: 3_999_999),
                   let image = NSImage(data: data) else {
-                self?.failed.insert(address)
-                self?.artTurn += 1
+                guard let self else { return }
+                self.failed[address] = Date().addingTimeInterval(Self.artRetry)
+                self.artTurn += 1
+                guard self.retrying.insert(address).inserted else { return }
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(Self.artRetry))
+                    guard let self else { return }
+                    self.retrying.remove(address)
+                    if self.failed[address].map({ $0 <= Date() }) == true {
+                        self.failed[address] = nil
+                        self.artTurn += 1
+                    }
+                }
                 return
             }
-            self?.keep(image, for: address)
-            self?.artTurn += 1
+            guard let self else { return }
+            self.failed[address] = nil
+            self.retrying.remove(address)
+            self.keep(image, for: address)
+            self.artTurn += 1
         }
         return nil
     }
+
+    private static let artRetry: TimeInterval = 5
 
     private func keep(_ image: NSImage, for address: String) {
         if artwork.count > 16 {
             artwork.removeAll()
             fetching.removeAll()
             failed.removeAll()
+            retrying.removeAll()
         }
         artwork[address] = image
     }

@@ -176,7 +176,7 @@ final class SiteCard: NSObject, NSMenuDelegate {
             safetyItem = item
             out.append(item)
         }
-        if !siteChoices.isEmpty {
+        if !siteChoices.isEmpty || !tab.permissionReplies.isEmpty {
             out.append(submenu("Permissions", id: "site.permissions", permissions()))
         }
         out += blocking
@@ -294,16 +294,24 @@ final class SiteCard: NSObject, NSMenuDelegate {
     }
 
     private func permissions() -> [NSMenuItem] {
-        var out = [NSMenuItem.sectionHeader(title: "Forget a Choice")]
+        var out = [NSMenuItem.sectionHeader(title: tab.pageAddress?.host() ?? "Site permissions")]
+        for (name, reply) in tab.permissionReplies.sorted(by: { $0.key < $1.key }) {
+            out.append(KitMenu.note("\(name) · \(reply)"))
+        }
+        if !tab.permissionReplies.isEmpty {
+            out.append(KitMenu.note("Reloading clears one-time answers. Hooks can answer again."))
+        }
         for entry in siteChoices {
             let item = action(entry.name) { [weak self] in
                 guard let self else { return }
                 SitePermissions.forget(entry, in: self.tab, prefs: self.browser.prefs)
             }
-            item.subtitle = entry.allowed ? "Allowed" : "Refused"
+            item.subtitle = entry.detail
+            item.toolTip = entry.removalNote
             item.identifier = NSUserInterfaceItemIdentifier("site.permission.\(entry.key)")
             out.append(item)
         }
+        out.append(KitMenu.note("macOS also controls access to the camera, microphone and location"))
         return out
     }
 

@@ -85,6 +85,11 @@ enum LiveRefs {
         slot.split(separator: "\u{0}", maxSplits: 1, omittingEmptySubsequences: false).last.map(String.init) ?? slot
     }
 
+    static func space(of slot: String) -> UUID? {
+        let prefix = slot.split(separator: "\u{0}", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        return UUID(uuidString: prefix)
+    }
+
     static func place(of key: String) -> (repository: String, number: Int)? {
         guard let url = URL(string: key) else { return nil }
         let parts = url.path().split(separator: "/").map(String.init)

@@ -44,10 +44,15 @@ enum PersonStuff {
     }
 
     private static func finished(_ browser: Browser, _ named: String) throws -> Keep {
-        let found = browser.loot.kept.filter { stableID($0.path).hasPrefix(named.lowercased()) }
+        let wanted = named.lowercased()
+        let found = browser.loot.kept.filter { downloadID($0).hasPrefix(wanted) || stableID($0.path).hasPrefix(wanted) }
         if found.count > 1 { throw PersonRefusal.ambiguous("id", named, found.count) }
         guard let only = found.first else { throw PersonRefusal.missing("download", named) }
         return only
+    }
+
+    private static func downloadID(_ keep: Keep) -> String {
+        keep.downloadID.map(short) ?? stableID(keep.path)
     }
 
     private static func moment(_ text: String) throws -> Date {
@@ -204,7 +209,7 @@ enum PersonStuff {
                         "bytes": entry.completedBytes, "total": entry.totalBytes, "error": entry.errorDescription ?? "", "path": ""]
             }
             let done = browser.loot.kept.map { keep -> [String: Any] in
-                ["id": stableID(keep.path), "state": keep.stillThere ? "done" : "gone", "name": keep.name, "progress": "",
+                ["id": downloadID(keep), "state": keep.stillThere ? "done" : "gone", "name": keep.name, "progress": "",
                  "from": keep.from, "date": PersonCommands.stamp(keep.date), "path": keep.path]
             }
             return ["downloads": going + done]
@@ -215,7 +220,7 @@ enum PersonStuff {
                 throw PersonRefusal("failed", "\(keep.name) is no longer on disk")
             }
             let bytes = (try? FileManager.default.attributesOfItem(atPath: keep.path)[.size] as? Int) ?? 0
-            return ["id": stableID(keep.path), "name": keep.name, "path": keep.path, "bytes": bytes, "send": true]
+            return ["id": downloadID(keep), "name": keep.name, "path": keep.path, "bytes": bytes, "send": true]
         },
         PersonVerb("downloads", "pause", .arrange) { call in try fetch(call, can: \.canPause) { $0.pauseDownload($1) } },
         PersonVerb("downloads", "resume", .arrange) { call in try fetch(call, can: \.canResume) { $0.resumeDownload($1) } },
@@ -255,12 +260,6 @@ enum PersonStuff {
                 guard let url = Address.url(from: text) else { throw PersonRefusal("refused", "That isn't a web address") }
                 history.forget(History.identity(for: url))
             } else if let host = call.string("site")?.lowercased() {
-                let bare = PageIndex.bare(host)
-                for trace in history.everything() {
-                    guard let there = trace.url.host()?.lowercased() else { continue }
-                    let site = PageIndex.bare(there)
-                    if site == bare || site.hasSuffix("." + bare) { history.forget(trace.key) }
-                }
                 history.forget(site: host)
                 call.browser.forgetVideoTraces(of: host)
                 SiteNameBook.forget(site: host)

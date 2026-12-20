@@ -2,7 +2,8 @@ import AppKit
 import Combine
 
 @MainActor
-final class OmniboxView: NSView {
+final class OmniboxView: NSView, AccessActing {
+    var acting: Bool { false }
     static let topShare: CGFloat = 0.177
     static let inputHeight: CGFloat = 60
     static let rowHeight: CGFloat = 38
@@ -375,7 +376,9 @@ final class OmniboxView: NSView {
     }
 }
 
-private final class OmniboxPanel: NSView {
+private final class OmniboxPanel: NSView, AccessActing {
+    var acting: Bool { false }
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
@@ -1032,10 +1035,12 @@ final class AddressTextField: NSTextField {
         focusRingType = .none
         font = .systemFont(ofSize: size)
         textColor = Palette.NS.ink
+        setAccessibilityLabel(prompt)
         lineBreakMode = .byClipping
         cell?.usesSingleLineMode = true
         cell?.wraps = false
         cell?.isScrollable = true
+        setAccessibilityHelp("Type a web address or search, then press Return")
         placeholderAttributedString = placeholder(prompt)
     }
 
@@ -1065,6 +1070,7 @@ final class AddressTextField: NSTextField {
         if keys.placeholder != shownPrompt {
             keys.placeholder = shownPrompt
             placeholderAttributedString = placeholder(shownPrompt)
+            setAccessibilityLabel(shownPrompt)
         }
 
         if keys.answered != browser.focusRequest {

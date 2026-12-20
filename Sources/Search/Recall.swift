@@ -409,6 +409,7 @@ final class HistoryPage: RecallPage {
     private var traces: [History.Trace] = []
     private var hits: [PageHit] = []
     private var asking: Task<Void, Never>?
+    private var revisionWatch: AnyCancellable?
     private var shownHunt: String?
     private var shownClearing: Bool?
 
@@ -418,6 +419,9 @@ final class HistoryPage: RecallPage {
         hunt.onChange = { [weak self] text in self?.browser?.recallHunt = text }
         content.addSubview(hunt)
         content.addSubview(list)
+        revisionWatch = kitObserve(initial: false, { [weak browser] in browser?.history.revision }) { [weak self] _ in
+            self?.refresh()
+        }
     }
 
     @available(*, unavailable)
@@ -449,15 +453,16 @@ final class HistoryPage: RecallPage {
     private func sweeps() -> NSView {
         RecallSweeps(rows: [
             ("History", "Everywhere you have been, and what you typed into forms", KitBroadwayButton("Clear", kind: .destructive, small: true) { [weak self] in
-                self?.browser?.clearHistory()
-                self?.refresh()
-                self?.setMode(.history)
+                guard let self, let browser = self.browser else { return }
+                browser.askToClear(.history, over: self.window)
             }),
             ("Cookies and sign-ins", "Signs you out of every site", KitBroadwayButton("Sign Out of Everything", kind: .destructive, small: true) { [weak self] in
-                self?.browser?.clearSites()
+                guard let self, let browser = self.browser else { return }
+                browser.askToClear(.sites, over: self.window)
             }),
             ("Cache", "Only what was fetched to draw pages", KitBroadwayButton("Clear", kind: .destructive, small: true) { [weak self] in
-                self?.browser?.clearCache()
+                guard let self, let browser = self.browser else { return }
+                browser.askToClear(.cache, over: self.window)
             }),
         ], back: KitBroadwayButton("Back") { [weak self] in self?.setMode(.history) })
     }
@@ -469,12 +474,13 @@ final class HistoryPage: RecallPage {
         draw()
         asking?.cancel()
         let words = browser.recallHunt
+        let revision = browser.history.revision
         guard browser.prefs.remembersPageText, let query = PageQuery(words, minimumWords: 1, isSite: browser.history.namesSite) else { return }
         asking = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let browser = self?.browser else { return }
             let found = await browser.history.pages.search(query, limit: 30)
-            guard !Task.isCancelled, browser.recallHunt == words, let self else { return }
+            guard !Task.isCancelled, browser.recallHunt == words, browser.history.revision == revision, let self else { return }
             hits = found
             draw()
         }

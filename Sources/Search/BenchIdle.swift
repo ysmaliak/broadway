@@ -189,6 +189,7 @@ final class FrameGaps: NSObject {
         let tick = gaps.isEmpty ? period : max(period, gaps.sorted()[gaps.count / 2])
         let late = gaps.filter { $0 > tick * 1.5 }
         let span = (stamps.last ?? 0) - (stamps.first ?? 0)
+        let enough = stamps.count >= 4 && span >= max(0.25, period * 4)
         let lost = late.reduce(0) { $0 + ($1 - tick) }
         let budget = 1.0 / 60
         let long = spans.filter { $0 > budget }
@@ -207,6 +208,8 @@ final class FrameGaps: NSObject {
             "startHost": began,
             "frames": stamps.count,
             "seconds": span,
+            "sampleValid": enough,
+            "sampleReason": enough ? "" : "too few display-link timestamps",
             "hitches": late.count,
             "worstMs": ((gaps.max() ?? 0) * 1000).rounded(),
             "hitchMsPerS": span > 0 ? (lost * 1000 / span * 10).rounded() / 10 : 0,

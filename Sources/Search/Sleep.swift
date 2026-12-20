@@ -145,7 +145,8 @@ extension Browser {
     /// The window back after `sleepShut`: the tabs it shows wake, the others
     /// wait to be looked at, as after a launch.
     func wakeShown() {
-        for tab in tabs where visibleTabIDs.contains(tab.id) { _ = tab.wake() }
+        let visible = visibleTabIDs
+        for tab in tabs where visible.contains(tab.id) { _ = tab.wake() }
     }
 
     /// Why a tab has to stay awake — nil when nothing keeps it. The clock is

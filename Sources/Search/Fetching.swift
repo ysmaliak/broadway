@@ -29,6 +29,10 @@ final class FetchEntry: Identifiable {
     private(set) var completedBytes: Int64 = 0
     private(set) var totalBytes: Int64 = 0
     private(set) var errorDescription: String?
+    var sourceHost: String?
+    var sourceSpace: String?
+    var sourceSpaceID: UUID?
+    var held = false
 
     private struct PartialFileVersion: Equatable {
         let volume: UInt64
@@ -75,6 +79,16 @@ final class FetchEntry: Identifiable {
         self.request = request
         self.webView = webView
         self.store = webView?.configuration.websiteDataStore
+        sourceHost = request?.url?.host()
+    }
+
+    var contextText: String? {
+        let source = sourceHost.map { "from \($0)" }
+        let space = sourceSpace.map { "in \($0)" }
+        let fallback = self.held ? "in Broadway's folder" : nil
+        let destination = destination?.path
+        let parts = [source, space, fallback, destination].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     func began(_ download: WKDownload, operationID: UUID? = nil) {
@@ -325,6 +339,7 @@ final class Fetches {
     }
 
     private var running: [ObjectIdentifier: Running] = [:]
+    private var removals: [UUID: String] = [:]
     private var leaving: NoticeClock?
 
     /// A download has begun. Private downloads are tracked for cleanup and
@@ -351,6 +366,12 @@ final class Fetches {
             let suggested = request?.url?.lastPathComponent
             let name = suggested.flatMap { $0.isEmpty ? nil : $0 } ?? "download"
             let made = FetchEntry(name: name, request: request, webView: webView)
+            if let tab = webView.flatMap({ owner.anyTab(for: $0) }) {
+                made.sourceSpaceID = owner.spaceOf(tab)
+                made.sourceSpace = made.sourceSpaceID.flatMap { id in
+                    owner.spaces.first { $0.id == id }?.name
+                }
+            }
             made.download = download
             if listed { entries.append(made) }
             entry = made
@@ -443,7 +464,7 @@ final class Fetches {
             entry.recordTerminal(operation.download.progress)
             if action == .cancel { entry.discardOwnedPartialFile() }
             entry.stopped(action, data: resumeData)
-            if action == .cancel { remove(entry) }
+            if action == .cancel { remove(entry, reason: "cancelled") }
         }
         guard let ended = take(operation.download) else { return nil }
         settle(succeeded: false)
@@ -497,7 +518,7 @@ final class Fetches {
     func removeStarting(_ entry: FetchEntry) {
         guard entry.state == .resuming else { return }
         entry.discardOwnedPartialFile()
-        remove(entry)
+        remove(entry, reason: "cancelled")
     }
 
     /// Turn an in-flight pause into a discard while keeping the original
@@ -515,6 +536,10 @@ final class Fetches {
     /// bounces. Successful files move to Loot and no longer remain as entries.
     func finish(_ download: WKDownload, file: URL?) -> Ended? {
         guard let item = running[ObjectIdentifier(download)] else { return nil }
+        if item.listed, let id = item.entry?.id, let file {
+            loot?.promise(downloadID: id, for: file.path)
+        }
+        if file == nil, let entry = item.entry { rememberRemoval(entry, reason: "completed") }
         if let entry = item.entry { remove(entry) }
         guard let ended = take(download) else { return nil }
         if let file {
@@ -550,7 +575,7 @@ final class Fetches {
     /// active bookkeeping without presenting an error.
     func destinationCancelled(_ download: WKDownload) -> Ended? {
         guard let item = running[ObjectIdentifier(download)] else { return nil }
-        if let entry = item.entry { remove(entry) }
+        if let entry = item.entry { remove(entry, reason: "cancelled") }
         guard let ended = take(download) else { return nil }
         settle(succeeded: false)
         return Ended(owner: ended.owner, announceFailure: false)
@@ -560,12 +585,23 @@ final class Fetches {
     func removeStopped(_ entry: FetchEntry) {
         guard entry.state == .paused || entry.state == .failed else { return }
         entry.discardOwnedPartialFile()
-        remove(entry)
+        remove(entry, reason: "cancelled")
     }
 
-    private func remove(_ entry: FetchEntry) {
+    func removalReason(for stableKey: String) -> String? {
+        guard let id = UUID(uuidString: stableKey) else { return nil }
+        return removals[id]
+    }
+
+    private func remove(_ entry: FetchEntry, reason: String? = nil) {
+        if let reason { rememberRemoval(entry, reason: reason) }
         entries.removeAll { $0 === entry }
         entry.clear()
+    }
+
+    private func rememberRemoval(_ entry: FetchEntry, reason: String) {
+        removals[entry.id] = reason
+        if removals.count > 512, let oldest = removals.keys.first { removals.removeValue(forKey: oldest) }
     }
 
     private func take(_ download: WKDownload) -> Running? {
@@ -657,7 +693,7 @@ extension Fetches {
     func benchStage(_ stage: String, loot: Loot) {
         Self.benchKept.forEach(loot.forget)
         Self.benchKept = []
-        entries.filter { $0.download == nil }.forEach(remove)
+        entries.filter { $0.download == nil }.forEach { remove($0) }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("broadway-bench-downloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let base = max(loot.clearedAt, Date())

@@ -33,6 +33,68 @@ struct ExtensionDownloadNumberTests {
         #expect(loot.kept(number: number)?.path == file.path)
     }
 
+    @Test func aCompletedDownloadKeepsItsOperationIdentityThroughAPathMove() throws {
+        keepSettings("downloads.lastNumber")
+        let loot = Loot()
+        let operation = UUID()
+        let original = keep("moved.pdf")
+        loot.promise(downloadID: operation, for: original.path)
+        loot.add(original)
+        let landed = try #require(loot.kept.first)
+        #expect(landed.downloadID == operation)
+        #expect(PersonWatch.downloadKey(landed) == operation.uuidString)
+
+        let movedPath = original.path + ".elsewhere"
+        loot.move(landed, to: URL(fileURLWithPath: movedPath))
+        let moved = try #require(loot.kept.first)
+        defer { loot.forget(moved) }
+        #expect(loot.kept.first?.downloadID == operation)
+        #expect(PersonWatch.downloadKey(try #require(loot.kept.first)) == operation.uuidString)
+        #expect(loot.removalReason(for: operation.uuidString) == nil)
+    }
+
+    @Test func aWatchCanTellEvictionFromHistoryRemoval() throws {
+        keepSettings("downloads.lastNumber")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("download-removals-" + UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let loot = Loot(file: file)
+        var firstKey = ""
+
+        for index in 0...500 {
+            let keep = Keep(name: "file-" + String(index) + ".pdf", from: "example.com",
+                            path: "/Users/someone/file-" + String(index) + "-" + UUID().uuidString + ".pdf", date: Date())
+            loot.add(keep)
+            if index == 0 { firstKey = try #require(loot.kept.first?.stableDownloadKey) }
+        }
+
+        #expect(loot.removalReason(for: firstKey) == "evicted")
+        let latest = try #require(loot.kept.first)
+        let latestKey = latest.stableDownloadKey
+        loot.forget(latest)
+        #expect(loot.removalReason(for: latestKey) == "forgotten")
+    }
+
+    @Test func aWatchReportsMissingFilesAfterAnAsynchronousCheck() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("download-status-" + UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let loot = Loot(file: file)
+        let keep = Keep(name: "missing.pdf", from: "example.com", path: "/Users/someone/missing-" + UUID().uuidString + ".pdf", date: Date())
+        loot.add(keep)
+        let saved = try #require(loot.kept.first)
+
+        #expect(loot.downloadStatus(saved) == "done")
+        var missing = false
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(5))
+            if loot.downloadStatus(saved) == "missing" {
+                missing = true
+                break
+            }
+        }
+        #expect(missing)
+        loot.forget(saved)
+    }
+
     @Test func showRevealsTheDownloadTheNumberNamesAndSearchAnswersByIt() async throws {
         keepSettings("downloads.lastNumber")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("download-numbers-\(UUID())")

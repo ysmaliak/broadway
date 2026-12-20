@@ -100,9 +100,19 @@ struct LiveCausesTests {
     @Test func settingsShowsTheLastGoodReadAndWhyTheLastTryFailed() {
         var failed = LiveTrust.after(folder(), .failed, now: now)
         failed.good = now.addingTimeInterval(-7_200)
+        let retry = LiveWords.soon(failed.read.map { $0.addingTimeInterval(LivePace.pace(failed, every: LiveFolders.shared.every())) }, now: now)
 
-        #expect(LiveFolderRows.read(failed, reading: false, now: now) == "Read 2 hours ago. Couldn't read GitHub just now.")
+        #expect(LiveFolderRows.read(failed, reading: false, now: now) == "Read 2 hours ago. Couldn't read GitHub just now. Trying again \(retry).")
         #expect(!LiveFolderRows.read(failed, reading: false, now: now).contains(";"))
+    }
+
+    @Test func settingsExplainsPausedAndOfflineFolders() {
+        var paused = folder()
+        paused.paused = true
+        #expect(LiveFolderRows.read(paused, reading: false, now: now).hasSuffix(" · Paused"))
+
+        let offline = LiveTrust.after(folder(), .failed, now: now, online: false)
+        #expect(LiveFolderRows.read(offline, reading: false, now: now).contains("Will retry when you're back online."))
     }
 
     @Test func nothingIsSaidAfterOneFailedRead() {

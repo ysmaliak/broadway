@@ -16,11 +16,14 @@ struct ExtensionRemoveMemoryTests {
         ExtensionShims.ownDownloads[id] = ["/tmp/example.pdf"]
         ExtensionShims.panelPath[id] = "panel.html"
         ExtensionShims.panelOnClick.insert(id)
-        let asked = URL(string: "https://example.com/file-\(id).pdf")!, kept = URL(string: "https://example.com/file-\(other).pdf")!
-        ExtensionShims.askedDownloads[asked] = id
-        ExtensionShims.askedDownloads[kept] = other
+        let url = URL(string: "https://example.com/report.pdf")!
+        let asked = NSObject(), kept = NSObject()
+        ExtensionShims.bind(asked, extensionID: id, number: 1, name: "one.pdf", url: url)
+        ExtensionShims.bind(kept, extensionID: other, number: 2, name: "two.pdf", url: url)
+        #expect(ExtensionShims.intent(for: asked)?.name == "one.pdf")
+        #expect(ExtensionShims.intent(for: kept)?.name == "two.pdf")
         defer {
-            ExtensionShims.askedDownloads[kept] = nil
+            _ = ExtensionShims.takeIntent(for: kept)
             Extensions.clicked[other] = nil
         }
         Extensions.clicked[other] = now
@@ -32,8 +35,10 @@ struct ExtensionRemoveMemoryTests {
         #expect(ExtensionShims.ownDownloads[id] == nil)
         #expect(ExtensionShims.panelPath[id] == nil)
         #expect(!ExtensionShims.panelOnClick.contains(id))
-        #expect(ExtensionShims.askedDownloads[asked] == nil)
-        #expect(ExtensionShims.askedDownloads[kept] == other)
+        #expect(ExtensionShims.intent(for: asked) == nil)
+        #expect(ExtensionShims.intent(for: kept)?.extensionID == other)
+        #expect(ExtensionShims.takeIntent(for: kept)?.number == 2)
+        #expect(ExtensionShims.intent(for: kept) == nil)
         #expect(Extensions.clicked[other] == now)
     }
 }

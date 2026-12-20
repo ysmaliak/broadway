@@ -198,18 +198,17 @@ enum SiteSearch {
         request.httpShouldHandleCookies = false
         // Redirected only within the site: nothing is read from one not visited.
         let session = URLSession(configuration: .ephemeral, delegate: SameSiteRedirects(host: host), delegateQueue: .main)
-        session.dataTask(with: request) { data, response, _ in
+        let turn = generation
+        Task { @MainActor in
             defer { session.finishTasksAndInvalidate() }
-            guard let data, data.count <= 64 * 1024, (response as? HTTPURLResponse)?.statusCode == 200,
+            guard let (data, response) = try? await session.limitedData(for: request, maximum: 64 * 1024),
+                  generation == turn, (response as? HTTPURLResponse)?.statusCode == 200,
                   let found = OpenSearch.parse(data) else { return }
-            let template = found.template
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    adopt(host: host, template: template)
-                }
-            }
-        }.resume()
+            adopt(host: host, template: found.template)
+        }
     }
+
+    private(set) static var generation = 0
 
     /// A learned site kept: named by its address, the only name it can't
     /// choose for itself, so the row and the chip say where the words go.
@@ -226,8 +225,9 @@ enum SiteSearch {
 
     /// Forgotten, all of them: with the history (Browser.clearHistory).
     static func forget() {
+        generation &+= 1
         loaded = []
-        try? FileManager.default.removeItem(at: file)
+        Disk.remove(file)
     }
 
     private static func bare(_ host: String) -> String {

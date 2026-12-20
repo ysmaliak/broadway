@@ -18,6 +18,10 @@ struct SitePermissionsTests {
 
         #expect(entries.map(\.name) == ["Microphone", "Location"])
         #expect(entries.map(\.allowed) == [true, false])
+        #expect(entries.map(\.detail) == [
+            "Allowed · Remembered for this site",
+            "Refused · Remembered for this site",
+        ])
     }
 
     @Test func noChoicesGivesNothing() {
@@ -70,10 +74,25 @@ struct SitePermissionsTests {
 
         #expect(own.map(\.name) == ["Local network", "Pop-ups"])
         #expect(own.map(\.allowed) == [false, true])
+        #expect(own.map(\.detail) == [
+            "Refused · Only this tab",
+            "Allowed · Only this tab",
+        ])
+        #expect(own.allSatisfy { $0.removalNote.contains("ask again") })
         for entry in own { SitePermissions.forget(entry, in: tab, prefs: prefs) }
         #expect(SitePermissions.own(tab).isEmpty)
         #expect(tab.popupSites.isEmpty)
         #expect(Store.settings.object(forKey: normal) as? Bool == true)
+    }
+
+    @Test func oneTimeAndHookRepliesBelongToOneDocument() {
+        let tab = Tab(bench: true)
+        defer { tab.close() }
+        tab.recordPermission("location", allowed: true, hook: false)
+        tab.recordPermission("microphone", allowed: false, hook: true)
+        #expect(tab.permissionReplies == ["Location": "Allowed once", "Microphone": "Refused by a hook"])
+        tab.advanceDocumentTurn()
+        #expect(tab.permissionReplies.isEmpty)
     }
 
     @Test func cameraAndMicrophoneAreTwoAnswersAndARequestForBothAsksOnlyForWhatHasNone() {

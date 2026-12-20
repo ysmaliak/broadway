@@ -69,6 +69,7 @@ final class SplitTabItemView: KitHoverView {
     }
 
     func update(left: Tab, right: Tab, setup: Setup) {
+        Bodies.tick("SplitTabItem.configure")
         let moved = left !== self.left || right !== self.right
         if moved {
             self.left = left
@@ -135,6 +136,7 @@ final class SplitTabItemView: KitHoverView {
     }
 
     private func paint(animated: Bool) {
+        Bodies.tick("SplitTabItem.paint")
         let dark = kitDark
         let greys = SplitGreys(onFrame: setup.onFrame, ink: setup.ink, dark: dark)
         let fill = hovering ? greys.hover : greys.tile
@@ -145,6 +147,7 @@ final class SplitTabItemView: KitHoverView {
     }
 
     override func layout() {
+        Bodies.tick("SplitTabItem.layout")
         super.layout()
         rest.frame = bounds
         let height = setup.height

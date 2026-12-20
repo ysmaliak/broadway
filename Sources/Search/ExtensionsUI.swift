@@ -55,6 +55,7 @@ enum ExtensionsLogic {
         if let updateTrouble { parts.append("couldn't update: \(updateTrouble)") }
         if extensions.newTabPageID == item.id { parts.append("shows in new tabs") }
         if context?.hasAccessToPrivateData == true { parts.append("allowed in private windows") }
+        if ExtensionGrants.hasRememberedAccess(for: item.id) { parts.append("extra access granted") }
         if let errors = context.map(Extensions.errors(of:)), !errors.isEmpty { parts.append("\(errors.count) warning\(errors.count == 1 ? "" : "s")") }
         return parts.joined(separator: " · ")
     }
@@ -88,6 +89,11 @@ enum ExtensionsLogic {
                     extensions.setPrivate(item.id, !on)
                 })
             }
+        }
+        if ExtensionGrants.hasRememberedAccess(for: item.id) {
+            items.append(.action("Revoke Extra Access…") {
+                SettingsQuestion.extensionAccess(item.name).ask(over: window) { extensions.revokeExtraAccess(item.id) }
+            })
         }
         items.append(.separator)
         items.append(.action("Remove…") {

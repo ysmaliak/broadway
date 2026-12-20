@@ -27,6 +27,25 @@ private final class FakeCalendar: CalendarSource, @unchecked Sendable {
     }
 }
 
+private final class SlowCalendar: CalendarSource, @unchecked Sendable {
+    let started = DispatchSemaphore(value: 0)
+    let gate = DispatchSemaphore(value: 0)
+    var stored: [CalendarEvent]
+
+    init(_ events: [CalendarEvent] = []) {
+        stored = events
+    }
+
+    var hasAccess: Bool { true }
+    func requestAccess() async -> Bool { true }
+
+    func events(from start: Date, to end: Date) -> [CalendarEvent] {
+        started.signal()
+        gate.wait()
+        return stored.filter { $0.end > start && $0.start < end }
+    }
+}
+
 @Suite(.sharedWorld, .timeLimit(.minutes(5)))
 @MainActor
 struct NextMeetingTests {
@@ -408,6 +427,21 @@ struct NextMeetingTests {
         await meetings.refresh(at: now)
 
         #expect(meetings.next?.event.id == "mine")
+    }
+
+    @Test func stoppingWhileAReadIsInFlightDropsItsResult() async {
+        let meeting = event("stale", in: 5, link: "https://meet.google.com/abc-defg-hij")
+        let source = SlowCalendar([meeting])
+        let meetings = Meetings(source: source)
+        let refresh = Task { await meetings.refresh(at: now) }
+
+        await Task.detached { source.started.wait() }.value
+        meetings.stop()
+        source.gate.signal()
+        await refresh.value
+
+        #expect(meetings.next == nil)
+        #expect(meetings.known.isEmpty)
     }
 
     @Test func thePinReadsTheCalendarAgainOnWakeAZoneChangeOrAClockChange() async throws {

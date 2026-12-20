@@ -211,11 +211,11 @@ extension Builtins {
     static let everydayCommands: [Builtin] = [
         Builtin(name: "watch", usage: "broadway watch [--only LIST] [--count N] [--seconds S]", summary: "A live stream of what is happening in Broadway", group: "Broadway",
                 details: """
-                One line for each thing that happens, until you stop it. With --json, one envelope a line.
+                A sampled state-change stream, checked about every 250 ms, until you stop it. A fast change can be missed and intermediate changes collapse. With --json, one envelope a line. Each event includes its sample number.
                 --only     any of tabs,spaces,downloads,approvals
                 --count    stop after this many
                 --seconds  stop after this long
-                Private tabs never appear.
+                Private tabs never appear. Parked open tabs stay listed with visibility parked.
                 """,
                 examples: ["broadway watch", "broadway watch --only tabs,downloads", "broadway watch --json | jq -r .data.event"]) { context, words in
             try Watch.run(words, context: context)

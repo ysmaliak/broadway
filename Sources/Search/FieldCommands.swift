@@ -60,16 +60,7 @@ enum FieldCommands {
 
     static func available(_ command: Command, in browser: Browser) -> Bool {
         if hidden.contains(command.id) { return false }
-        if command.section == .spaces {
-            guard browser.prefs.usesSpaces else { return false }
-            if let number = Command.spaceNumber(command.id) { return number <= browser.spaces.count }
-            if Command.spaceSteps.contains(command.id) { return browser.spaces.count > 1 }
-            return true
-        }
-        if Command.split.contains(command.id), !browser.prefs.splitView { return false }
-        if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
-        if Command.meeting.contains(command.id), !browser.prefs.nextMeeting { return false }
-        return true
+        return Command.available(command, in: browser)
     }
 
     static var pages: [SettingsPage] {

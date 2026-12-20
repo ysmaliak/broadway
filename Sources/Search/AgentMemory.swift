@@ -61,6 +61,18 @@ enum AgentMemoryRefusal: Error, Equatable {
     case failed
 }
 
+enum AgentMemoryMerge: Equatable {
+    case unchanged(String)
+    case appended(String, current: String)
+    case conflict(current: String)
+}
+
+enum AgentMemorySave: Equatable {
+    case saved
+    case changed
+    case failed
+}
+
 enum AgentMemory {
     static let entryMost = 1000
     static let fileMost = 64 * 1024
@@ -267,11 +279,25 @@ final class AgentMemoryStore {
         return true
     }
 
-    func merged(_ edited: String, opened: String, now: String) -> String {
-        guard now != opened, now.hasPrefix(opened) else { return edited }
+    func saveIfCurrent(_ text: String, to url: URL, expected: String) -> AgentMemorySave {
+        let current: String
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let read = try? String(contentsOf: url, encoding: .utf8) else { return .changed }
+            current = read
+        } else {
+            current = ""
+        }
+        guard current == expected else { return .changed }
+        return save(text, to: url) ? .saved : .failed
+    }
+
+    func merge(_ edited: String, opened: String, now: String) -> AgentMemoryMerge {
+        guard now != opened else { return .unchanged(edited) }
+        guard !opened.isEmpty else { return .conflict(current: now) }
+        guard now.hasPrefix(opened) else { return .conflict(current: now) }
         let added = String(now.dropFirst(opened.count))
         let base = edited.isEmpty || edited.hasSuffix("\n") ? edited : edited + "\n"
-        return base + added
+        return .appended(base + added, current: now)
     }
 
     func reveal() {

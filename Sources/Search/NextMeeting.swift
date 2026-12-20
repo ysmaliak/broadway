@@ -252,12 +252,14 @@ final class Meetings {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var watchers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var ticks = 0
+    @ObservationIgnored private var refreshGeneration = 0
 
     init(source: CalendarSource?) {
         self.source = source
     }
 
     func use(_ source: CalendarSource?) {
+        refreshGeneration &+= 1
         self.source = source
         known = []
         calendarList = []
@@ -272,7 +274,9 @@ final class Meetings {
     }
 
     func readCalendars() async {
+        let generation = refreshGeneration
         let found = await calendars()
+        guard generation == refreshGeneration else { return }
         if found != calendarList { calendarList = found }
     }
 
@@ -287,14 +291,17 @@ final class Meetings {
 
     func refresh(at now: Date = Date()) async {
         guard let source, source.hasAccess else {
+            refreshGeneration &+= 1
             clock = now
             if next != nil { next = nil }
             known = []
             return
         }
+        let generation = refreshGeneration
         let found = await Task.detached(priority: .utility) {
             source.events(from: now.addingTimeInterval(-12 * 3600), to: now.addingTimeInterval(36 * 3600))
         }.value
+        guard generation == refreshGeneration else { return }
         clock = now
         known = found.filter { !$0.declined }.map(Meeting.init(event:)).filter { $0.link != nil }
         let quiet = skipped()
@@ -309,6 +316,7 @@ final class Meetings {
 
     func start() {
         guard timer == nil else { return }
+        refreshGeneration &+= 1
         let center = NotificationCenter.default
         for (hub, name) in [(center, Notification.Name.EKEventStoreChanged), (center, .NSSystemTimeZoneDidChange),
                             (center, .NSSystemClockDidChange), (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
@@ -330,11 +338,14 @@ final class Meetings {
     }
 
     func stop() {
+        refreshGeneration &+= 1
         timer?.invalidate()
         timer = nil
         for (hub, watcher) in watchers { hub.removeObserver(watcher) }
         watchers = []
         next = nil
+        known = []
+        calendarList = []
     }
 
     private func tick() {

@@ -23,7 +23,13 @@ extension SettingsPageView {
         let drafts = drafts
         let sites = AgentSites.shared
         let links = AgentLinks.shared
-        shape { [drafts.setup.isEmpty ? "none" : AgentCommand.isSetUp(drafts.setup) ? "set" : "unset", AgentCommand.path ?? ""] }
+        shape {
+            let tally = AgentTally.shared.tally
+            return [drafts.setup.isEmpty ? "none" : AgentCommand.isSetUp(drafts.setup) ? "set" : "unset",
+             AgentCommand.path ?? "",
+             links.links.map { $0.id.uuidString + String($0.live) + ($0.last ?? "") }.joined(separator: "\n"),
+             tally.sorted.map { "\($0.command):\($0.row.calls):\($0.row.failed)" }.joined(separator: "\n")]
+        }
         section(footer: Self.agentsNote) {
             settingRow("ai.agents")
             settingRow("agents.mode")
@@ -59,11 +65,27 @@ extension SettingsPageView {
                 for link in connected {
                     let tabs = AgentBoard.allTabs(of: link.id).count
                     let count = tabs == 1 ? "1 tab" : "\(tabs) tabs"
-                    _ = line(link.title, link.program?.detail.map { "\($0) · \(count)" } ?? count, id: "agents.link.\(link.id)", control: button("Disconnect…") { [weak self] in
+                    let activity = AgentLinks.activityDetail(link, spaces: links.spaceNames() ?? [])
+                    let detail = [link.program?.detail, activity, count].compactMap { $0 }.joined(separator: " · ")
+                    _ = line(link.title, detail, id: "agents.link.\(link.id)", control: button("Disconnect…") { [weak self] in
                         SettingsQuestion.agent(link.title).ask(over: self?.window) { links.end(link.id, .done(nil)) }
                     })
                 }
             }
+        }
+        let tally = AgentTally.shared.tally
+        let calls = tally.rows.values.reduce(0) { $0 + $1.calls }
+        let failures = tally.rows.values.reduce(0) { $0 + $1.failed }
+        let activity = calls == 0 ? "No agent calls counted" : "\(calls) calls · \(failures) failed"
+        section("Local activity", footer: "This summary stays on this Mac and follows Clear Browsing Data") {
+            _ = line("Agent calls", activity, symbol: "clock.arrow.circlepath", id: "agents.activity",
+                     control: button("Clear…") { [weak self] in
+                         Ask.sure("Clear agent activity?", detail: "The local call summary is removed. Connected agents and their open tabs stay.", confirm: "Clear", returnCancels: true, over: self?.window) {
+                             AgentTally.shared.forget()
+                             browser.announce("Agent activity cleared")
+                             self?.refresh()
+                         }
+                     })
         }
         memory()
         if let path = AgentCommand.path {

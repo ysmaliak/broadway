@@ -5,6 +5,18 @@ enum ExtensionGrants {
     static func permissionsKey(_ id: String) -> String { "extensions.askedGranted.\(id)" }
     static func sitesKey(_ id: String) -> String { "extensions.askedSites.\(id)" }
 
+    static func rememberedPermissions(for id: String) -> [String] {
+        Store.settings.stringArray(forKey: permissionsKey(id)) ?? []
+    }
+
+    static func rememberedSites(for id: String) -> [String] {
+        Store.settings.stringArray(forKey: sitesKey(id)) ?? []
+    }
+
+    static func hasRememberedAccess(for id: String) -> Bool {
+        !rememberedPermissions(for: id).isEmpty || !rememberedSites(for: id).isEmpty
+    }
+
     nonisolated static func site(_ string: String) -> String { string == "<all_urls>" ? "*://*/*" : string }
 
     static func keep(_ permissions: [WKWebExtension.Permission], sites: [WKWebExtension.MatchPattern], for id: String) {

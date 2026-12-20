@@ -224,6 +224,16 @@ final class MeetingAlertsTests {
         #expect(MeetingAlertRules.snoozeTitle(meeting, at: meeting.start.addingTimeInterval(90)) == "Snooze 2 min")
     }
 
+    @Test func meetingPlaceIncludesTheCalendarAccountWhenOneIsAvailable() {
+        var meeting = event("account", in: 3)
+        meeting.account = "work@example.com"
+        meeting.location = "Room 4"
+        #expect(MeetingAlertRules.placeText(meeting) == "work@example.com · Room 4")
+
+        meeting.location = "https://meet.google.com/abc-defg-hij"
+        #expect(MeetingAlertRules.placeText(meeting) == "Account work@example.com")
+    }
+
     @Test func thePanelTakesClicksOverACardAndLetsThemThroughBesideIt() async throws {
         _ = NSApplication.shared
         let clock = Clock(now)
@@ -375,6 +385,23 @@ final class MeetingAlertsTests {
         alerts.fire()
 
         #expect(alerts.due.map(\.event.id) == ["sync"])
+        alerts.stop()
+    }
+
+    @Test func snoozeNearTheEndDismissesInsteadOfPromisingASecondAlert() async {
+        let meeting = event("ending", in: -9, lasting: 10)
+        let clock = Clock(now)
+        let alerts = alerts(AlertCalendar([meeting]), clock: clock)
+        alerts.start()
+        await alerts.reading?.value
+
+        #expect(alerts.due.map(\.event.id) == ["ending"])
+        #expect(MeetingAlertRules.snoozeTitle(meeting, at: now) == "Dismiss")
+
+        alerts.snooze(alerts.due[0])
+
+        #expect(alerts.due.isEmpty)
+        #expect(store.stringArray(forKey: "meetings.dismissed") == [MeetingAlertRules.key(meeting)])
         alerts.stop()
     }
 

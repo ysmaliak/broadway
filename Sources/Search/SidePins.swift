@@ -109,6 +109,7 @@ final class PinFaceView: NSView {
     }
 
     override func updateLayer() {
+        Bodies.tick("PinSquare.paint")
         let dark = kitDark
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -228,6 +229,7 @@ final class PinSquareView: KitHoverView {
     var isHovering: Bool { benchHovering ?? hovering }
 
     func show(_ tab: Tab, in browser: Browser, state: RowState) {
+        Bodies.tick("PinSquare.configure")
         let changed = self.tab !== tab
         if changed {
             if let old = self.tab {
@@ -279,6 +281,7 @@ final class PinSquareView: KitHoverView {
     }
 
     private func stateChanged(from old: RowState) {
+        Bodies.tick("PinSquare.state")
         if old.ground != state.ground { applyInk() }
         if old.live != state.live { liveChanged(from: old) }
         refresh(animated: old.live == state.live)
@@ -365,6 +368,7 @@ final class PinSquareView: KitHoverView {
     }
 
     override func layout() {
+        Bodies.tick("PinSquare.layout")
         super.layout()
         refresh(animated: false)
     }
@@ -455,6 +459,7 @@ final class PinSquareView: KitHoverView {
 
         let label = partner.map { "\(tab.label) and \($0.tab.label)" } ?? tab.label
         setAccessibilityLabel(label)
+        setAccessibilityIdentifier(SideAccessibilityID.tab(tab.id))
         toolTip = state.hoverCards ? nil : label
         place()
         if Store.testing, let frame = benchFrame() { Bench.rowFrames[tab.id] = frame }

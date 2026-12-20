@@ -46,7 +46,6 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Quitting closes every window on the way out; that isn't a window
     /// closed for good, whose tabs would go (see Browsers.closing).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        MainActor.assumeIsolated { AgentTally.shared.close() }
         if MainActor.assumeIsolated({ LeaveQuit.shouldWait() }) { return .terminateCancel }
         let waiting = MainActor.assumeIsolated {
             Browsers.quitting = true
@@ -75,6 +74,10 @@ final class Links: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            Shared.history.flush()
+            AgentTally.shared.close()
+        }
         // Every window, and windows.json (see Windows.swift).
         Browsers.flush()
         MainActor.assumeIsolated { SignInKeeper.shared.flush() }

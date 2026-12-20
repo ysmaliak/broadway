@@ -89,6 +89,13 @@ LOOK = """const out = [];
   return out;"""
 
 
+def read_events(page):
+    events = json.loads(sv.ev(page, "JSON.stringify(window.__events)"))
+    if not isinstance(events, list) or not all(isinstance(event, dict) and "name" in event and "args" in event for event in events):
+        raise RuntimeError(f"invalid extension events: {events!r}")
+    return events
+
+
 def poll(read, ready, seconds=10):
     end = time.monotonic() + seconds
     while True:
@@ -282,7 +289,7 @@ def main():
             got = run(a, f"return [await chrome.tabs.get({private_id}), await chrome.windows.getAll({{populate: true}})];")
             t.ok("an allowed get and windows.getAll mark it too", got[0]["incognito"] is True and [x["incognito"] for w in got[1] for x in w["tabs"] if x["id"] == private_id] == [True], got)
             told = lambda e: e["args"][0] if e["name"] == "onCreated" else e["args"][2] if e["name"] == "onUpdated" else None
-            events = poll(lambda: sv.ev(a, "window.__events"), lambda es: any((told(e) or {}).get("url") == f"{BASE}/event-private-updated" for e in es))
+            events = poll(lambda: read_events(a), lambda es: any((told(e) or {}).get("url") == f"{BASE}/event-private-updated" for e in es))
             event_id = next(told(e)["id"] for e in events if (told(e) or {}).get("url") == f"{BASE}/event-private-updated")
             tabs = [told(e) for e in events if told(e)]
             t.ok("allowed onCreated and onUpdated mark the private tab, and only it", any(x["id"] == event_id for x in tabs) and all(x["incognito"] is (x["id"] == event_id) for x in tabs), tabs)
@@ -312,20 +319,20 @@ def main():
             pn = private_window()
             beside, _ = opened(True, "private-beside", SCRIPTED)
             row = [tab["id"] for tab in sv.cmd({"do": "tabs", "window": pn})["tabs"]]
-            before = {page: len(sv.ev(page, "window.__events")) for page in (a, b, r)}
+            before = {page: len(read_events(page)) for page in (a, b, r)}
             old_index = row.index(private["id"])
             was = by_url(queries(a)["native"], "private")["index"]
             sv.cmd({"do": "place", "id": private["id"], "to": row.index(beside["id"])})
-            moved = poll(lambda: sv.ev(a, "window.__events")[before[a]:], lambda es: any(e["name"] == "onMoved" and e["args"][0] == private_id for e in es))
+            moved = poll(lambda: read_events(a)[before[a]:], lambda es: any(e["name"] == "onMoved" and e["args"][0] == private_id for e in es))
             movement = next(e["args"][1] for e in moved if e["name"] == "onMoved" and e["args"][0] == private_id)
             now = by_url(queries(a)["native"], "private")["index"]
             t.ok("an allowed move event has the old and new private indexes", was != now and movement["fromIndex"] == was and movement["toIndex"] == now, (movement, was, now))
             sv.cmd({"do": "place", "id": private["id"], "to": old_index})
-            poll(lambda: sv.ev(a, "window.__events")[before[a]:], lambda es: sum(e["name"] == "onMoved" and e["args"][0] == private_id for e in es) >= 2)
+            poll(lambda: read_events(a)[before[a]:], lambda es: sum(e["name"] == "onMoved" and e["args"][0] == private_id for e in es) >= 2)
             t.ok("the private move fixture restores the original order", [tab["id"] for tab in sv.cmd({"do": "tabs", "window": pn})["tabs"]] == row)
             sv.cmd({"do": "close", "id": beside["id"]})
             for page in (b, r):
-                events = sv.ev(page, "window.__events")[before[page]:]
+                events = read_events(page)[before[page]:]
                 t.ok("moving a denied private page emits no move events", not any(e["name"] == "onMoved" for e in events), events)
 
             # Keep the native ID acquired with consent, then try every mutator
@@ -334,7 +341,7 @@ def main():
             t.ok("revocation updates the running extension", consent(marker, False) is False)
             # Shut out, it is told the private tabs it knew have closed, so the
             # IDs it kept stop working, and it hears nothing of them after.
-            poll(lambda: sv.ev(a, "window.__events"), lambda es: any(e["name"] == "onRemoved" and e["args"][0] == private_id for e in es))
+            poll(lambda: read_events(a), lambda es: any(e["name"] == "onRemoved" and e["args"][0] == private_id for e in es))
             t.ok("revoked, the browser tells of no private tab", run(a, "return await native('tabs.private', []);") is False)
             sv.ev(a, "window.__events = []; 0")
             for kind, tabs in queries(a).items():
@@ -422,14 +429,14 @@ def main():
             sv.cmd({"do": "select", "id": normal["id"]})
             run(a, f"await nativeAPI('tabs', 'remove', [{normal_ids[a]}]);")
             for page in (a, b, r):
-                events = poll(lambda: sv.ev(page, "window.__events"), lambda es: any(e["name"] == "onRemoved" and e["args"][0] == normal_ids[page] for e in es))
+                events = poll(lambda: read_events(page), lambda es: any(e["name"] == "onRemoved" and e["args"][0] == normal_ids[page] for e in es))
                 t.ok("normal tab create/update/activate/remove events still arrive", {"onCreated", "onUpdated", "onActivated", "onRemoved"}.issubset({e["name"] for e in events}), events)
                 t.ok("denied private events expose no ID, URL or title", event_ids(events) <= regular_ids[page] and no_private(events, set(), [f"{BASE}/private", "event-private", "revoked-private", "fresh-private"]), events)
             # A tab opened in front: its onCreated waits for the browser's
             # answer, and its onActivated has to wait behind it.
             sv.ev(a, "window.__events = []; 0")
             front = run(a, f"return (await chrome.tabs.create({{url: '{BASE}/in-front', active: true}})).id;")
-            events = poll(lambda: sv.ev(a, "window.__events"), lambda es: any(e["name"] == "onActivated" and e["args"][0]["tabId"] == front for e in es))
+            events = poll(lambda: read_events(a), lambda es: any(e["name"] == "onActivated" and e["args"][0]["tabId"] == front for e in es))
             heard = [e["name"] for e in events if (told(e) or {}).get("id") == front or (e["name"] == "onActivated" and e["args"][0]["tabId"] == front)]
             t.ok("a new tab's onCreated still comes before its onActivated", "onCreated" in heard and heard.index("onCreated") < heard.index("onActivated"), heard)
             run(a, f"await chrome.tabs.remove({front});")

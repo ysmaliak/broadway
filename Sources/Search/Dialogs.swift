@@ -15,13 +15,44 @@ import WebKit
 final class HeldQuestion {
     private let show: () -> Void
     private var drop: (() -> Void)?
+    private weak var browser: Browser?
+    private weak var tab: Tab?
+    private weak var webView: WKWebView?
+    private var documentTurn: Int?
 
-    init(show: @escaping () -> Void, drop: @escaping () -> Void) {
+    init(browser: Browser? = nil, tab: Tab? = nil, webView: WKWebView? = nil, documentTurn: Int? = nil,
+         show: @escaping () -> Void, drop: @escaping () -> Void) {
+        self.browser = browser
+        self.tab = tab
+        self.webView = webView
+        self.documentTurn = documentTurn
         self.show = show
         self.drop = drop
     }
 
+    func move(to browser: Browser) {
+        self.browser = browser
+    }
+
+    func belongs(to webView: WKWebView) -> Bool {
+        self.webView === webView
+    }
+
+    private var isCurrent: Bool {
+        guard let documentTurn else { return true }
+        guard let browser, let tab, let webView else { return false }
+        return browser.activeID == tab.id
+            && browser.anyTab(for: webView) === tab
+            && tab.built === webView
+            && tab.documentTurn == documentTurn
+    }
+
     func present() {
+        guard drop != nil else { return }
+        guard isCurrent else {
+            dismiss()
+            return
+        }
         drop = nil
         show()
     }
@@ -110,6 +141,12 @@ extension Browser {
     /// A page closed, gone to another address, or out of Split View: what it
     /// asked is answered as dismissed.
     func dropQuestions(for tab: Tab.ID? = nil) {
+        if let tab {
+            heldDialogs.removeValue(forKey: tab)?.forEach { $0.dismiss() }
+        } else {
+            for questions in heldDialogs.values { questions.forEach { $0.dismiss() } }
+            heldDialogs.removeAll()
+        }
         for page in tabs + parkedTabs where tab == nil || page.id == tab {
             page.agentDialog?.answer(ok: false)
             page.agentDialog = nil
@@ -139,9 +176,21 @@ extension Browser {
             show()
             return nil
         }
-        let question = HeldQuestion(show: show, drop: drop)
+        let question = HeldQuestion(browser: self, tab: tab, webView: webView, documentTurn: tab.documentTurn,
+                                    show: show, drop: drop)
         heldDialogs[tab.id, default: []].append(question)
         return question
+    }
+
+    func cancelHeldDialogs(for webView: WKWebView) {
+        for id in Array(heldDialogs.keys) {
+            guard let questions = heldDialogs[id] else { continue }
+            let dropping = questions.filter { $0.belongs(to: webView) }
+            guard !dropping.isEmpty else { continue }
+            heldDialogs[id] = questions.filter { !$0.belongs(to: webView) }
+            if heldDialogs[id]?.isEmpty == true { heldDialogs[id] = nil }
+            dropping.forEach { $0.dismiss() }
+        }
     }
 
     private func askAgent(_ webView: WKWebView, frame: WKFrameInfo, message: String, kind: PaneQuestion.Kind,
@@ -400,7 +449,7 @@ extension Browser {
     /// tab shows white until somebody thinks to reload. Saying so, with the
     /// one thing worth offering, is what the failure view is for.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        cancelDisplay(for: webView)
+        cancelCapture(for: webView)
         guard let tab = tab(for: webView) else {
             _ = anyTab(for: webView)?.endedOnPurpose(webView)
             return

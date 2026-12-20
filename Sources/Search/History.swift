@@ -72,11 +72,14 @@ private struct Visit: Codable {
 final class ForgottenPage {
     fileprivate let visit: Visit
     let name: String
+    fileprivate let generation: Int
     fileprivate(set) var text: PageIndex.Kept?
+    fileprivate var restored = false
 
-    fileprivate init(visit: Visit, name: String) {
+    fileprivate init(visit: Visit, name: String, generation: Int) {
         self.visit = visit
         self.name = name
+        self.generation = generation
     }
 }
 
@@ -105,7 +108,7 @@ final class History {
     /// it each time cost more than everything else a key press does.
     @ObservationIgnored private var recentCache: [Trace]?
     @ObservationIgnored private var frequentCache: [Trace]?
-    @ObservationIgnored private var saving = false
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Visits counted at most: far more than anyone makes, and room to add.
     static let mostVisits = 1_000_000_000
     nonisolated static let mostKept = 2_000
@@ -118,6 +121,7 @@ final class History {
     @ObservationIgnored private var textTaken: [String: Date] = [:]
     @ObservationIgnored private var moved: [String: String] = [:]
     @ObservationIgnored private(set) var hasUnplaced = false
+    @ObservationIgnored private var textGeneration = 0
 
     init(file: URL? = nil, pages: URL? = nil) {
         self.file = file ?? Store.file("history.json")
@@ -311,6 +315,11 @@ final class History {
     /// After a batch of `take`s.
     func settle() { save() }
 
+    func flush() {
+        save(now: true)
+        pages.flush()
+    }
+
     /// A page's title usually lands a beat after the page does.
     func retitle(_ url: URL, _ title: String) {
         let key = History.identity(for: url)
@@ -321,6 +330,15 @@ final class History {
     }
 
     func forget() {
+        clearHistory(after: {})
+    }
+
+    func forget(after completed: @escaping @MainActor () -> Void) {
+        clearHistory(after: completed)
+    }
+
+    private func clearHistory(after completed: @escaping @MainActor () -> Void) {
+        textGeneration &+= 1
         visits = [:]
         moved = [:]
         pageText = [:]
@@ -328,7 +346,11 @@ final class History {
         visitedHosts = []
         textTaken = [:]
         pages.removeAll()
-        save()
+        save(now: true)
+        Task { @MainActor [pages] in
+            await pages.settled()
+            completed()
+        }
     }
 
     func knows(_ key: String) -> Bool { visits[key] != nil }
@@ -490,32 +512,63 @@ final class History {
     }
 
     func forget(_ key: String) {
-        // Its page's icon is a trace of the visit too.
-        if let url = visits[key].flatMap({ URL(string: $0.url) }) { Favicons.shared.forget(url) }
-        visits[key] = nil
-        forgetText(for: key)
-        textTaken[key] = nil
-        pages.remove(key: key)
+        remove([key])
         save()
+    }
+
+    func forget(keys: Set<String>) {
+        guard !keys.isEmpty else { return }
+        remove(keys)
+        save()
+    }
+
+    private func remove(_ keys: Set<String>) {
+        guard !keys.isEmpty else { return }
+        for key in keys {
+            if let url = visits[key].flatMap({ URL(string: $0.url) }) { Favicons.shared.forget(url) }
+            pageText[key] = nil
+            textTaken[key] = nil
+        }
+        visitedHosts = Set(pageText.values.compactMap { $0.host.isEmpty ? nil : $0.host })
+        visits = visits.filter { !keys.contains($0.key) }
+        pages.remove(keys: keys)
     }
 
     func forgetPage(_ key: String) -> ForgottenPage? {
         guard let visit = visits[key], let trace = trace(visit) else { return nil }
-        let gone = ForgottenPage(visit: visit, name: trace.title.isEmpty ? trace.address : trace.title)
+        let gone = ForgottenPage(visit: visit, name: trace.title.isEmpty ? trace.address : trace.title,
+                                generation: textGeneration)
         if let url = URL(string: visit.url) { Favicons.shared.forget(url) }
         visits[key] = nil
         forgetText(for: key)
         textTaken[key] = nil
-        pages.remove(key: key) { kept in Task { @MainActor in gone.text = kept } }
+        pages.remove(key: key) { kept in
+            Task { @MainActor in
+                gone.text = kept
+                let newer = kept.map { kept in
+                    self.visits[kept.key].map { current in
+                        current.last > gone.visit.last || current.count > gone.visit.count
+                    } ?? false
+                } ?? false
+                if gone.restored, gone.generation == self.textGeneration, !newer,
+                   let kept, self.visits[kept.key] != nil {
+                    self.pages.add(key: kept.key, url: kept.url, title: kept.title, text: kept.body, visited: kept.visited)
+                }
+            }
+        }
         save()
         return gone
     }
 
     func restore(_ gone: ForgottenPage) {
+        guard !gone.restored, gone.generation == textGeneration else { return }
+        gone.restored = true
         let visit = gone.visit
-        visits[visit.key] = visits[visit.key].map { History.merged($0, visit) } ?? visit
-        remember(visit)
-        if let kept = gone.text {
+        let merged = visits[visit.key].map { History.merged($0, visit) } ?? visit
+        visits[visit.key] = merged
+        remember(merged)
+        let newer = merged.last > visit.last || merged.count > visit.count
+        if gone.generation == textGeneration, !newer, let kept = gone.text {
             pages.add(key: kept.key, url: kept.url, title: kept.title, text: kept.body, visited: kept.visited)
         }
         save()
@@ -523,14 +576,18 @@ final class History {
 
     func forget(site host: String) {
         let bare = PageIndex.bare(host.lowercased())
-        for key in visits.keys {
-            guard let site = pageText[key]?.host, site == bare || site.hasSuffix("." + bare) else { continue }
-            forget(key)
+        let keys = visits.keys.filter { key in
+            guard let site = pageText[key]?.host else { return false }
+            return site == bare || site.hasSuffix("." + bare)
         }
+        remove(Set(keys))
+        save()
     }
 
     func forget(since date: Date) {
-        for (key, visit) in visits where visit.last >= date { forget(key) }
+        let keys = visits.compactMap { key, visit in visit.last >= date ? key : nil }
+        remove(Set(keys))
+        save()
     }
 
     /// The last eight places, newest first; worked out again only once the
@@ -821,24 +878,46 @@ final class History {
     }
 
     /// Coalesced: a busy minute of browsing writes the file once, not thirty
-    /// times, and never on the main thread.
-    private func save() {
-        guard !saving else { return }
-        saving = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self else { return }
-            saving = false
-            let now = Date()
-            // A cap, so the file can't grow without end. What goes is what has
-            // been visited least and longest ago.
-            let snapshot = self.visits
-            let file = self.file
-            let pages = self.pages
-            Disk.write(file) {
-                let list = Array(snapshot.values.sorted { History.score($0, now: now) > History.score($1, now: now) }.prefix(History.mostKept))
-                if snapshot.count > History.mostKept { pages.keep(only: Set(list.map(\.key))) }
-                return try? JSONEncoder().encode(list)
+    private func save(now: Bool = false) {
+        if now {
+            saveTask?.cancel()
+            saveTask = nil
+            writeSnapshot(now: true)
+            return
+        }
+        guard saveTask == nil else { return }
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, let self else { return }
+            self.saveTask = nil
+            self.writeSnapshot()
+        }
+    }
+
+    private func writeSnapshot(now: Bool = false) {
+        let stamp = Date()
+        let snapshot = visits
+        let file = self.file
+        let revision = self.revision
+        let pages = self.pages
+        if now {
+            let list = Array(snapshot.values.sorted { History.score($0, now: stamp) > History.score($1, now: stamp) }.prefix(History.mostKept))
+            if snapshot.count > History.mostKept, revision == self.revision {
+                pages.keep(only: Set(list.map(\.key)))
             }
+            Disk.write(file, now: true) { try? JSONEncoder().encode(list) }
+            return
+        }
+        Disk.write(file, now: now) {
+            let list = Array(snapshot.values.sorted { History.score($0, now: stamp) > History.score($1, now: stamp) }.prefix(History.mostKept))
+            if snapshot.count > History.mostKept {
+                let keys = Set(list.map(\.key))
+                Task { @MainActor [weak self, pages] in
+                    guard let self, self.revision == revision else { return }
+                    pages.keep(only: keys)
+                }
+            }
+            return try? JSONEncoder().encode(list)
         }
     }
 

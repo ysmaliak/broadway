@@ -804,9 +804,9 @@ extension SettingsPageView {
                          control: button("Try Again") { shield.compile() })
             }
             let lists = ShieldLists.shared
-            shape { [lists.fallingBack, prefs.shielded, shield.trouble == nil] }
-            if lists.fallingBack, prefs.shielded, shield.trouble == nil {
-                _ = line("Couldn't update the filter lists", "The built-in list is in use", id: "shield.lists.trouble",
+            shape { [lists.trouble != nil, lists.fallingBack, prefs.shielded, shield.trouble == nil] }
+            if lists.trouble != nil, prefs.shielded, shield.trouble == nil {
+                _ = line("Couldn't update the filter lists", lists.fallingBack ? "The built-in list is in use" : "The last working lists are still in use", id: "shield.lists.trouble",
                          control: button("Try Again") { Task { await lists.refresh(force: true) } })
             }
             let host = browser.hereHost

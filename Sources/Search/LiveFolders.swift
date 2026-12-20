@@ -777,6 +777,8 @@ final class LiveFolders {
     @ObservationIgnored private var flushing: DispatchWorkItem?
     @ObservationIgnored private var pageAsks: [String: Date] = [:]
     @ObservationIgnored private var pageAsked: [String: Date] = [:]
+    @ObservationIgnored private var pagePauses: [String: [UUID: Int]] = [:]
+    @ObservationIgnored private var pageSources: [String: [UUID: LiveSource]] = [:]
     @ObservationIgnored private var pageReads: [UUID: Date] = [:]
     @ObservationIgnored private var pageSoon: [UUID: UUID] = [:]
     @ObservationIgnored private var watchers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -1161,27 +1163,75 @@ final class LiveFolders {
 
     var claimed: Set<String> { Set(claims.filter { !$0.value.confirmed }.keys) }
 
-    var rereads: Set<String> { claimed.union(pageAsks.keys) }
+    var rereads: Set<String> { claimed.union(pageAsks.keys.map { LiveRefs.identity(of: $0) }) }
+
+    private func slot(_ key: String, space: UUID) -> String {
+        LiveRefs.slot(key, space: space)
+    }
+
+    private func pauseTokens(_ ids: [UUID]) -> [UUID: Int] {
+        Dictionary(uniqueKeysWithValues: ids.map { ($0, pauses[$0] ?? 0) })
+    }
+
+    private func sourceTokens(_ ids: [UUID]) -> [UUID: LiveSource] {
+        Dictionary(uniqueKeysWithValues: ids.compactMap { id in folder(id).map { (id, $0.source) } })
+    }
+
+    private func current(_ ask: LiveTouch.Ask, _ folder: LiveFolder) -> Bool {
+        guard folder.space == ask.space, !folder.paused else { return false }
+        guard !ask.pauses.isEmpty || !ask.sources.isEmpty else { return true }
+        if let expected = ask.pauses[folder.id] {
+            guard expected == (pauses[folder.id] ?? 0) else { return false }
+        } else if !ask.pauses.isEmpty {
+            return false
+        }
+        if let expected = ask.sources[folder.id] {
+            guard expected == folder.source else { return false }
+        } else if !ask.sources.isEmpty {
+            return false
+        }
+        return true
+    }
+
+    private func pageCurrent(_ request: String, identity: String) -> (exists: Bool, valid: Bool) {
+        guard let pauses = pagePauses[request], let sources = pageSources[request], !pauses.isEmpty || !sources.isEmpty else {
+            return (true, true)
+        }
+        let ids = Set(pauses.keys).union(sources.keys)
+        guard let space = LiveRefs.space(of: request) else { return (false, false) }
+        var exists = false
+        for id in ids {
+            guard let folder = folder(id), folder.space == space,
+                  folder.items.contains(where: { LiveIdentity.of($0.key) == identity }) else { continue }
+            exists = true
+            guard !folder.paused, pauses[id] == (self.pauses[id] ?? 0), sources[id] == folder.source else { continue }
+            return (true, true)
+        }
+        return (exists, false)
+    }
 
     func pageShown(_ url: URL, space: UUID, person: Bool = false, now: Date = Date()) {
         let identity = LiveIdentity.of(url.absoluteString)
         guard LiveIdentity.typed(identity) else { return }
+        let request = slot(identity, space: space)
         let near = folders.filter { folder in
             folder.space == space && !folder.paused && (folder.source.kind == .pullRequests || folder.source.kind == .repository)
         }
         let ids = near.filter { folder in folder.items.contains { LiveIdentity.of($0.key) == identity && LiveRefs.open($0) } }.map(\.id)
         if ids.isEmpty {
-            guard person, PullPageRelay.pull(url), !LiveRefs.young(pageAsked[identity], at: now, within: LiveRefs.fresh),
+            guard person, PullPageRelay.pull(url), !LiveRefs.young(pageAsked[request], at: now, within: LiveRefs.fresh),
                   !near.contains(where: { $0.items.contains { LiveIdentity.of($0.key) == identity } }) else { return }
             let own = near.filter { LiveFolders.listsOwn($0.source) }.map(\.id)
             guard !own.isEmpty else { return }
-            pageAsked[identity] = now
+            pageAsked[request] = now
             for id in own { readSoon(id, now: now) }
             return
         }
-        guard !LiveRefs.young(pageAsked[identity], at: now, within: person ? LiveTouch.gap(.landed) : LiveRefs.fresh) else { return }
-        pageAsked[identity] = now
-        pageAsks[identity] = now
+        guard !LiveRefs.young(pageAsked[request], at: now, within: person ? LiveTouch.gap(.landed) : LiveRefs.fresh) else { return }
+        pageAsked[request] = now
+        pageAsks[request] = now
+        pagePauses[request] = pauseTokens(ids)
+        pageSources[request] = sourceTokens(ids)
         for id in ids { readSoon(id, now: now) }
     }
 
@@ -1211,32 +1261,63 @@ final class LiveFolders {
 
     func readPages(_ asks: [LiveTouch.Ask], now: Date = Date()) async {
         for space in Set(asks.map(\.space)) {
-            let wanted = Set(asks.filter { $0.space == space }.map { LiveIdentity.of($0.key) }).subtracting(pageReading)
+            let selected = asks.filter {
+                $0.space == space && !pageReading.contains(slot($0.key, space: $0.space))
+            }
+            let requested = Dictionary(selected.map { (LiveIdentity.of($0.key), $0) }, uniquingKeysWith: { first, _ in first })
+            let wanted = Set(requested.keys)
             let near = folders.filter { $0.space == space && !$0.paused && LiveFolders.follows($0.source) }
             guard !wanted.isEmpty, let first = near.first(where: { folder in
                 folder.items.contains { wanted.contains(LiveIdentity.of($0.key)) && LiveRefs.open($0) }
-            }), let pages = await pageFetcher(first) else { continue }
+            }) else { continue }
+            let tickets = Dictionary(uniqueKeysWithValues: near.map { ($0.id, ticket($0)) })
+            let slots = Set(selected.map { slot($0.key, space: $0.space) })
+            pageReading.formUnion(slots)
+            guard let pages = await pageFetcher(first) else {
+                pageReading.subtract(slots)
+                continue
+            }
             var rows: [LiveItem] = []
             var seen: Set<String> = []
             for folder in near {
                 for item in folder.items where seen.insert(LiveIdentity.of(item.key)).inserted { rows.append(item) }
             }
-            pageReading.formUnion(wanted)
             for identity in wanted where rows.contains(where: { LiveIdentity.of($0.key) == identity && LiveRefs.open($0) }) {
-                pageAsks[identity] = max(pageAsks[identity] ?? .distantPast, now)
+                let request = slot(identity, space: space)
+                pageAsks[request] = max(pageAsks[request] ?? .distantPast, now)
+                if let ask = requested[identity] {
+                    pagePauses[request] = ask.pauses
+                    pageSources[request] = ask.sources
+                }
             }
             let read = await LiveRefs.filled(rows, previous: rows, space: space, host: pages.host, also: pages.also, at: now,
                                              again: wanted, only: true, fetch: pages.fetch)
-            pageReading.subtract(wanted)
+            pageReading.subtract(slots)
             pagesRead()
             let fresh = Dictionary(read.filter { $0.pageRead == now }.map { (LiveIdentity.of($0.key), $0) }, uniquingKeysWith: { first, _ in first })
             guard !fresh.isEmpty else { continue }
+            var allowed: [String: Set<UUID>] = [:]
+            for ask in selected {
+                let identity = LiveIdentity.of(ask.key)
+                for folder in folders where current(ask, folder) && LiveFolders.follows(folder.source) {
+                    guard folder.items.contains(where: { LiveIdentity.of($0.key) == identity }) else { continue }
+                    allowed[identity, default: []].insert(folder.id)
+                }
+            }
+            guard !allowed.isEmpty else { continue }
             for folder in folders where folder.space == space && LiveFolders.follows(folder.source) {
+                guard tickets[folder.id]?.holds(ticket(folder), paused: folder.paused) == true else { continue }
+                for row in folder.items {
+                    let identity = LiveIdentity.of(row.key)
+                    if !wanted.contains(identity), fresh[identity] != nil {
+                        allowed[identity, default: []].insert(folder.id)
+                    }
+                }
                 change(folder.id) { folder in
                     var restack = false
                     let items = folder.items.map { row -> LiveItem in
                         let identity = LiveIdentity.of(row.key)
-                        guard let new = fresh[identity] else { return row }
+                        guard let new = fresh[identity], allowed[identity]?.contains(folder.id) == true else { return row }
                         var next = row
                         if let branch = new.branch { next.branch = branch }
                         next.activity = new.activity
@@ -1251,7 +1332,9 @@ final class LiveFolders {
                     folder.items = restack ? LiveStacks.arranged(items) : items
                 }
             }
-            for (identity, item) in fresh where claims[identity] == nil && turned[identity] == nil {
+            for (identity, item) in fresh where claims[identity] == nil {
+                guard let recipients = allowed[identity], !recipients.isEmpty else { continue }
+                guard turned[identity]?.folders.intersection(recipients).isEmpty != false else { continue }
                 guard let known = LiveRefs.known[LiveRefs.slot(item.key, space: space)], let state = known.state,
                       state != .open || known.headed == true, let url = URL(string: item.key) else { continue }
                 pageSays(state, at: url, space: space, now: now)
@@ -1263,11 +1346,21 @@ final class LiveFolders {
         guard !pageAsks.isEmpty else { return }
         var read: [String: Date] = [:]
         for (slot, known) in LiveRefs.known {
-            let identity = LiveRefs.identity(of: slot)
-            guard pageAsks[identity] != nil else { continue }
-            read[identity] = max(read[identity] ?? .distantPast, known.read)
+            guard pageAsks[slot] != nil else { continue }
+            read[slot] = max(read[slot] ?? .distantPast, known.read)
         }
-        pageAsks = pageAsks.filter { identity, asked in (read[identity] ?? .distantPast) < asked }
+        var pending: [String: Date] = [:]
+        for (slot, asked) in pageAsks {
+            guard (read[slot] ?? .distantPast) >= asked else {
+                pending[slot] = asked
+                continue
+            }
+            let state = pageCurrent(slot, identity: LiveRefs.identity(of: slot))
+            if !state.valid && state.exists { pending[slot] = asked }
+        }
+        pageAsks = pending
+        pagePauses = pagePauses.filter { pending[$0.key] != nil }
+        pageSources = pageSources.filter { pending[$0.key] != nil }
     }
 
     private func readSoon(_ id: UUID, now: Date) {
@@ -1788,9 +1881,12 @@ final class LiveFolders {
                 recheck(id, early: true)
             }
         }
-        guard !(agent && PullPageRelay.pull(url)), LiveTouch.wanted(cause, last: touched[identity], now: now) else { return }
-        touched[identity] = now
-        asked[identity] = LiveTouch.Ask(key: key, space: space)
+        guard !(agent && PullPageRelay.pull(url)) else { return }
+        let request = slot(identity, space: space)
+        guard LiveTouch.wanted(cause, last: touched[request], now: now) else { return }
+        touched[request] = now
+        let ids = matches.map(\.0)
+        asked[request] = LiveTouch.Ask(key: key, space: space, pauses: pauseTokens(ids), sources: sourceTokens(ids))
         flushing?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -1812,6 +1908,8 @@ final class LiveFolders {
         actedReads = [:]
         pageAsks = [:]
         pageAsked = [:]
+        pagePauses = [:]
+        pageSources = [:]
         pageReads = [:]
         pageSoon = [:]
         pageReading = []
@@ -1838,36 +1936,43 @@ final class LiveFolders {
     func refreshed(_ fresh: [LiveItem], asks: [LiveTouch.Ask], now: Date = Date()) {
         for item in fresh {
             let identity = LiveIdentity.of(item.key)
-            guard let ask = asks.first(where: { LiveIdentity.of($0.key) == identity }) else { continue }
-            if let url = URL(string: item.key), PullPageRelay.pull(url) {
-                if claims[identity] != nil, LiveFolders.shows(item) != .merged { refute(identity, LiveFolders.shows(item)) }
-                guard turned[identity] == nil else { continue }
-                let state = LiveFolders.shows(item)
-                if state == .merged {
-                    pageMerged(url, space: ask.space, now: now)
-                    continue
-                }
-                if said[identity].map({ $0.until <= now }) ?? true { pageSays(state, at: url, space: ask.space, now: now) }
-            }
-            let ids = folders.filter { folder in
-                folder.space == ask.space && LiveTouch.follows(folder.source) && folder.items.contains { LiveIdentity.of($0.key) == identity }
-            }.map(\.id)
-            for id in ids {
-                var moved = false
-                var restack = false
-                change(id) { folder in
-                    var items = folder.items.map { row in
-                        guard LiveIdentity.of(row.key) == identity else { return row }
-                        let next = LiveTouch.patched(row, with: item, in: folder.source)
-                        if next.label != row.label || next.draft != row.draft { moved = true }
-                        if next.branch?.stack != row.branch?.stack || next.branch?.position != row.branch?.position { restack = true }
-                        return next
+            let matching = asks.filter { LiveIdentity.of($0.key) == identity }
+            guard !matching.isEmpty else { continue }
+            for ask in matching {
+                let ids = folders.filter { folder in
+                    current(ask, folder) && LiveTouch.follows(folder.source)
+                        && folder.items.contains { LiveIdentity.of($0.key) == identity }
+                }.map(\.id)
+                guard !ids.isEmpty else { continue }
+                if let url = URL(string: item.key), PullPageRelay.pull(url) {
+                    if claims[identity] != nil, LiveFolders.shows(item) != .merged { refute(identity, LiveFolders.shows(item)) }
+                    guard turned[identity]?.folders.intersection(ids).isEmpty != false else { continue }
+                    let state = LiveFolders.shows(item)
+                    if state == .merged {
+                        pageMerged(url, space: ask.space, now: now)
+                        continue
                     }
-                    items = keeping(items, in: id, now: now).filter { !folder.source.leavesOut($0) }
-                    if restack { items = LiveStacks.arranged(items) }
-                    folder.items = items
+                    if said[identity].map({ $0.until <= now || $0.folders.intersection(ids).isEmpty }) ?? true {
+                        pageSays(state, at: url, space: ask.space, now: now)
+                    }
                 }
-                if moved { recheck(id, early: true) }
+                for id in ids {
+                    var moved = false
+                    var restack = false
+                    change(id) { folder in
+                        var items = folder.items.map { row in
+                            guard LiveIdentity.of(row.key) == identity else { return row }
+                            let next = LiveTouch.patched(row, with: item, in: folder.source)
+                            if next.label != row.label || next.draft != row.draft { moved = true }
+                            if next.branch?.stack != row.branch?.stack || next.branch?.position != row.branch?.position { restack = true }
+                            return next
+                        }
+                        items = keeping(items, in: id, now: now).filter { !folder.source.leavesOut($0) }
+                        if restack { items = LiveStacks.arranged(items) }
+                        folder.items = items
+                    }
+                    if moved { recheck(id, early: true) }
+                }
             }
         }
     }

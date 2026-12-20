@@ -66,6 +66,7 @@ extension ContentView {
 
     private func pageFirst(_ event: NSEvent, key: String, shifted: Bool) -> Bool {
         let reserved = (key == "t") || (key == "w") || (key == "n" && shifted)
+            || key == "f" || key == "g"
             || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
             || (key == "z" && browser.veiling)
             || (key == "k" && !shifted)
@@ -255,9 +256,7 @@ extension ContentView {
 
         if let combo = KeyCombo(event: event) {
             if let command = ShortcutStore.shared.customCommand(on: combo) {
-                if command.section == .spaces, !browser.showsSpaces { return false }
-                if Command.split.contains(command.id), !browser.prefs.splitView { return false }
-                if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
+                guard Command.available(command, in: browser) else { return false }
                 browser.hints.used(command.id)
                 command.run(browser)
                 return true

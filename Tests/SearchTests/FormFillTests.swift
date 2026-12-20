@@ -6,6 +6,14 @@ import Testing
 @Suite(.sharedWorld, .timeLimit(.minutes(5)))
 @MainActor
 final class FormFillTests {
+    private final class RejectingKeeper: AutofillKeeper {
+        func list(_ shelf: AutofillShelf) -> [KeptItem] { [] }
+        func read(_ shelf: AutofillShelf, id: String) -> Data? { nil }
+        func fetch(_ shelf: AutofillShelf, id: String) async -> Data? { nil }
+        func write(_ shelf: AutofillShelf, id: String, note: String, data: Data) -> Bool { false }
+        func remove(_ shelf: AutofillShelf, id: String) -> Bool { false }
+    }
+
     private final class Page: FormPageAccess {
         var listed: [FormField] = []
         var applied: [FormValue] = []
@@ -86,6 +94,49 @@ final class FormFillTests {
         #expect(proved == 1)
         #expect(page.applied.map(\.value) == ["Ada Lovelace", "4242424242424242", "737"])
         #expect(forms.done?.filled == 3)
+    }
+
+    @Test func switchingTabsReplacesAnOldFormPreview() async {
+        let first = tab("https://shop.example/first")
+        let second = Tab(shy: false, configuration: Web.configuration(shy: false, space: browser.spaceID))
+        second.restore(url: URL(string: "https://shop.example/second")!, title: "Shop")
+        browser.showRow([first, second], active: first.id)
+        let firstPage = Page()
+        firstPage.listed = page.listed
+        let secondPage = Page()
+        secondPage.listed = page.listed
+        forms.pageFor = { candidate in candidate.id == first.id ? firstPage : secondPage }
+        forms.book.prove = { _, done in done(true) }
+
+        await forms.prepare(first, firstPage)
+        browser.select(second)
+        forms.begin()
+        await settle()
+        forms.confirm()
+        await settle()
+
+        #expect(firstPage.applied.isEmpty)
+        #expect(secondPage.applied.map(\.value) == ["Ada Lovelace", "4242424242424242", "737"])
+    }
+
+    @Test func switchingAwayAndBackInvalidatesAnOldFormPreview() async {
+        let first = tab("https://shop.example/first")
+        let second = Tab(shy: false, configuration: Web.configuration(shy: false, space: browser.spaceID))
+        second.restore(url: URL(string: "https://shop.example/second")!, title: "Shop")
+        browser.showRow([first, second], active: first.id)
+        let firstPage = Page()
+        firstPage.listed = page.listed
+        forms.pageFor = { _ in firstPage }
+        forms.book.prove = { _, done in done(true) }
+
+        await forms.prepare(first, firstPage)
+        browser.select(second)
+        browser.select(first)
+        forms.confirm()
+        await settle()
+
+        #expect(firstPage.applied.isEmpty)
+        #expect(forms.preview == nil)
     }
 
     @Test func aRefusedProofFillsNothingAtAll() async {
@@ -194,6 +245,24 @@ final class FormFillTests {
         #expect(forms.offer?.keep.question == "Keep your Mastercard ending 4444?")
         forms.keepOffer()
         #expect(forms.book.cards.count == 2)
+    }
+
+    @Test func aFailedCaptureSaveKeepsTheOfferAndReportsTheFailure() async {
+        let rejected = AutofillBook(keeper: RejectingKeeper())
+        let failed = FormFill(book: rejected)
+        failed.browser = browser
+        failed.pause = { _ in }
+        let tab = tab("https://shop.example/pay")
+        let fields = [FormField(index: 0, autocomplete: "cc-number"), FormField(index: 1, autocomplete: "cc-exp")]
+
+        failed.heard(.sent(fields, values: [":0": "5555555555554444", ":1": "11/30"]), from: tab)
+        await settle()
+
+        #expect(failed.offer != nil)
+        failed.keepOffer()
+
+        #expect(failed.offer != nil)
+        #expect(browser.announcement == "Broadway couldn't keep that in your keychain")
     }
 
     @Test func aKnownCardIsNotOfferedAgain() async {

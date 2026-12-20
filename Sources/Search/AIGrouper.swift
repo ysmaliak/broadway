@@ -525,10 +525,14 @@ final class AIGrouper {
         }
         timers[space]?.cancel()
         timers[space] = nil
-        while running.contains(space) { try? await Task.sleep(for: .milliseconds(50)) }
+        while running.contains(space), !Task.isCancelled {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
+        }
+        guard !Task.isCancelled else { return Outcome() }
         var outcome = Outcome()
         var rounds = 0
         while !(pending[space] ?? [:]).isEmpty, rounds < 12 {
+            guard !Task.isCancelled else { return outcome }
             let before = pending[space]?.count ?? 0
             let found = await pass(space, everything: true)
             timers[space]?.cancel()
@@ -538,6 +542,7 @@ final class AIGrouper {
             rounds += 1
             if (pending[space]?.count ?? 0) >= before { break }
         }
+        guard !Task.isCancelled else { return outcome }
         if !(pending[space] ?? [:]).isEmpty { schedule(space) }
         nameTimer?.cancel()
         nameTimer = nil
@@ -581,8 +586,9 @@ final class AIGrouper {
         var steps = 0
         for _ in 0..<Self.rounds {
             steps += 1
-            guard browser.spaceID == space, settings.active(browser) else { break }
+            guard !Task.isCancelled, browser.spaceID == space, settings.active(browser) else { break }
             let step = await step(space, everything: everything, decider: decider, leftovers: asked)
+            guard !Task.isCancelled else { return outcome }
             outcome.joined += step.outcome.joined
             outcome.formed += step.outcome.formed
             made += step.made
@@ -592,16 +598,17 @@ final class AIGrouper {
             for task in naming {
                 if await task.value { named = true }
             }
-            guard step.went, !step.failed else { break }
+            guard !Task.isCancelled, step.went, !step.failed else { break }
             let waiting = (pending[space] ?? [:]).keys
             guard waiting.contains(where: { id in browser.tabs.first { $0.id == id }.flatMap(Self.shown) != nil }) else { break }
         }
-        if steps > 1, let decider, !touched.isEmpty, browser.spaceID == space, settings.active(browser) {
+        if !Task.isCancelled, steps > 1, let decider, !touched.isEmpty, browser.spaceID == space, settings.active(browser) {
             let joined = await gather(into: touched, space: space, decider: decider, leftovers: asked)
             outcome.joined += joined
         }
+        if Task.isCancelled { return outcome }
         if named { browser.writeSession(now: true) }
-        if browser.spaceID == space, settings.active(browser) {
+        if !Task.isCancelled, browser.spaceID == space, settings.active(browser) {
             outcome.joined += await joinTwins(fresh: touched, space: space, decider: decider)
         }
         return outcome

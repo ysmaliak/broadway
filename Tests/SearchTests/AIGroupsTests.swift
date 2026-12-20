@@ -183,6 +183,28 @@ final class AIGroupsTests {
         }
     }
 
+    @Test func remotePromptsRedactAddressesEmbeddedInTitlesAndNames() throws {
+        let address = "https://example.test/inline-marker?project=demo"
+        let shown = try #require(AIGroupTab(id: UUID(), title: "Shared report \(address)",
+                                             url: URL(string: address)))
+        let group = AIGroupInfo(id: UUID(), name: "Project \(address)", members: [shown])
+        let ask = AIGroupAsk(groups: [group], loose: [], fresh: [shown])
+        let naming = AIGroupPrompt.remoteNaming(AIGroupNameAsk(
+            tabs: [shown], current: "Current \(address)", currentEmoji: nil, emoji: false,
+            query: "Search \(address)", rejected: ["Not allowed \(address)"]))
+        let decider = OpenRouterDecider(key: "test-key", model: OpenRouterModels.grouping,
+                                        base: URL(string: "https://example.test/api")!, session: .shared)
+        let request = decider.request(for: shown, in: ask, showing: 6, pairing: 1)
+        let deciding = String(decoding: try OpenRouterDecider.encoded(request.body), as: UTF8.self)
+
+        for text in [naming, deciding] {
+            #expect(text.contains("[address removed]"))
+            for leak in ["https://", "inline-marker", "project=demo"] {
+                #expect(!text.contains(leak), "\(leak) in \(text)")
+            }
+        }
+    }
+
     @Test func aBlankOrUntitledTabIsNotAsked() {
         #expect(AIGroupTab(id: UUID(), title: "", url: URL(string: "https://example.com/")) == nil)
         #expect(AIGroupTab(id: UUID(), title: "New Tab", url: nil) == nil)
@@ -238,6 +260,20 @@ final class AIGroupsTests {
         #expect(group?.icon?.emoji == "✈️")
         #expect(browser.tabs(in: group?.id).map { $0.title }.sorted() == ["Lisbon flights", "Lisbon hotels"])
         #expect(titled(browser, "Swift docs").groupID == nil)
+    }
+
+    @Test func aCancelledRegroupDoesNoWorkBeforeItStarts() async {
+        let browser = browser([("Lisbon flights", "https://booking.com/flights"),
+                               ("Lisbon hotels", "https://airbnb.com/s/lisbon")])
+        AIGroups.shared.standIn = FakeGroupEngine()
+        let grouper = AIGroups.shared.grouper(for: browser)
+        let running = Task { await grouper.regroup() }
+        running.cancel()
+
+        let outcome = await running.value
+
+        #expect(outcome == AIGrouper.Outcome())
+        #expect(browser.tabGroups.isEmpty)
     }
 
     @Test func noEmojiWhenItIsTurnedOff() async {

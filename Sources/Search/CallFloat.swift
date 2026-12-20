@@ -591,6 +591,7 @@ final class CallFloat {
             end()
             return
         }
+        if let tab, let owner { corners?.setBackDestination(owner.floatingDestination(for: tab)) }
         quiet = StageView.onCall(web) ? 0 : quiet + 1
         if quiet >= 3 {
             end()
@@ -903,6 +904,17 @@ final class CallFloat {
 }
 
 extension Browser {
+    func floatingDestination(for tab: Tab) -> String {
+        let space = spaceOf(tab).flatMap { id in spaces.first { $0.id == id }?.name.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch (title.isEmpty, space.isEmpty) {
+        case (false, false): return "Back to " + title + " in " + space
+        case (false, true): return "Back to " + title
+        case (true, false): return "Back to " + space
+        case (true, true): return "Back to Tab"
+        }
+    }
+
     func onCall(_ tab: Tab) -> Bool {
         tab.built.map(StageView.onCall) ?? false
     }
@@ -996,7 +1008,7 @@ private final class CallBar: KitFlippedView {
             tool.frame = NSRect(x: CGFloat(index) * 38, y: 0, width: 32, height: 32)
         }
         if let on = status.mic {
-            face(mic, on ? "mic.fill" : "mic.slash.fill", on ? "Mute   ⌘D" : "Unmute   ⌘D", alert: !on)
+            face(mic, on ? "mic.fill" : "mic.slash.fill", on ? "Mute Call Microphone   ⌘D" : "Unmute Call Microphone   ⌘D", alert: !on)
         }
         if let on = status.camera {
             face(camera, on ? "video.fill" : "video.slash.fill", on ? "Stop Camera   ⌘E" : "Start Camera   ⌘E", alert: !on)
@@ -1072,6 +1084,15 @@ final class CallCorners: NSView {
         super.layout()
         close.frame = FloatLayout.close(in: bounds)
         back.frame = FloatLayout.back(in: bounds)
+    }
+
+    func setBackDestination(_ label: String) {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = trimmed.isEmpty ? "Back to Tab" : trimmed
+        guard back.key.accessibilityLabel() != label else { return }
+        back.key.toolTip = label
+        back.key.setAccessibilityLabel(label)
+        back.key.setAccessibilityHelp(label)
     }
 
     override func updateTrackingAreas() {

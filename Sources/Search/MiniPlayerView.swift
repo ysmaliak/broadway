@@ -418,7 +418,8 @@ final class MiniPlayerView: KitHoverView, NSViewToolTipOwner, KitOnGlass {
         lay(shown, width: box.width, dark: kitDark)
         let second = shown.detail.isEmpty ? shown.site : shown.detail
         open.setAccessibilityLabel(second.isEmpty ? shown.title : "\(shown.title), \(second)")
-        open.setAccessibilityHelp(shown.site.isEmpty ? "Go to Tab" : "Go to \(shown.site)")
+        let destination = [shown.space, shown.site].filter { !$0.isEmpty }.joined(separator: " · ")
+        open.setAccessibilityHelp(destination.isEmpty ? "Go to Tab" : "Go to \(destination)")
         if shownID != nil, shownID != shown.id || shownTitle != shown.title || shownArt !== shown.art {
             face.layer?.kitTransition(Motion.kitSettle)
         }

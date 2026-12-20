@@ -357,7 +357,7 @@ enum Browsers {
         browser.fileChoice?.cancel()
         browser.privateFileDownloads = []
         browser.cancelFileImport()
-        browser.cancelDisplay()
+        browser.cancelCapture()
         // A popup goes, and isn't one ⇧⌘T brings back.
         if browser.keepsNothing {
             retire(browser, remembered: false)
@@ -429,6 +429,11 @@ enum Browsers {
         return true
     }
 
+    static func forgetClosed() {
+        closed.removeAll()
+        save(now: true)
+    }
+
     static func tabCount(_ record: WindowRecord) -> Int {
         record.rows.values.reduce(0) { $0 + $1.tabs.filter { $0.pin == nil && $0.pinID == nil }.count }
     }
@@ -463,8 +468,9 @@ enum Browsers {
     /// other window whole.
     static func save(now: Bool = false) {
         guard let primary else { return }
-        var records = [record(of: primary, rows: false)]
-        records[0].rows = [:]
+        var first = record(of: primary, rows: !primary.usesFiles)
+        if primary.usesFiles { first.rows = [:] }
+        var records = [first]
         for browser in saved.dropFirst() { records.append(record(of: browser, rows: true)) }
         if !restored { records += read().dropFirst() }
         // Frozen before it goes to the Disk queue.
@@ -689,12 +695,12 @@ final class PopupTroubleView: KitFlippedView {
         let host = tab.popupTroubleHost
         let waiting = tab.troubleWaits(before: trouble?.waiting ?? false)
         let view = trouble ?? {
-            let made = TroubleView(message: failure, host: host, waiting: waiting, retry: { [weak tab] in tab?.reload() })
+            let made = TroubleView(message: failure, host: host, waiting: waiting, retry: { [weak tab] in _ = tab?.retryFailedLoad() })
             addSubview(made)
             trouble = made
             return made
         }()
-        view.onRetry = { [weak tab] in tab?.reload() }
+        view.onRetry = { [weak tab] in _ = tab?.retryFailedLoad() }
         if view.message != failure || view.host != host || view.waiting != waiting {
             view.show(message: failure, host: host, waiting: waiting)
         }

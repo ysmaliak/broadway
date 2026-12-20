@@ -37,4 +37,17 @@ struct DownloadNameTests {
         #expect(try Data(contentsOf: moved) == Data([1]))
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
+
+    @Test func simultaneousNumberedWritesCommitDifferentPayloads() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("report.pdf")
+        async let first = DownloadPlace.commit(Data("first".utf8), to: file, numbered: true, seconds: 2)
+        async let second = DownloadPlace.commit(Data("second".utf8), to: file, numbered: true, seconds: 2)
+        let files = try [await first, await second].map { try #require($0) }
+
+        #expect(Set(files).count == 2)
+        let contents = try files.map { String(decoding: try Data(contentsOf: $0), as: UTF8.self) }
+        #expect(Set(contents) == Set(["first", "second"]))
+    }
 }

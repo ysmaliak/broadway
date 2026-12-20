@@ -28,6 +28,7 @@ enum FieldDownloadKeys {
     static func keys(_ verb: DownloadVerb) -> String {
         switch verb {
         case .open: "↩"
+        case .move: "⌘M"
         case .pause, .resume: "⌘P"
         case .retry, .reveal: "⌘R"
         case .cancel, .remove, .forget: "⌃X"
@@ -48,6 +49,7 @@ enum FieldDownloadKeys {
         switch verb {
         case .open: "return"
         case .reveal: "folder"
+        case .move: "folder.badge.plus"
         case .pause: "pause.circle"
         case .resume: "play.circle"
         case .retry: "arrow.clockwise.circle"
@@ -139,7 +141,7 @@ extension Browser {
         case .resume: resumeDownload(entry)
         case .retry: retryDownload(entry)
         case .cancel, .remove: cancelDownload(entry)
-        case .open, .reveal, .forget: return
+        case .open, .reveal, .move, .forget: return
         }
     }
 

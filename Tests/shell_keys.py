@@ -119,7 +119,13 @@ def case_escapes(t):
     escape_closes(t, "the peek", "peekOpen", lambda: sv.cmd({"do": "peek", "url": f"{sv.BASE}/peeked"}))
     escape_closes(t, "the look editor", "editingLook", lambda: sv.cmd({"do": "ui", "editlook": True}))
     escape_closes(t, "the downloads list", "downloadsOpen", lambda: sv.cmd({"do": "ui", "recentdownloads": True}))
-    escape_closes(t, "the bookmarks list", "bookmarksOpen", lambda: sv.cmd({"do": "ui", "bookmarksList": True}))
+    before = state()
+    result = sv.cmd({"do": "press", "code": ESC, "chars": "\x1b", "mods": [], "withBookmarksList": True})
+    t.ok("Esc closes the bookmarks list through the window key handler",
+         result.get("before") is True and result.get("taken") is True and result.get("after") is False, result)
+    after = state()
+    t.ok("Esc on the bookmarks list leaves the same tabs and selection",
+         sv.order(before) == sv.order(after) and before["activeID"] == after["activeID"], result)
     escape_closes(t, "a tab's address being edited", "editingTab", lambda: sv.cmd({"do": "ui", "edittab": "typed"}))
 
 
@@ -139,9 +145,9 @@ def case_settings(t):
     """Escape in a Settings drill-in goes up one level"""
     sv.setup(sidebar=True); shown_launch()
     sv.cmd({"do": "ui", "settings": True}); time.sleep(1.2)
-    sv.cmd({"do": "ui", "settingsDetail": "memory"}); time.sleep(0.6)
+    sv.cmd({"do": "ui", "settingsDetail": "languages"}); time.sleep(0.6)
     drill = sv.cmd({"do": "probe"}).get("settingsDrill", "?")
-    t.ok("the drill-in is open for the check", drill == "memory", drill)
+    t.ok("the drill-in is open for the check", drill == "languages", drill)
     r = sv.cmd({"do": "press", "code": ESC, "chars": "\x1b", "mods": [], "toSettings": True})
     t.ok("Esc in a drill-in: taken by Settings", r.get("taken") is True, r)
     drill = sv.cmd({"do": "probe"}).get("settingsDrill", "?")

@@ -210,6 +210,14 @@ struct MiniPlayerCardTests {
         #expect(titles.contains("Go to Tab"))
     }
 
+    @Test func cardHelpNamesTheOwningSpaceAndSite() {
+        var shown = item(pair: .tracks, duration: 285, speed: false)
+        shown.space = "Work"
+        let view = card(shown)
+
+        #expect(view.benchState["help"] as? String == "Go to Work · music.example")
+    }
+
     @Test func aRightClickAnywhereOnTheCardOffersHidePlayer() throws {
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 258, height: MiniPlayerView.full), styleMask: .borderless,
                               backing: .buffered, defer: false)

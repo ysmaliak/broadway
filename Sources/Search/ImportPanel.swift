@@ -102,7 +102,7 @@ final class ImportModel {
             guard let self else { return }
             bringing = false
             marksLanded = took.bookmarks + took.already > 0
-            let landed = took.bookmarks + took.already + took.places + took.kept > 0
+            let landed = took.bookmarks + took.already + took.places + took.placesAlready + took.kept > 0
             brought = [Said(ok: landed && !took.cancelled, text: took.said)]
         }
     }
@@ -309,6 +309,7 @@ final class ImportModel {
     func bring(from source: ImportSource) {
         let browser = browser
         marksLanded = false
+        brought = nil
         let profile = profile(of: source)
         let extensions = wantsExtensions ? fresh(source) : []
         let preview = previews[key(source, profile)]
@@ -359,7 +360,18 @@ final class ImportModel {
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }
             bringing = false
-            brought = said.keys.sorted().compactMap { said[$0] }
+            var result = said.keys.sorted().compactMap { said[$0] }
+            let preview = self.preview(of: source)
+            var leftOut: [String] = []
+            if !self.wantsBookmarks, (preview?.bookmarks ?? 0) > 0 { leftOut.append("bookmarks") }
+            if !self.wantsHistory, (preview?.places ?? 0) > 0 { leftOut.append("history") }
+            if !self.wantsPasswords, (preview?.passwords ?? 0) > 0 { leftOut.append("passwords") }
+            if !self.wantsExtensions, !self.fresh(source).isEmpty { leftOut.append("extensions") }
+            if !self.wantsArc, self.arc(of: source).map({ $0.spaces + $0.pinned > 0 }) == true { leftOut.append("spaces and pinned tabs") }
+            if !leftOut.isEmpty {
+                result.append(Said(ok: false, text: "Still available from \(source.name): \(ListFormatter.localizedString(byJoining: leftOut)). Choose an option above to bring them in."))
+            }
+            brought = result
         }
     }
 }
@@ -807,9 +819,9 @@ final class ImportFoot: KitFlippedView {
         showBookmarks.isHidden = !landed
         showBar.isHidden = !bar
         showPasswords.isHidden = !landed
-        bring.isHidden = !model.onSafari && (brought || model.pick == nil)
+        bring.isHidden = !model.onSafari && model.pick == nil
         ring.isHidden = bring.isHidden || !model.bringing
-        bring.title = model.bringing ? "Bringing…" : model.onSafari ? "Choose File…" : "Bring Them In"
+        bring.title = model.bringing ? "Bringing…" : model.onSafari ? "Choose File…" : model.brought == nil ? "Bring Them In" : "Bring More"
         bring.isEnabled = model.onSafari ? !model.bringing : model.pick.map { model.canBring($0) } ?? false
         file.isEnabled = !model.bringing
         file.isHidden = model.onSafari

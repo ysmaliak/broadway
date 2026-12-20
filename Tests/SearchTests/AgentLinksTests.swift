@@ -137,6 +137,18 @@ final class AgentLinksTests {
         #expect(AgentLinks.clean(String(repeating: "x", count: 90))?.count == 40)
     }
 
+    @Test func activityDetailNamesItsSpaceAndScope() {
+        let link = links.join(.named("activity"), name: "Codex", at: start, wish: AgentWish(folder: "/Users/someone/Work"))
+        let space = AgentSpaceName(id: UUID(), name: "Work")
+        links.settle(link.id, in: space.id, because: .moved, at: start)
+
+        let detail = AgentLinks.activityDetail(links.link(link.id)!, spaces: [space])
+
+        #expect(detail.contains("Work"))
+        #expect(detail.contains("folder /Users/someone/Work"))
+        #expect(detail.contains("hr"))
+    }
+
     @Test func executablesGetFriendlyNames() {
         let names = ["claude", "codex", "Cursor Helper (Renderer)", "my-bot"]
 

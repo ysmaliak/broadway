@@ -322,7 +322,22 @@ final class Tab: Identifiable {
     private(set) var ownLoad = false
     var saidAddress: URL? { ownLoad || held != nil ? address : restAddress }
 
+    @ObservationIgnored private(set) var documentTurn = 0
+
+    @ObservationIgnored private(set) var permissionReplies: [String: String] = [:]
+
+    func recordPermission(_ name: String, allowed: Bool, hook: Bool) {
+        let choice = allowed ? "Allowed" : "Refused"
+        permissionReplies[name.capitalized] = hook ? "\(choice) by a hook" : "\(choice) once"
+    }
+
+    func advanceDocumentTurn() {
+        documentTurn &+= 1
+        permissionReplies.removeAll()
+    }
+
     func didCommit() {
+        advanceDocumentTurn()
         retryCommitted()
         fileClicks.committed()
         fileTyped = false
@@ -496,6 +511,7 @@ final class Tab: Identifiable {
     @ObservationIgnored private var ownZooms: [String: CGFloat] = [:]
 
     @ObservationIgnored var onZoom: ((Tab, CGFloat) -> Void)?
+    @ObservationIgnored var onSessionChanged: (() -> Void)?
     @ObservationIgnored var watchers: [AnyCancellable] = []
     /// The resolved address under the pointer, or nil when it leaves a link.
     @ObservationIgnored var onLink: ((Tab, String?) -> Void)?
@@ -557,6 +573,7 @@ final class Tab: Identifiable {
     func toggleMute() {
         muted.toggle()
         if let built { Muter.set(muted, on: built) }
+        onSessionChanged?()
     }
 
     var speakerSymbol: String { muted ? "speaker.slash" : "speaker.wave.2" }
@@ -687,7 +704,11 @@ final class Tab: Identifiable {
     private let passkeyRelay = PasskeyRelay()
     private let resume = ResumeRelay()
     private let video = VideoRelay()
-    @ObservationIgnored var videoSpot: VideoSpot?
+    @ObservationIgnored var videoSpot: VideoSpot? {
+        didSet {
+            if videoSpot != oldValue { onSessionChanged?() }
+        }
+    }
     @ObservationIgnored private var resumeArm: (spot: VideoSpot, at: Date)?
     private let hovered = HoveredLink()
     private let ears = AudioWatch()
@@ -1561,6 +1582,7 @@ final class Tab: Identifiable {
         agentDialog?.answer(ok: false)
         agentDialog = nil
         goingBack = false
+        if translator != nil || translation != nil || !translateFrames.isEmpty { translationGone(sleeping: false) }
         if let own = InternalPage(url: url) {
             show(own)
             return
@@ -1586,6 +1608,7 @@ final class Tab: Identifiable {
         // stop being blank in the same frame the field disappears, or the empty
         // state flashes back for an instant on its way out.
         address = url
+        advanceDocumentTurn()
         ownLoad = true
         held = nil
         title = ""
@@ -1615,6 +1638,7 @@ final class Tab: Identifiable {
             if own.kind != .downloads { show(own) }
             return
         }
+        advanceDocumentTurn()
         address = url
         self.title = title
         self.name = name
@@ -1646,6 +1670,7 @@ final class Tab: Identifiable {
     /// that goes back to its pinned page once closed (see Preferences.pinsGoHome).
     func rest(at home: URL? = nil) {
         guard let url = home ?? address else { return }
+        advanceDocumentTurn()
         // The title was the page it is leaving; the host stands in until the
         // pinned page is woken and names itself.
         if let home, address != home {
@@ -1656,6 +1681,7 @@ final class Tab: Identifiable {
         pending = url
         memory = nil
         picture = nil
+        failure = nil
         noisy = false
         settleSpeaks()
         stale = false
@@ -1677,9 +1703,11 @@ final class Tab: Identifiable {
     /// that can't come back, which is why the browser asks `unsaved` first.
     func sleep(picture: Data?) {
         guard let url = address, let built else { return }
+        advanceDocumentTurn()
         memory = built.interactionState
         self.picture = picture
         pending = url
+        failure = nil
         stale = false
         pull = nil
         discard()
@@ -1692,10 +1720,12 @@ final class Tab: Identifiable {
         if !shy { self.space = space }
         guard !shy, !bench, store !== Spaces.store(for: space) else { return }
         if let built {
+            advanceDocumentTurn()
             memory = built.isLoading ? nil : built.interactionState
             pending = address ?? built.url
             picture = nil
             cover = nil
+            failure = nil
             discard()
         }
         configuration = Web.configuration(space: space)
@@ -1820,6 +1850,7 @@ final class Tab: Identifiable {
     /// did nothing actually was.
     func recoverFromCrash() {
         guard let address else { return }
+        advanceDocumentTurn()
         failure = nil
         loadAndVerify(address)
     }
@@ -1842,9 +1873,11 @@ final class Tab: Identifiable {
         // second, so a wake with no stage waiting for it still loads rather
         // than hanging on one that will never come.
         let view = web
+        let turn = documentTurn
         if view.window == nil, tries < 50 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
-                self?.loadAndVerify(url, state: state, tries: tries + 1)
+                guard let self, self.documentTurn == turn, self.address == url, self.pending == nil else { return }
+                self.loadAndVerify(url, state: state, tries: tries + 1)
             }
             return
         }
@@ -1860,6 +1893,7 @@ final class Tab: Identifiable {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self else { return }
+            guard self.documentTurn == turn, self.address == url, self.pending == nil, self.built === view else { return }
             guard built?.url?.absoluteString != "about:blank" else {
                 web.open(url)
                 return
@@ -1914,7 +1948,9 @@ final class Tab: Identifiable {
     @discardableResult
     func wake() -> Bool {
         guard let url = pending else { return false }
+        advanceDocumentTurn()
         pending = nil
+        failure = nil
         typing = false
         immersed = false
         let state = memory
@@ -1969,6 +2005,25 @@ final class Tab: Identifiable {
 
     /// A view that has lost its document is given the address back instead:
     /// there is nothing else for it to reload.
+    @discardableResult
+    func retryFailedLoad(count: Bool = true) -> Bool {
+        guard failure != nil, !asleep, built != nil else { return false }
+        if failure == MemoryWords.title {
+            if count { kicks.reload += 1 }
+            recoverFromCrash()
+            return true
+        }
+        guard let destination = retry.tryAgain() ?? held ?? address else { return false }
+        if count { kicks.reload += 1 }
+        advanceDocumentTurn()
+        failure = nil
+        ownLoad = true
+        address = destination
+        web.open(destination)
+        steps()
+        return true
+    }
+
     func reload(fromOrigin: Bool = false) {
         if failure == MemoryWords.title {
             recoverFromCrash()
@@ -1978,18 +2033,22 @@ final class Tab: Identifiable {
         kicks.reload += 1
         // Search's own pages are drawn from what is there now, always.
         guard page == nil else { return }
-        let again = retry.tryAgain()
         // A pin put down with ⌘W has no view left to reload; waking it is
         // the reload.
         guard !wake() else { return }
+        if failure != nil {
+            _ = retryFailedLoad(count: false)
+            return
+        }
+        let again = retry.tryAgain()
         if let again {
+            advanceDocumentTurn()
+            if translator != nil || translation != nil || !translateFrames.isEmpty { translationGone(sleeping: false) }
             web.open(again)
             return
         }
-        if failure != nil, held != nil, let address {
-            web.open(address)
-            return
-        }
+        advanceDocumentTurn()
+        if translator != nil || translation != nil || !translateFrames.isEmpty { translationGone(sleeping: false) }
         armResume(for: address)
         // A file is read again with the folder it may read (see open).
         if let address, hollow || address.isFileURL {
@@ -2088,6 +2147,8 @@ final class Tab: Identifiable {
             show(behind, stepping: false)
             return
         }
+        advanceDocumentTurn()
+        if translator != nil || translation != nil || !translateFrames.isEmpty { translationGone(sleeping: false) }
         web.goBack()
     }
     func forward() {
@@ -2103,6 +2164,8 @@ final class Tab: Identifiable {
             steps()
             return
         }
+        advanceDocumentTurn()
+        if translator != nil || translation != nil || !translateFrames.isEmpty { translationGone(sleeping: false) }
         web.goForward()
     }
     /// Every page that way, nearest first, for the list a held Back or
@@ -2115,6 +2178,8 @@ final class Tab: Identifiable {
     }
     /// Straight to a page several steps away, as one step.
     func go(to item: WKBackForwardListItem) {
+        advanceDocumentTurn()
+        if translator != nil || translation != nil || !translateFrames.isEmpty { translationGone(sleeping: false) }
         guard isStuck else {
             web.go(to: item)
             return
@@ -2125,10 +2190,16 @@ final class Tab: Identifiable {
     /// Called when the tab is thrown away. Without it the view keeps running
     /// whatever the page left behind — timers, video, sockets.
     func close() {
+        advanceDocumentTurn()
         watchers = []
         cancelImageText()
+        AgentFilePicker.forget(built)
+        AgentDialogsSeen.forget(self)
+        AgentNoEffect.forget(self)
+        AgentRefBook.forget(self)
         LocalNetworkGuard.shared.forget(tab: id)
         onZoom = nil
+        onSessionChanged = nil
         onLink = nil
         onPick = nil
         onPickEnd = nil
@@ -2218,7 +2289,7 @@ final class Tab: Identifiable {
         guard let web = built else { return }
         web.stopAllMedia()
         if Store.testing { Tab.letGo.add(web) }
-        (delegate as? Browser)?.cancelDisplay(for: web)
+        (delegate as? Browser)?.cancelCapture(for: web)
         built = nil
         Passkeys.shared.forget(web)
         let controller = web.configuration.userContentController

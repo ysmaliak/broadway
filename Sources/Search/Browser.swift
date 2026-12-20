@@ -53,6 +53,7 @@ final class Browser: NSObject {
     /// Tabs picked with Command or Shift. The active page remains where it is.
     private(set) var selectedTabIDs: Set<Tab.ID> = []
     @ObservationIgnored private var selectionAnchor: Tab.ID?
+    @ObservationIgnored private(set) var selectionTurn = 0
     private(set) var splits: [TabSplit] = [] {
         didSet { LiveFolders.shared.lookAgain() }
     }
@@ -78,13 +79,22 @@ final class Browser: NSObject {
     var activeID: Tab.ID? {
         didSet {
             fileChoice?.activeMoved(to: activeID)
-            if activeID != oldValue { pageBefore = oldValue; SwitchFade.switching() }
+            if activeID != oldValue {
+                selectionTurn &+= 1
+                formFill?.selectionChanged()
+                pageBefore = oldValue
+                SwitchFade.switching()
+            }
             // The tab just left is the tab just looked at. Whether a tab has
             // gone unwatched long enough to sleep is counted from here, not
             // from when it was first picked.
             // A question the page asked while it was in the background.
             if let id = activeID, id != oldValue, let held = heldDialogs.removeValue(forKey: id) {
-                DispatchQueue.main.async { held.forEach { $0.present() } }
+                DispatchQueue.main.async { [weak self] in
+                    for question in held {
+                        if self?.activeID == id { question.present() } else { question.dismiss() }
+                    }
+                }
             }
             guard oldValue != activeID else { return }
             LiveFolders.shared.lookAgain()
@@ -94,6 +104,7 @@ final class Browser: NSObject {
             linkRun = nil
             keepReturns(leaving: oldValue)
             if displayTab?.id == oldValue { cancelDisplay() }
+            if captureTab?.id == oldValue { cancelCapture() }
             clearTabSelection()
             // What was found belongs to the page just left; the words typed
             // go on to be looked for on this one.
@@ -154,7 +165,8 @@ final class Browser: NSObject {
 
     var displayedTabs: [Tab] {
         guard prefs.splitView else { return tabs }
-        return tabs.filter { tab in !splits.contains { $0.contains(tab.id) && $0.left != tab.id } }
+        let hidden = Set(splits.flatMap { $0.tabs.dropFirst() })
+        return tabs.filter { !hidden.contains($0.id) }
     }
 
     var visibleTabIDs: Set<Tab.ID> {
@@ -880,8 +892,12 @@ final class Browser: NSObject {
     @ObservationIgnored lazy var forms: FormFill = {
         let forms = FormFill()
         forms.browser = self
+        formFill = forms
         return forms
-    }()
+    }() {
+        didSet { formFill = forms }
+    }
+    @ObservationIgnored private weak var formFill: FormFill?
     /// Set once you have picked, so the list doesn't come straight back for
     /// the box you are still in. Cleared when the caret leaves the boxes.
     @ObservationIgnored private var pickedInto: Tab.ID?
@@ -1540,11 +1556,22 @@ final class Browser: NSObject {
         DownloadTrace.forget()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         CertificateTrust.clearEverything()
-        for store in Spaces.spaceStores() {
-            SignInKeeper.shared.clearing(store)
-            store.removeData(ofTypes: types, modifiedSince: .distantPast) { SignInKeeper.shared.cleared(store) }
+        let stores = Spaces.spaceStores()
+        var left = stores.count
+        guard !stores.isEmpty else {
+            announce("Signed out of everything")
+            return
         }
-        announce("Signed out of everything")
+        for store in stores {
+            SignInKeeper.shared.clearing(store)
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+                SignInKeeper.shared.cleared(store) { [weak self] in
+                    guard let self else { return }
+                    left -= 1
+                    if left == 0 { announce("Signed out of everything") }
+                }
+            }
+        }
     }
 
     /// Only what was fetched to draw pages, not what identifies you.
@@ -1555,10 +1582,19 @@ final class Browser: NSObject {
             WKWebsiteDataTypeMemoryCache,
             WKWebsiteDataTypeOfflineWebApplicationCache,
         ]
-        for store in Spaces.spaceStores() {
-            store.removeData(ofTypes: types, modifiedSince: .distantPast) {}
+        let stores = Spaces.spaceStores()
+        var left = stores.count
+        guard !stores.isEmpty else {
+            announce("Cache cleared")
+            return
         }
-        announce("Cache cleared")
+        for store in stores {
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
+                guard let self else { return }
+                left -= 1
+                if left == 0 { announce("Cache cleared") }
+            }
+        }
     }
 
     enum Clearing: String, CaseIterable {
@@ -1584,9 +1620,9 @@ final class Browser: NSObject {
 
         var detail: String {
             switch self {
-            case .history: "Every address you have been to, in every space, is removed from this Mac, with the text kept from those pages, the sites' icons, the searches learned from sites, the list of files you gave to sites, and the video speeds and darkened pages kept for sites. Open tabs, bookmarks, sign-ins and the downloads list stay. This can't be undone."
-            case .sites: "Cookies, sign-ins and everything sites keep on this Mac are removed from every space, so you are signed out everywhere. History, tabs and bookmarks stay. This can't be undone."
-            case .cache: "The copies of pages and images kept to draw sites faster are removed from every space. Sign-ins, cookies, history and tabs stay."
+            case .history: "Every address you have been to, in every space, is removed from this Mac, with the text kept from those pages, the sites' icons, the searches learned from sites, the list of files you gave to sites, and the video speeds and darkened pages kept for sites, and agent activity and command counts. Open tabs, bookmarks, sign-ins and the downloads list stay. This can't be undone."
+            case .sites: "Cookies, sign-ins and everything sites keep on this Mac are removed from every space, so you are signed out everywhere. History, tabs and bookmarks stay, but agent activity and command counts are cleared too. This can't be undone."
+            case .cache: "The copies of pages and images kept to draw sites faster are removed from every space. Sign-ins, cookies, history and tabs stay, but agent activity and command counts are cleared too."
             }
         }
 
@@ -1611,11 +1647,12 @@ final class Browser: NSObject {
         case .sites: clearSites()
         case .cache: clearCache()
         }
+        if what == .history, recallMode == .clearing { recallMode = .history }
     }
 
     func clearHistory() {
         DownloadTrace.forget()
-        history.forget()
+        history.forget { [weak self] in self?.announce("History cleared") }
         // The sites' icons are a list of where you have been, too, and so
         // are the searches learned from sites visited (SiteSearch.swift).
         Favicons.shared.forgetAll()
@@ -1625,7 +1662,17 @@ final class Browser: NSObject {
         forgetVideoTraces()
         Uploads.shared.forgetAll()
         Dusk.shared.forgetSites()
-        announce("History cleared")
+        for browser in Browsers.all { browser.forgetClosedRecovery() }
+        forgetClosedRecovery()
+        Browsers.forgetClosed()
+    }
+
+    private func forgetClosedRecovery() {
+        ghosts.removeAll()
+        closedGroups.removeAll()
+        undoSteps.removeAll()
+        undoScope = nil
+        offeredBatch = nil
     }
 
     func forgetVideoTraces(of host: String? = nil, since date: Date? = nil) {
@@ -1655,6 +1702,10 @@ final class Browser: NSObject {
     struct CaptureAsk: Equatable, Identifiable {
         let host: String
         let wants: String
+        var origin: String? = nil
+        var tabID: Tab.ID? = nil
+        var documentTurn: Int? = nil
+        var requestID: UUID = UUID()
         /// Location is also given for this once, and kept only when you say
         /// always; in a private tab it is never kept.
         var once = false
@@ -1667,7 +1718,7 @@ final class Browser: NSObject {
         /// When it came up. A page can time a click to land where Allow is
         /// about to be: the card takes none in its first half second.
         var shown = Date()
-        var id: String { host + wants }
+        var id: String { requestID.uuidString }
     }
 
     private(set) var asking: CaptureAsk?
@@ -1675,82 +1726,14 @@ final class Browser: NSObject {
     /// WebKit's screen-sharing answers: deny (0), screen (1), window (2).
     @ObservationIgnored private var decideDisplay: ((Int) -> Void)?
     @ObservationIgnored private weak var displayTab: Tab?
+    @ObservationIgnored private weak var captureTab: Tab?
+    @ObservationIgnored private weak var captureWebView: WKWebView?
+    @ObservationIgnored private var captureRequestID: UUID?
     @ObservationIgnored private var displayHeld: HeldQuestion?
     @ObservationIgnored private var displayRequest: UUID?
     private var permissionBusy: Bool { decide != nil || decideDisplay != nil }
     private(set) static var displayAnswered: Int?
     @ObservationIgnored private var askedAbout: [String] = []
-
-    func allowCapture() { answerCapture(.grant) }
-    func allowCaptureOnce() { answerCapture(.grant, keep: false) }
-    func denyCapture() { answerCapture(.deny) }
-
-    func shareScreen() { answerDisplay(1) }
-    func shareWindow() { answerDisplay(2) }
-    func denyShare() { answerDisplay(0) }
-
-    private func answerDisplay(_ decision: Int) {
-        guard decideDisplay != nil, let asking, asking.screen,
-              Date().timeIntervalSince(asking.shown) > 0.5 else { return }
-        finishDisplay(decision)
-    }
-
-    func cancelDisplay(for webView: WKWebView? = nil) {
-        guard webView == nil || displayTab?.built === webView else { return }
-        finishDisplay(0)
-    }
-
-    private func finishDisplay(_ decision: Int) {
-        guard let reply = decideDisplay else { return }
-        decideDisplay = nil
-        displayRequest = nil
-        if let tab = displayTab, let held = displayHeld {
-            heldDialogs[tab.id]?.removeAll { $0 === held }
-        }
-        displayHeld = nil
-        displayTab = nil
-        if asking?.screen == true { asking = nil }
-        // A test records the choice without ever opening the system picker.
-        if Store.testing { Browser.displayAnswered = decision }
-        reply(Store.testing ? 0 : decision)
-    }
-
-    /// A page or popup going away must settle its permission callback too,
-    /// the screen's included.
-    func cancelCapture() {
-        cancelDisplay()
-        let pending = decide
-        decide = nil
-        askedAbout = []
-        asking = nil
-        pending?(.deny)
-    }
-
-    private func answerCapture(_ decision: WKPermissionDecision, keep: Bool = true) {
-        guard let decide, let asking, Date().timeIntervalSince(asking.shown) > 0.5 else { return }
-        // Remembered per site, so a call you take every week asks once.
-        if keep { askedAbout.forEach { Store.settings.set(decision == .grant, forKey: "capture." + $0) } }
-        self.decide = nil
-        askedAbout = []
-        self.asking = nil
-        decide(decision)
-    }
-
-    /// Everything a site has been allowed or refused, for the day you want to
-    /// change your mind.
-    func forgetCaptureChoices() {
-        let notifying = Array(SiteNotifications.choices.keys)
-        defer { PageNotifications.forget(origins: notifying) }
-        for key in Store.settings.dictionaryRepresentation().keys
-        where key.hasPrefix("capture.") || key.hasPrefix(Grounded.prefix) {
-            Store.settings.removeObject(forKey: key)
-        }
-        VideoSpeed.forgetAll()
-        LocalNetworkGuard.shared.refitAll()
-        SiteNotifications.shared.changed()
-        VideoSpeedBook.shared.changed()
-        announce("Camera, microphone, location, notification and video speed choices forgotten")
-    }
 
     /// What was last answered to a page asking where you are, in a test run
     /// — which never goes on to ask the Mac: that would put macOS's own
@@ -2084,6 +2067,7 @@ final class Browser: NSObject {
     /// the Finder, and it stays long enough to be clicked.
     private(set) var announcedFile: URL?
     private(set) var announcedUndo: (@MainActor () -> Void)?
+    @ObservationIgnored private weak var accessibilityAnnouncementFocus: AnyObject?
     var linkNotice: LinkNotice?
     @ObservationIgnored var linkNoticeHush: NoticeClock?
     var newTabs: NewTabsNotice?
@@ -2121,6 +2105,10 @@ final class Browser: NSObject {
     }
 
     func announce(_ text: String, file: URL? = nil, undo: (@MainActor () -> Void)? = nil, kind: NoticeKind? = nil, seconds: TimeInterval? = nil) {
+        let speak = announcement != text
+        if announcement == nil, let focused = NSApp?.accessibilityFocusedUIElement {
+            accessibilityAnnouncementFocus = focused as AnyObject
+        }
         announcement = text
         announcedFile = file
         announcedUndo = undo
@@ -2128,34 +2116,63 @@ final class Browser: NSObject {
         let view = hush?.view
         hush?.cancel()
         let clock = NoticeClock(kind, window: { [weak self] in self?.window }, seconds: seconds) { [weak self] in
-            self?.announcement = nil
-            self?.announcedFile = nil
-            self?.announcedUndo = nil
+            self?.expireAnnouncement()
         }
         clock.view = view
         hush = clock
+        if speak, let window {
+            NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+                .announcement: text,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+        }
     }
 
-    var announcedKind: NoticeKind? { announcement == nil ? nil : hush?.kind }
+    var hasAnnouncementRecovery: Bool {
+        announcement == nil && (announcedUndo != nil || announcedFile != nil)
+    }
 
-    func dismissAnnounced() {
-        hush?.cancel()
+    var announcedKind: NoticeKind? {
+        if announcement == nil { return hasAnnouncementRecovery ? .action : nil }
+        return hush?.kind
+    }
+
+    private func expireAnnouncement() {
+        let keepRecovery = announcedUndo != nil || announcedFile != nil
+        announcement = nil
+        if !keepRecovery {
+            announcedFile = nil
+            announcedUndo = nil
+        }
+        guard let focus = accessibilityAnnouncementFocus else { return }
+        accessibilityAnnouncementFocus = nil
+        guard let window else { return }
+        NSAccessibility.post(element: window, notification: .layoutChanged, userInfo: [.uiElements: [focus]])
+    }
+
+    private func clearAnnouncement() {
         announcement = nil
         announcedFile = nil
         announcedUndo = nil
+        guard let focus = accessibilityAnnouncementFocus else { return }
+        accessibilityAnnouncementFocus = nil
+        guard let window else { return }
+        NSAccessibility.post(element: window, notification: .layoutChanged, userInfo: [.uiElements: [focus]])
+    }
+
+    func dismissAnnounced() {
+        hush?.cancel()
+        clearAnnouncement()
     }
 
     func undoAnnounced() {
         guard let undo = announcedUndo else { return }
         hush?.cancel()
-        announcement = nil
-        announcedFile = nil
-        announcedUndo = nil
+        clearAnnouncement()
         undo()
     }
 
-    /// The names extensions asked their downloads to be saved under.
-    @ObservationIgnored var namedDownloads: [URL: String] = [:]
+    @ObservationIgnored private var downloadSpaces: [ObjectIdentifier: UUID] = [:]
 
     /// Tabs you closed, newest last, so ⌘⇧T can put them back where they were
     /// and the History menu can offer them by name.
@@ -2236,6 +2253,7 @@ final class Browser: NSObject {
     @ObservationIgnored private(set) var hush: NoticeClock?
     @ObservationIgnored private var zoomShown = 100
     @ObservationIgnored private(set) var remembering = false
+    @ObservationIgnored private var dirtySessionSpaces: Set<UUID> = []
     /// Spaces (see Spaces.swift): every one, the one on screen, and the
     /// rows of tabs of the others.
     var spaces: [Space]
@@ -2423,6 +2441,16 @@ final class Browser: NSObject {
             }
             .store(in: &bag)
 
+        NotificationCenter.default.publisher(for: Disk.writeFailed)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, !keepsNothing, Browsers.front === self else { return }
+                let operation = note.userInfo?["operation"] as? String
+                let said = operation == "remove" ? "Broadway couldn't remove saved data. Try again." : "Broadway couldn't save changes. Try again."
+                announce(said, kind: .error)
+            }
+            .store(in: &bag)
+
         // So are the pins.
         NotificationCenter.default.publisher(for: Pins.changed)
             .sink { [weak self] note in
@@ -2491,6 +2519,127 @@ final class Browser: NSObject {
 }
 
 extension Browser {
+    func allowCapture() { answerCapture(.grant) }
+    func allowCaptureOnce() { answerCapture(.grant, keep: false) }
+    func denyCapture() { answerCapture(.deny) }
+
+    func shareScreen() { answerDisplay(1) }
+    func shareWindow() { answerDisplay(2) }
+    func denyShare() { answerDisplay(0) }
+
+    private func showCapture(_ ask: CaptureAsk, for tab: Tab, webView: WKWebView) {
+        captureTab = tab
+        captureWebView = webView
+        captureRequestID = ask.requestID
+        asking = ask
+    }
+
+    private var captureIsCurrent: Bool {
+        guard let ask = asking, let tab = captureTab, let webView = captureWebView,
+              let request = captureRequestID,
+              ask.requestID == request, ask.tabID == tab.id,
+              ask.documentTurn == tab.documentTurn,
+              tab.built === webView, anyTab(for: webView) === tab,
+              activeID == tab.id
+        else { return false }
+        return true
+    }
+
+    private func answerDisplay(_ decision: Int) {
+        guard decideDisplay != nil, let asking, asking.screen,
+              Date().timeIntervalSince(asking.shown) > 0.5 else { return }
+        guard let tab = displayTab, let webView = captureWebView,
+              let request = displayRequest, asking.requestID == request,
+              asking.tabID == tab.id, asking.documentTurn == tab.documentTurn,
+              tab.built === webView, anyTab(for: webView) === tab,
+              activeID == tab.id
+        else {
+            if decideDisplay != nil { cancelDisplay() }
+            return
+        }
+        finishDisplay(decision)
+    }
+
+    func cancelDisplay(for webView: WKWebView? = nil) {
+        guard webView == nil || displayTab?.built === webView || captureWebView === webView else { return }
+        finishDisplay(0)
+    }
+
+    private func finishDisplay(_ decision: Int) {
+        guard let reply = decideDisplay else { return }
+        decideDisplay = nil
+        displayRequest = nil
+        if let tab = displayTab, let held = displayHeld {
+            heldDialogs[tab.id]?.removeAll { $0 === held }
+        }
+        displayHeld = nil
+        displayTab = nil
+        captureTab = nil
+        captureWebView = nil
+        captureRequestID = nil
+        if asking?.screen == true { asking = nil }
+        // A test records the choice without ever opening the system picker.
+        if Store.testing { Browser.displayAnswered = decision }
+        reply(Store.testing ? 0 : decision)
+    }
+
+    /// A page or popup going away must settle its permission callback too,
+    /// the screen's included.
+    func cancelCapture() {
+        cancelDisplay()
+        let pending = decide
+        decide = nil
+        askedAbout = []
+        captureTab = nil
+        captureWebView = nil
+        captureRequestID = nil
+        asking = nil
+        pending?(.deny)
+    }
+
+    func cancelCapture(for webView: WKWebView) {
+        cancelHeldDialogs(for: webView)
+        cancelDisplay(for: webView)
+        guard captureWebView === webView else { return }
+        cancelCapture()
+    }
+
+    private func answerCapture(_ decision: WKPermissionDecision, keep: Bool = true) {
+        guard let decide, let asking, Date().timeIntervalSince(asking.shown) > 0.5 else { return }
+        guard captureIsCurrent else {
+            cancelCapture()
+            return
+        }
+        // Remembered per site, so a call you take every week asks once.
+        if !keep || (askedAbout.isEmpty && !asking.mac && asking.reach.isEmpty) {
+            captureTab?.recordPermission(asking.wants, allowed: decision == .grant, hook: false)
+        }
+        if keep { askedAbout.forEach { Store.settings.set(decision == .grant, forKey: "capture." + $0) } }
+        self.decide = nil
+        askedAbout = []
+        captureTab = nil
+        captureWebView = nil
+        captureRequestID = nil
+        self.asking = nil
+        decide(decision)
+    }
+
+    /// Everything a site has been allowed or refused, for the day you want to
+    /// change your mind.
+    func forgetCaptureChoices() {
+        let notifying = Array(SiteNotifications.choices.keys)
+        defer { PageNotifications.forget(origins: notifying) }
+        for key in Store.settings.dictionaryRepresentation().keys
+        where key.hasPrefix("capture.") || key.hasPrefix(Grounded.prefix) {
+            Store.settings.removeObject(forKey: key)
+        }
+        VideoSpeed.forgetAll()
+        LocalNetworkGuard.shared.refitAll()
+        SiteNotifications.shared.changed()
+        VideoSpeedBook.shared.changed()
+        announce("Camera, microphone, location, notification and video speed choices forgotten")
+    }
+
     /// The floating video's buttons answer the window whose video it is:
     /// set as it comes out of one (see lift).
     var floatingTab: Tab? {
@@ -2498,6 +2647,10 @@ extension Browser {
     }
 
     private func ownFloater() {
+        floater.onReturnLabel = { [weak self] in
+            guard let self, let tab = self.floatingTab else { return "Back to Tab" }
+            return self.floatingDestination(for: tab)
+        }
         floater.onReturn = { [weak self] in
             guard let self else { return }
             // The window closes first, and unconditionally. Hanging that on
@@ -2580,10 +2733,12 @@ extension Browser {
         if NSApp.isHidden, Extensions.shared.starting {
             Extensions.shared.whenStarted(within: 1.5) { [weak self] in
                 guard let self else { return }
-                for tab in self.tabs where self.visibleTabIDs.contains(tab.id) { _ = tab.wake() }
+                let visible = self.visibleTabIDs
+                for tab in self.tabs where visible.contains(tab.id) { _ = tab.wake() }
             }
         } else {
-            for tab in tabs where visibleTabIDs.contains(tab.id) { _ = tab.wake() }
+            let visible = visibleTabIDs
+            for tab in tabs where visible.contains(tab.id) { _ = tab.wake() }
         }
     }
 
@@ -2766,6 +2921,7 @@ extension Browser {
         }
         writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: now)
         SessionStates.keep(tabs, space: spaceID, from: self, now: now)
+        writeDirtySessions(now: now)
     }
 
     // MARK: - pins, the same in every window
@@ -3192,12 +3348,14 @@ extension Browser {
         for tab in tabs + parkedTabs { tab.close() }
         Bench.shared.closeEmptyRoom()
         parked = [:]
+        dirtySessionSpaces.removeAll()
         splits = []
         tabs = []
     }
 
     private func session(_ tabs: [Tab], active id: Tab.ID?, groups: [TabGroup]? = nil, splits: [TabSplit] = []) -> Session.Shape {
         var entries: [Session.Entry] = []
+        let visible = visibleTabIDs
         // A row with nothing in front — a space not yet gone to since a fresh
         // start — stays that way in its file, rather than its first tab (a
         // pin) coming to the front next time.
@@ -3213,7 +3371,7 @@ extension Browser {
                 pinID: tab.pin == nil ? nil : tab.pinID,
                 // A page on screen is being looked at now, not when it was
                 // arrived at: quitting on it is leaving it.
-                touched: visibleTabIDs.contains(tab.id) ? Date() : tab.touched,
+                touched: visible.contains(tab.id) ? Date() : tab.touched,
                 letGo: tab.pin == nil ? tab.letGo : nil,
                 muted: tab.muted,
                 trim: tab.trimWords,
@@ -3261,13 +3419,33 @@ extension Browser {
     /// only place a space off screen keeps them: written without them, the
     /// space would lose every group it had.
     func writeSession(now: Bool, space: UUID, row: Parked) {
+        dirtySessionSpaces.remove(space)
         let groups = row.groups ?? readRow(space).groups
         writeRow(space, session(row.tabs, active: row.active, groups: groups, splits: row.splits), now: now)
         guard !keepsNothing else { return }
         SessionStates.keep(row.tabs, space: space, from: self, now: now)
     }
 
-    func rememberSession() {
+    private func writeDirtySessions(now: Bool) {
+        guard !dirtySessionSpaces.isEmpty else { return }
+        let dirty = dirtySessionSpaces
+        dirtySessionSpaces.removeAll()
+        for space in dirty {
+            guard let row = parked[space] else { continue }
+            writeSession(now: now, space: space, row: row)
+        }
+    }
+
+    private func sessionSpace(of tab: Tab) -> UUID? {
+        if tabs.contains(where: { $0 === tab }) { return spaceID }
+        return parked.first { $0.value.tabs.contains { $0 === tab } }?.key
+    }
+
+    func rememberSession(for tab: Tab? = nil) {
+        if let tab {
+            guard let space = sessionSpace(of: tab) else { return }
+            if space != spaceID { dirtySessionSpaces.insert(space) }
+        }
         guard !remembering else { return }
         remembering = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -3281,9 +3459,9 @@ extension Browser {
     /// stops waiting: this writes straight to disk, on the thread asking to
     /// quit, before there is a process left to finish the wait on its behalf.
     func flushSession() {
-        writeSession(now: true)
         guard !keepsNothing else { return }
-        for (space, row) in parked { SessionStates.keep(row.tabs, space: space, from: self, now: true) }
+        dirtySessionSpaces.formUnion(parked.keys)
+        writeSession(now: true)
     }
 
     // MARK: - tabs
@@ -4424,7 +4602,7 @@ extension Browser {
         else { return false }
         let mark = quietly ? nil : beginStep("Move to Space", carrying: [tab.id], to: id)
         defer { endStep(mark) }
-        if let web = tab.built { cancelDisplay(for: web) }
+        if let web = tab.built { cancelCapture(for: web) }
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         detachSplit(tab)
 
@@ -4542,8 +4720,13 @@ extension Browser {
     func handQuestions(of moved: [Tab], to destination: Browser) {
         for tab in moved {
             guard let held = heldDialogs.removeValue(forKey: tab.id), !held.isEmpty else { continue }
+            held.forEach { $0.move(to: destination) }
             if destination.activeID == tab.id {
-                DispatchQueue.main.async { held.forEach { $0.present() } }
+                DispatchQueue.main.async { [weak destination] in
+                    for question in held {
+                        if destination?.activeID == tab.id { question.present() } else { question.dismiss() }
+                    }
+                }
             } else {
                 destination.heldDialogs[tab.id, default: []] += held
             }
@@ -4553,7 +4736,7 @@ extension Browser {
     /// Out of this row, not closed: it is on its way to another window.
     func detach(_ tab: Tab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        if let web = tab.built { cancelDisplay(for: web) }
+        if let web = tab.built { cancelCapture(for: web) }
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         detachSplit(tab)
         if floating == tab.id { land() }
@@ -6408,6 +6591,9 @@ extension Browser {
         wireBack(tab)
         tab.knowsTitle = { [weak self] url in self?.knownTitle(for: url) }
         tab.wantsDownloads = { [weak self] in self?.showDownloads() }
+        tab.onSessionChanged = { [weak self, weak tab] in
+            if let tab { self?.rememberSession(for: tab) }
+        }
         // With two pages up, the keys going to the other one — Tab walked
         // past the last field of this one — make it the focused page, so the
         // outline, ⌘L and the site card follow what is being typed into.
@@ -6513,13 +6699,20 @@ extension Browser {
         // entry that only ever holds an address is half a memory.
         // Anywhere a tab lands is worth remembering for next launch.
         tab.watchers = [
-            kitObserve(initial: false, { [weak tab] in tab?.address }) { [weak self] _ in self?.rememberSession() },
-            kitObserve(initial: false, { [weak tab] in tab?.muted }) { [weak self] _ in self?.rememberSession() },
+            kitObserve(initial: false, { [weak tab] in tab?.address }) { [weak self, weak tab] _ in
+                if let tab { self?.rememberSession(for: tab) }
+            },
+            kitObserve(initial: false, { [weak tab] in tab?.muted }) { [weak self, weak tab] _ in
+                if let tab { self?.rememberSession(for: tab) }
+            },
             kitObserve(initial: false, { [weak tab] in tab?.address }) { [weak self, weak tab] _ in
                 if let tab { self?.noteMeetingPage(tab) }
             },
             kitObserve(initial: false, { [weak tab] in tab?.title ?? "" }) { [weak self, weak tab] title in
-                if let tab { self?.noteMeetingPage(tab) }
+                if let tab {
+                    self?.rememberSession(for: tab)
+                    self?.noteMeetingPage(tab)
+                }
                 // A translated title is the page's in your words, not its own:
                 // history keeps the page's (Translate.swift).
                 guard let tab, !tab.shy, !tab.agent, tab.translator == nil, let url = tab.address else { return }
@@ -7481,7 +7674,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         let choosingPage = anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
         if let tab = choosingPage, fileChoice?.tabID == tab.id { fileChoice?.cancel() }
-        cancelDisplay(for: webView)
+        cancelCapture(for: webView)
         guard let navigation else { return }
         tab(for: webView)?.began(asked: navigation === (webView as? PageView)?.started)
         tab(for: webView)?.extensionReturn.started(navigation, at: webView.url)
@@ -7944,6 +8137,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if !downloading.contains(where: { $0 === download }) { downloading.append(download) }
         if isPrivate { unlisted.insert(ObjectIdentifier(download)) }
         else { unlisted.remove(ObjectIdentifier(download)) }
+        if let space = entry?.sourceSpaceID ?? webView.flatMap(anyTab(for:)).flatMap(spaceOf) {
+            downloadSpaces[ObjectIdentifier(download)] = space
+        }
         guard fetches.start(
             download,
             owner: self,
@@ -7985,7 +8181,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// for: numbered afresh, " 2" and on, past whatever is there now, the
     /// last attempt's half-written file let go first.
     func retryDownload(_ entry: FetchEntry) {
-        let folder = entry.destination?.deletingLastPathComponent() ?? downloadsFolder
+        let folder = entry.destination?.deletingLastPathComponent() ?? entry.sourceSpaceID.map { downloadsFolder(in: $0) } ?? downloadsFolder
         guard let operation = fetches.beginRetry(entry, destination: { DownloadPlace.free(entry.retryName, in: folder) }),
               let request = operation.request else { return }
         operation.webView.startDownload(using: request) { download in
@@ -8045,6 +8241,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         SiteFileAsk.shared.downloadEnded(download)
         downloading.removeAll { $0 === download }
         unlisted.remove(ObjectIdentifier(download))
+        downloadSpaces.removeValue(forKey: ObjectIdentifier(download))
+        _ = ExtensionShims.takeIntent(for: download)
     }
 
     private func finderCancelled(_ download: WKDownload) {
@@ -8095,22 +8293,37 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             host = origin.host.isEmpty ? (tab(for: webView)?.address?.host() ?? "This page") : origin.host
             site = origin.host.isEmpty ? host : Browser.origin(origin.protocol, origin.host, origin.port)
         }
-        let shy = tab(for: webView).map { $0.shy || !webView.configuration.websiteDataStore.isPersistent } ?? false
+        guard let owner = anyTab(for: webView) else { return decisionHandler(.deny) }
+        let documentTurn = owner.documentTurn
+        let requestID = UUID()
+        let shy = owner.shy || !webView.configuration.websiteDataStore.isPersistent
         let known = Browser.captureAnswer(type, site: site) { shy ? nil : Store.settings.object(forKey: "capture." + $0) as? Bool }
         if let decided = known.decision {
             decisionHandler(decided ? .grant : .deny)
             return
         }
         let unanswered = known.unanswered
-        HookAsk.permission(site: site, wants: HookAsk.wants(type), tab: tab(for: webView), in: self, asker: asker.protocol) { [weak self, weak webView] hooked in
-            if let hooked { return decisionHandler(hooked ? .grant : .deny) }
-            guard let self, let webView else { return decisionHandler(.deny) }
+        HookAsk.permission(site: site, wants: HookAsk.wants(type), tab: owner, in: self, asker: asker.protocol) { [weak self, weak webView] hooked in
+            guard let self, let webView,
+                  let current = self.anyTab(for: webView), current === owner,
+                  current.documentTurn == documentTurn
+            else { return decisionHandler(.deny) }
+            if let hooked {
+                owner.recordPermission(Browser.name(for: type), allowed: hooked, hook: true)
+                return decisionHandler(hooked ? .grant : .deny)
+            }
             ask(from: webView, show: { [weak self] in
-                guard let self else { return decisionHandler(.deny) }
+                guard let self,
+                      let current = self.anyTab(for: webView), current === owner,
+                      current.documentTurn == documentTurn
+                else { return decisionHandler(.deny) }
                 guard !permissionBusy else { return decisionHandler(.deny) }
                 decide = decisionHandler
                 askedAbout = shy ? [] : unanswered.map { "\(site)|\($0.rawValue)" }
-                asking = CaptureAsk(host: host, wants: Browser.name(for: unanswered.count == 2 ? .cameraAndMicrophone : unanswered.first ?? type))
+                showCapture(CaptureAsk(host: host,
+                                       wants: Browser.name(for: unanswered.count == 2 ? .cameraAndMicrophone : unanswered.first ?? type),
+                                       origin: site, tabID: owner.id, documentTurn: documentTurn,
+                                       requestID: requestID), for: owner, webView: webView)
             }, drop: { decisionHandler(.deny) })
         }
     }
@@ -8135,15 +8348,22 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let request = UUID()
         displayRequest = request
         displayTab = tab
+        captureTab = tab
+        captureWebView = webView
+        captureRequestID = request
         decideDisplay = decisionHandler
+        let documentTurn = tab.documentTurn
         let asker = frame.securityOrigin
         let host = origin.host.isEmpty ? (tab.address?.host() ?? "This page") : origin.host
         let named = Browser.extensionScheme(asker.protocol) ? Browser.extensionName(asker.host) : host
         // Recheck ownership when a background tab's question is shown.
         displayHeld = ask(from: webView, show: { [weak self, weak webView] in
             guard let self, displayRequest == request else { return }
-            guard let webView, activeID == tab.id, tab.built === webView else { return cancelDisplay() }
-            asking = CaptureAsk(host: named, wants: "screen", screen: true, sound: systemAudio)
+            guard let webView, activeID == tab.id, tab.built === webView,
+                  tab.documentTurn == documentTurn else { return cancelDisplay() }
+            showCapture(CaptureAsk(host: named, wants: "screen", origin: tab.pageAddress?.absoluteString,
+                                   tabID: tab.id, documentTurn: documentTurn, requestID: request,
+                                   screen: true, sound: systemAudio), for: tab, webView: webView)
         }, drop: { [weak self] in
             guard let self, displayRequest == request else { return }
             cancelDisplay()
@@ -8197,14 +8417,24 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if !tab.shy, let remembered = Store.settings.object(forKey: "capture." + key) as? Bool {
             return give(remembered ? .grant : .deny)
         }
+        let documentTurn = tab.documentTurn
+        let requestID = UUID()
         HookAsk.permission(site: site, wants: ["location"], tab: tab, in: self, asker: origin.protocol) { [weak self] hooked in
-            if let hooked { return give(hooked ? .grant : .deny) }
-            guard let self, tab.id == activeID else { return give(.deny) }
+            guard let self, self.anyTab(for: webView) === tab,
+                  tab.built === webView, tab.documentTurn == documentTurn,
+                  tab.id == self.activeID
+            else { return give(.deny) }
+            if let hooked {
+                tab.recordPermission("Location", allowed: hooked, hook: true)
+                return give(hooked ? .grant : .deny)
+            }
             guard !permissionBusy else { return give(.deny) }
             decide = give
             askedAbout = tab.shy ? [] : [key]
             let named = Browser.extensionScheme(origin.protocol) ? Browser.extensionName(origin.host) : origin.host
-            asking = CaptureAsk(host: named, wants: "location", once: true, keeps: !tab.shy)
+            showCapture(CaptureAsk(host: named, wants: "location", origin: site,
+                                   tabID: tab.id, documentTurn: documentTurn, requestID: requestID,
+                                   once: true, keeps: !tab.shy), for: tab, webView: webView)
         }
     }
 
@@ -8221,14 +8451,21 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
               Browser.origin(scheme, host, page.port ?? 0) == site
         else { return decisionHandler(false) }
         if let remembered = SiteNotifications.choices[site] { return decisionHandler(remembered) }
+        let documentTurn = tab.documentTurn
+        let requestID = UUID()
         HookAsk.permission(site: site, wants: ["notifications"], tab: tab, in: self, asker: origin.protocol) { [weak self, weak webView] hooked in
+            guard let self, let webView, self.anyTab(for: webView) === tab,
+                  tab.built === webView, tab.documentTurn == documentTurn
+            else { return decisionHandler(false) }
             if let hooked {
+                tab.recordPermission("Notifications", allowed: hooked, hook: true)
                 if hooked { SiteNotifications.shared.authorize() }
                 return decisionHandler(hooked)
             }
-            guard let self, let webView else { return decisionHandler(false) }
             ask(from: webView, show: { [weak self] in
-                guard let self else { return decisionHandler(false) }
+                guard let self, self.anyTab(for: webView) === tab,
+                      tab.built === webView, tab.documentTurn == documentTurn
+                else { return decisionHandler(false) }
                 guard !permissionBusy else { return decisionHandler(false) }
                 decide = { decision in
                     if decision == .grant { SiteNotifications.shared.authorize() }
@@ -8236,7 +8473,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                     SiteNotifications.shared.changed()
                 }
                 askedAbout = ["\(site)|notifications"]
-                asking = CaptureAsk(host: origin.host, wants: "notifications")
+                showCapture(CaptureAsk(host: origin.host, wants: "notifications", origin: site,
+                                       tabID: tab.id, documentTurn: documentTurn, requestID: requestID),
+                            for: tab, webView: webView)
             }, drop: { decisionHandler(false) })
         }
     }
@@ -8267,8 +8506,12 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         guard let page, let site = LocalNetwork.origin(page) else { return then(false) }
         let shy = tab.shy || !webView.configuration.websiteDataStore.isPersistent
         let id = tab.id
+        let documentTurn = tab.documentTurn
+        let requestID = UUID()
         ask(from: webView, show: { [weak self] in
-            guard let self, !permissionBusy else { return then(false) }
+            guard let self, self.anyTab(for: webView) === tab,
+                  tab.built === webView, tab.documentTurn == documentTurn,
+                  !permissionBusy else { return then(false) }
             decide = { decision in
                 let allowed = decision == .grant
                 if shy {
@@ -8280,8 +8523,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 then(allowed)
             }
             askedAbout = shy ? [] : ["\(site)|\(LocalNetwork.kind)"]
-            asking = CaptureAsk(host: page.host(percentEncoded: false) ?? site, wants: LocalNetwork.kind,
-                                reach: LocalNetwork.shown(target), mac: LocalNetwork.reach(target) == .loopback)
+            showCapture(CaptureAsk(host: page.host(percentEncoded: false) ?? site, wants: LocalNetwork.kind,
+                                   origin: site, tabID: tab.id, documentTurn: documentTurn, requestID: requestID,
+                                   reach: LocalNetwork.shown(target), mac: LocalNetwork.reach(target) == .loopback),
+                        for: tab, webView: webView)
         }, drop: { then(false) })
     }
 
@@ -8414,9 +8659,12 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A site's home page that says where its search is (OpenSearch):
         // with Search a site on, it joins the list (see SiteSearch.learn).
         if prefs.searchesSites, url.scheme == "https", url.path.isEmpty || url.path == "/" {
+            let searchTurn = SiteSearch.generation
             webView.evaluateInSearch(SiteSearch.lookup) { value in
                 guard let text = value as? String, let description = URL(string: text) else { return }
-                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description) }
+                MainActor.assumeIsolated {
+                    if SiteSearch.generation == searchTurn { SiteSearch.learn(from: url, description: description) }
+                }
             }
         }
     }
@@ -8467,6 +8715,16 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 // MARK: - keeping files
 
 extension Browser: WKDownloadDelegate {
+    private func downloadFolder(for download: WKDownload? = nil, webView: WKWebView? = nil) -> URL {
+        if let download, let space = downloadSpaces[ObjectIdentifier(download)] {
+            return downloadsFolder(in: space)
+        }
+        if let tab = (webView ?? download?.webView).flatMap(anyTab(for:)), let space = spaceOf(tab) {
+            return downloadsFolder(in: space)
+        }
+        return downloadsFolder
+    }
+
     func download(
         _ download: WKDownload,
         decideDestinationUsing response: URLResponse,
@@ -8486,7 +8744,7 @@ extension Browser: WKDownloadDelegate {
         }
         if fetches.destination(for: download) == nil,
            gateSiteFile(download, response: response,
-                        name: Browser.fileName(response.url.flatMap { namedDownloads[$0] } ?? suggestedFilename),
+                        name: Browser.fileName(suggestedFilename),
                         agent: AgentDownloadWatch.watches(download),
                         then: { [weak self] in
                             guard let self else { return completionHandler(nil) }
@@ -8499,7 +8757,8 @@ extension Browser: WKDownloadDelegate {
                         }) {
             return
         }
-        let asked = response.url.flatMap { namedDownloads.removeValue(forKey: $0) }
+        let intent = ExtensionShims.intent(for: download)
+        let asked = intent?.name
         let chosen = fetches.destination(for: download)
         let name = Browser.fileName(asked ?? suggestedFilename)
         let agent = AgentDownloadWatch.folder(for: download, in: self, type: response.mimeType)
@@ -8511,7 +8770,7 @@ extension Browser: WKDownloadDelegate {
             }
             return
         }
-        let folder = chosen?.deletingLastPathComponent() ?? agent ?? downloadsFolder
+        let folder = chosen?.deletingLastPathComponent() ?? agent ?? downloadFolder(for: download)
         let wanted = chosen?.lastPathComponent ?? name
         Task { @MainActor [weak self] in
             let found = await DownloadPlace.find(wanted, in: folder, numbered: chosen == nil, seconds: DownloadPlace.patience)
@@ -8533,6 +8792,7 @@ extension Browser: WKDownloadDelegate {
             return
         }
         fetches.going(download, to: file, cancel: finderCancellation(for: download))
+        fetches.entry(for: download)?.held = held
         if chosen == nil { fetches.entry(for: download)?.retryName = asked ? file.lastPathComponent : name }
         AgentDownloadWatch.placed(download, at: file)
         completionHandler(file)
@@ -8543,6 +8803,9 @@ extension Browser: WKDownloadDelegate {
         let entry = fetches.entry(for: download)
         let source = download.originalRequest?.url ?? entry?.request?.url
         let file = download.progress.fileURL ?? entry?.destination
+        let intent = ExtensionShims.takeIntent(for: download)
+        let space = downloadSpaces[ObjectIdentifier(download)]
+        let held = entry?.held ?? false
         let listed = !unlisted.contains(ObjectIdentifier(download))
         DownloadTrace.note("finished", ["file": file?.path ?? "", "listed": String(listed)], private: tracesPrivately(download))
         AgentDownloadWatch.finished(download, at: file)
@@ -8563,12 +8826,11 @@ extension Browser: WKDownloadDelegate {
             announce("Saved \(file.lastPathComponent)")
             return
         }
-        if let asked = source,
-           let id = ExtensionShims.askedDownloads.removeValue(forKey: asked) {
-            ExtensionShims.ownDownloads[id, default: []].insert(file.path)
-            if let number = ExtensionShims.askedNumbers.removeValue(forKey: asked) { loot.promise(number, for: file.path) }
+        if let intent {
+            ExtensionShims.ownDownloads[intent.extensionID, default: []].insert(file.path)
+            loot.promise(intent.number, for: file.path)
         }
-        saved(file, from: source)
+        saved(file, from: source, space: space, held: held)
         HookDownloads.finished(download, file: file, source: source, in: self)
     }
 
@@ -8586,40 +8848,43 @@ extension Browser: WKDownloadDelegate {
     ) {
         guard let data else { return }
         let name = Browser.fileName(suggestedFilename ?? "")
-        if prefs.asksWhereToSave, anyTab(for: webView).map({ $0.agentHere && !$0.driving }) != true {
-            SaveAsk.shared.ask(name, from: webView, in: self) { [weak self, weak webView] file in
-                guard let self, let webView, let file else { return }
-                self.keepData(data, at: file, webView: webView, originatingURL: originatingURL)
+        let owner = anyTab(for: webView)
+        let space = owner.flatMap(spaceOf)
+        let isPrivate = owner?.shy == true || !webView.configuration.websiteDataStore.isPersistent
+        if prefs.asksWhereToSave, owner.map({ $0.agentHere && !$0.driving }) != true {
+            SaveAsk.shared.ask(name, from: webView, in: self) { [weak self] file in
+                guard let self, let file else { return }
+                self.keepData(data, at: file, space: space, isPrivate: isPrivate, originatingURL: originatingURL)
             }
             return
         }
-        let folder = downloadsFolder
-        Task { @MainActor [weak self, weak webView] in
+        let folder = downloadFolder(webView: webView)
+        Task { @MainActor [weak self] in
             let found = await DownloadPlace.find(name, in: folder, numbered: true, seconds: DownloadPlace.patience)
-            guard let self, let webView else { return }
-            self.keepData(data, at: found.file, webView: webView, originatingURL: originatingURL)
+            guard let self else { return }
+            self.keepData(data, at: found.file, numbered: true, held: found.held, space: space, isPrivate: isPrivate, originatingURL: originatingURL)
         }
     }
 
-    private func keepData(_ data: Data, at file: URL, webView: WKWebView, originatingURL: URL?) {
-        Task { @MainActor [weak self, weak webView] in
-            let wrote = await DownloadPlace.write(data, to: file, seconds: DownloadPlace.patience)
-            guard let self, let webView else { return }
-            self.keptData(wrote, at: file, webView: webView, originatingURL: originatingURL)
+    private func keepData(_ data: Data, at file: URL, numbered: Bool = false, held: Bool = false, space: UUID?, isPrivate: Bool, originatingURL: URL?) {
+        Task { @MainActor [weak self] in
+            let committed = await DownloadPlace.commit(data, to: file, numbered: numbered, seconds: DownloadPlace.patience)
+            guard let self else { return }
+            self.keptData(committed, held: held, space: space, isPrivate: isPrivate, originatingURL: originatingURL)
         }
     }
 
-    private func keptData(_ wrote: Bool, at file: URL, webView: WKWebView, originatingURL: URL?) {
+    private func keptData(_ file: URL?, held: Bool, space: UUID?, isPrivate: Bool, originatingURL: URL?) {
         do {
-            guard wrote else { throw CocoaError(.fileWriteUnknown) }
-            if anyTab(for: webView)?.shy == true || !webView.configuration.websiteDataStore.isPersistent {
+            guard let file else { throw CocoaError(.fileWriteUnknown) }
+            if isPrivate {
                 if !shut {
                     privateFileDownloads.removeAll { $0.path == file.path }
                     privateFileDownloads.insert(Keep(name: file.lastPathComponent, from: originatingURL?.host() ?? "", path: file.path, date: Date()), at: 0)
                 }
                 announce("Saved \(file.lastPathComponent)")
             } else {
-                saved(file, from: originatingURL)
+                saved(file, from: originatingURL, space: space, held: held)
             }
         } catch {
             announce("That download didn't finish", kind: .error)
@@ -8663,9 +8928,28 @@ extension Browser: WKDownloadDelegate {
         return ["", ".", "..", "/"].contains(last) ? "download" : last
     }
 
-    private func saved(_ file: URL, from source: URL?) {
-        loot.add(Keep(name: file.lastPathComponent, from: source?.host() ?? "", path: file.path, date: Date()))
+    private func saved(_ file: URL, from source: URL?, space: UUID? = nil, held: Bool = false) {
+        let name = space.flatMap { id in spaces.first { $0.id == id }?.name }
+        loot.add(Keep(name: file.lastPathComponent, from: source?.host() ?? "", path: file.path, date: Date(), space: name, held: held, spaceID: space))
         announce("Saved \(file.lastPathComponent)", file: file)
+    }
+
+    func moveDownload(_ keep: Keep) {
+        guard keep.held == true else { return }
+        let folder = keep.spaceID.map { downloadsFolder(in: $0) } ?? prefs.downloads
+        Task {
+            let moved = await Task.detached(priority: .userInitiated) { () -> URL? in
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    let target = DownloadPlace.free(keep.name, in: folder)
+                    try FileManager.default.moveItem(at: keep.url, to: target)
+                    return target
+                } catch { return nil }
+            }.value
+            guard let moved else { return announce("That file couldn't be moved", kind: .error) }
+            loot.move(keep, to: moved)
+            announce("Moved \(moved.lastPathComponent)", file: moved)
+        }
     }
 
     func download(
@@ -8676,7 +8960,7 @@ extension Browser: WKDownloadDelegate {
         DownloadTrace.error("failed", error, ["url": download.originalRequest?.url?.absoluteString ?? ""], private: tracesPrivately(download))
         if speculating.removeValue(forKey: ObjectIdentifier(download)) != nil { return }
         AgentDownloadWatch.failed(download, error.localizedDescription)
-        if let asked = download.originalRequest?.url { ExtensionShims.askedNumbers[asked] = nil }
+        _ = ExtensionShims.takeIntent(for: download)
         guard let ended = fetches.fail(download, error: error, resumeData: resumeData) else { return }
         ended.owner.relinquish(download)
         if ended.announceFailure { announce("That download didn't finish", kind: .error) }
@@ -8867,6 +9151,7 @@ extension Browser {
         let bookmarks: Int
         let already: Int
         let places: Int
+        let placesAlready: Int
         let kept: Int
         let skipped: Int
         let cancelled: Bool
@@ -8878,7 +9163,7 @@ extension Browser {
 
     @discardableResult
     func takeFile(_ url: URL) async -> FileTake {
-        guard !Browser.fileImportTerminating, fileImport == nil else { return FileTake(said: "An import is already running", bookmarks: 0, already: 0, places: 0, kept: 0, skipped: 0, cancelled: false) }
+        guard !Browser.fileImportTerminating, fileImport == nil else { return FileTake(said: "An import is already running", bookmarks: 0, already: 0, places: 0, placesAlready: 0, kept: 0, skipped: 0, cancelled: false) }
         let id = UUID()
         fileImport = FileImportJob(id: id, filename: url.lastPathComponent, message: "Reading…")
         let control = ImportFile.Control { [weak self] progress in
@@ -8895,9 +9180,10 @@ extension Browser {
             Browser.activeFileImports[id] = nil
             if fileImport?.id == id { fileImport = nil; fileImportControl = nil }
         }
-        var added = 0, already = 0, places = 0, kept = 0, skipped = 0
+        var added = 0, already = 0, places = 0, placesAlready = 0, processedPlaces = 0, kept = 0, skipped = 0
         var failed = false
         var mergedBookmarks = false
+        var hadPasswords = url.pathExtension.lowercased() == "csv"
         do {
             let found: ImportFile.Found = try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -8905,6 +9191,7 @@ extension Browser {
                     catch { continuation.resume(throwing: error) }
                 }
             }
+            hadPasswords = !found.passwords.isEmpty
             try control.checkCancellation()
             let name = found.fromSafari ? "Safari" : url.deletingPathExtension().lastPathComponent
             if !found.bookmarks.isEmpty {
@@ -8924,14 +9211,18 @@ extension Browser {
                     guard !control.isCancelled else { break }
                     let end = min(batch + 200, found.places.count)
                     for place in found.places[batch..<end] {
-                        history.take(place.url, title: place.title, count: place.count, last: place.last)
-                        places += 1
+                        switch history.take(place.url, title: place.title, count: place.count, last: place.last) {
+                        case true?: places += 1
+                        case false?: placesAlready += 1
+                        case nil: break
+                        }
+                        processedPlaces += 1
                     }
-                    fileImport?.completed = places
+                    fileImport?.completed = processedPlaces
                     fileImport?.total = found.places.count
                     await Task.yield()
                 }
-                if places > 0 { history.settle() }
+                if places > 0 || placesAlready > 0 { history.settle() }
             }
             if !found.passwords.isEmpty && !control.isCancelled {
                 fileImport?.message = "Saving passwords…"
@@ -8963,7 +9254,9 @@ extension Browser {
         if added > 0 || already > 0 {
             parts.append(already == 0 ? count(added, "bookmark", "bookmarks") : "\(count(added, "new bookmark", "new bookmarks")), \(already) already here")
         }
-        if places > 0 { parts.append(count(places, "place", "places")) }
+        if places > 0 || placesAlready > 0 {
+            parts.append(ImportModel.counted(places, already: placesAlready, "place"))
+        }
         if kept > 0 || skipped > 0 {
             parts.append(skipped == 0 ? count(kept, "password", "passwords") : "\(count(kept, "password", "passwords")), \(skipped) skipped")
         }
@@ -8973,7 +9266,7 @@ extension Browser {
         }
         else if failed { said = said.isEmpty ? "That file couldn't be read" : "Import stopped after " + said }
         else if said.isEmpty { said = mergedBookmarks ? "Bookmark folders imported" : "Nothing to bring in from that file" }
-        if kept > 0 { said = Browser.inTheClear(said, file: url) }
-        return FileTake(said: said, bookmarks: added, already: already, places: places, kept: kept, skipped: skipped, cancelled: control.isCancelled)
+        if hadPasswords { said = Browser.inTheClear(said, file: url) }
+        return FileTake(said: said, bookmarks: added, already: already, places: places, placesAlready: placesAlready, kept: kept, skipped: skipped, cancelled: control.isCancelled)
     }
 }

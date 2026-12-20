@@ -126,32 +126,80 @@ final class AgentWatchBox {
 @MainActor
 enum AgentFilePicker {
     private static var asked: [ObjectIdentifier: Date] = [:]
+    private static let lifetime: TimeInterval = 10 * 60
 
-    static func note(_ web: WKWebView) { asked[ObjectIdentifier(web)] = Date() }
+    private static func prune(now: Date = Date()) {
+        asked = asked.filter { now.timeIntervalSince($0.value) < lifetime }
+    }
+
+    static func note(_ web: WKWebView) {
+        prune()
+        asked[ObjectIdentifier(web)] = Date()
+    }
 
     static func take(_ web: WKWebView?, since: Date) -> Bool {
+        prune()
         guard let web, let when = asked[ObjectIdentifier(web)] else { return false }
         asked[ObjectIdentifier(web)] = nil
         return when >= since
+    }
+
+    static func forget(_ web: WKWebView?) {
+        prune()
+        if let web { asked[ObjectIdentifier(web)] = nil }
     }
 }
 
 @MainActor
 enum AgentDialogsSeen {
-    private static var told: [String: UUID] = [:]
+    private struct Entry {
+        var id: UUID
+        var at: Date
+    }
+
+    private static var told: [String: Entry] = [:]
+    private static let lifetime: TimeInterval = 30 * 60
+
+    private static func prune(now: Date = Date()) {
+        told = told.filter { now.timeIntervalSince($0.value.at) < lifetime }
+    }
 
     static func key(_ tab: Tab, _ who: String) -> String { "\(who)|\(tab.id.uuidString)" }
 
-    static func tell(_ tab: Tab, who: String, _ question: PaneQuestion) { told[key(tab, who)] = question.id }
+    static func tell(_ tab: Tab, who: String, _ question: PaneQuestion) {
+        prune()
+        told[key(tab, who)] = Entry(id: question.id, at: Date())
+    }
 
-    static func last(_ tab: Tab, who: String) -> UUID? { told[key(tab, who)] }
+    static func last(_ tab: Tab, who: String) -> UUID? {
+        prune()
+        return told[key(tab, who)]?.id
+    }
+
+    static func forget(_ tab: Tab) {
+        prune()
+        let suffix = "|\(tab.id.uuidString)"
+        told = told.filter { !$0.key.hasSuffix(suffix) }
+    }
 }
 
 @MainActor
 enum AgentNoEffect {
-    private static var counts: [String: (key: String, times: Int)] = [:]
+    private struct Entry {
+        var key: String
+        var times: Int
+        var at: Date
+    }
+
+    private static var counts: [String: Entry] = [:]
+    private static let lifetime: TimeInterval = 30 * 60
+
+    private static func prune(now: Date = Date()) {
+        counts = counts.filter { now.timeIntervalSince($0.value.at) < lifetime }
+    }
 
     static func note(who: String, tab: Tab, did: String, target: String?, nothing: Bool) -> Int {
+        prune()
         let place = "\(who)|\(tab.id.uuidString)"
         let key = "\(did)|\(target ?? "")"
         guard nothing, target != nil else {
@@ -159,8 +207,14 @@ enum AgentNoEffect {
             return 0
         }
         let times = counts[place]?.key == key ? (counts[place]?.times ?? 0) + 1 : 1
-        counts[place] = (key, times)
+        counts[place] = Entry(key: key, times: times, at: Date())
         return times
+    }
+
+    static func forget(_ tab: Tab) {
+        prune()
+        let suffix = "|\(tab.id.uuidString)"
+        counts = counts.filter { !$0.key.hasSuffix(suffix) }
     }
 }
 
@@ -472,6 +526,13 @@ enum AgentRefBook {
     }
 
     static func latest(_ tab: Tab) -> String? { pages[tab.id]?.last?.doc }
+
+    static func forget(_ tab: Tab) {
+        pages[tab.id] = nil
+        highest[tab.id] = nil
+        let suffix = "|\(tab.id.uuidString)"
+        told = told.filter { !$0.key.hasSuffix(suffix) }
+    }
 
     private static var told: [String: (doc: String, refs: Set<String>)] = [:]
 

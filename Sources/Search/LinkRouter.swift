@@ -39,6 +39,7 @@ struct LinkWorld: Equatable {
     struct Space: Equatable {
         var id: UUID
         var name: String
+        var sharesSignIns = false
         var folders: [Folder] = []
     }
 

@@ -36,11 +36,42 @@ final class SiteNotifications: NSObject {
 
     /// The store each shown notification came from, for its click.
     @ObservationIgnored fileprivate(set) var stores: [String: WKWebsiteDataStore] = [:]
+    @ObservationIgnored private let transientStoreIDs = NSMapTable<WKWebsiteDataStore, NSString>.weakToStrongObjects()
     @ObservationIgnored private var authorized = false
 
     // MARK: - choices
 
     static func key(_ origin: String) -> String { "capture.\(origin)|notifications" }
+
+    func notificationStoreID(_ store: WKWebsiteDataStore) -> String {
+        if store === Store.websites { return "shared" }
+        if let id = store.identifier { return "space-" + id.uuidString }
+        if let id = transientStoreIDs.object(forKey: store) { return id as String }
+        let id = "store-" + UUID().uuidString
+        transientStoreIDs.setObject(id as NSString, forKey: store)
+        return id
+    }
+
+    func notificationStore(_ id: String) -> WKWebsiteDataStore? {
+        if id == "shared" { return Store.websites }
+        guard id.hasPrefix("space-"), let uuid = UUID(uuidString: String(id.dropFirst("space-".count))),
+              let space = Spaces.known[uuid], !space.isFirst, space.sharesSignIns != true else { return nil }
+        return Spaces.store(for: uuid)
+    }
+
+    private func takeStore(_ info: [AnyHashable: Any]) -> WKWebsiteDataStore? {
+        let held = (info["search.key"] as? String).flatMap { stores.removeValue(forKey: $0) }
+        guard let id = info["search.store"] as? String else { return held }
+        if id.hasPrefix("store-") {
+            guard let held, notificationStoreID(held) == id else { return nil }
+            return held
+        }
+        return notificationStore(id)
+    }
+
+    static func notificationKey(store: String, origin: String, tag: String) -> String {
+        "tag|\(store)|\(origin)|\(tag)"
+    }
 
     /// Every origin answered, allowed or not.
     static var choices: [String: Bool] {
@@ -115,11 +146,12 @@ final class SiteNotifications: NSObject {
             let dictionary = data.responds(to: NSSelectorFromString("dictionaryRepresentation"))
                 ? data.perform(NSSelectorFromString("dictionaryRepresentation"))?.takeUnretainedValue() as? NSDictionary : nil
             let tag = text("tag")
-            let key = tag.isEmpty ? id : "tag|\(origin)|\(tag)"
+            let storeID = notificationStoreID(store)
+            let key = tag.isEmpty ? "worker|\(storeID)|\(id)" : Self.notificationKey(store: storeID, origin: origin, tag: tag)
             stores[key] = store
             post(id: key, title: text("title"), body: text("body"), origin: origin, tag: tag,
                  info: ["search.kind": "worker", "search.id": id, "search.origin": origin,
-                        "search.data": dictionary ?? [:]])
+                        "search.store": storeID, "search.data": dictionary ?? [:]])
         }
     }
 
@@ -128,10 +160,13 @@ final class SiteNotifications: NSObject {
     nonisolated func displayed(_ store: WKWebsiteDataStore, origin: WKSecurityOrigin, completionHandler: @escaping ([NSDictionary]) -> Void) {
         let site = MainActor.assumeIsolated { Store.testing ? nil : Browser.origin(origin.protocol, origin.host, origin.port) }
         guard let site else { return completionHandler([]) }
+        let storeID = MainActor.assumeIsolated { notificationStoreID(store) }
         UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
             let found = delivered.compactMap { note -> NSDictionary? in
                 let info = note.request.content.userInfo
-                guard info["search.kind"] as? String == "worker", info["search.origin"] as? String == site else { return nil }
+                guard info["search.kind"] as? String == "worker",
+                      info["search.origin"] as? String == site,
+                      info["search.store"] as? String == storeID else { return nil }
                 return info["search.data"] as? NSDictionary
             }
             completionHandler(found)
@@ -179,7 +214,8 @@ final class SiteNotifications: NSObject {
             content.attachments = [attachment]
         }
         // A tag names a notification its site means to replace.
-        let identifier = tag.isEmpty ? id : "tag|\(origin)|\(tag)"
+        let storeID = info["search.store"] as? String
+        let identifier = tag.isEmpty ? id : Self.notificationKey(store: storeID ?? "shared", origin: origin, tag: tag)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
@@ -199,24 +235,23 @@ final class SiteNotifications: NSObject {
     func clicked(_ info: [AnyHashable: Any]) {
         if info["search.kind"] as? String == "agent" { return AgentNotice.clicked(info) }
         let origin = info["search.origin"] as? String ?? ""
-        let key = info["search.key"] as? String
-        let from = key.flatMap { stores.removeValue(forKey: $0) }
+        guard let from = takeStore(info) else { return }
         bringForward(origin, from: from)
         if info["search.kind"] as? String == "page", let id = (info["search.id"] as? String).flatMap(UInt64.init) {
             return PageNotifications.clicked(id)
         }
         guard info["search.kind"] as? String == "worker", let data = info["search.data"] as? NSDictionary else { return }
-        SiteNotifications.tell(from ?? Store.websites, "_processPersistentNotificationClick:completionHandler:", data)
+        SiteNotifications.tell(from, "_processPersistentNotificationClick:completionHandler:", data)
     }
 
     /// Dismissed: the worker hears its notification closed.
     func closed(_ info: [AnyHashable: Any]) {
-        let from = (info["search.key"] as? String).flatMap { stores.removeValue(forKey: $0) }
+        guard let from = takeStore(info) else { return }
         if info["search.kind"] as? String == "page", let id = (info["search.id"] as? String).flatMap(UInt64.init) {
             return PageNotifications.closed(id)
         }
         guard info["search.kind"] as? String == "worker", let data = info["search.data"] as? NSDictionary else { return }
-        SiteNotifications.tell(from ?? Store.websites, "_processPersistentNotificationClose:completionHandler:", data)
+        SiteNotifications.tell(from, "_processPersistentNotificationClose:completionHandler:", data)
     }
 
     private typealias Deliver = @convention(c) (AnyObject, Selector, NSDictionary, @escaping @convention(block) (Bool) -> Void) -> Void
@@ -236,9 +271,7 @@ final class SiteNotifications: NSObject {
                 return Browser.origin(scheme, host, url.port ?? 0) == origin
             }.map { (browser, $0) }
         }
-        guard let (browser, tab) = found.first(where: { $0.1.store === store })
-            ?? found.first(where: { _ in store.map { s in Spaces.spaceStores().contains { $0 === s } } ?? true })
-        else { return }
+        guard let store, let (browser, tab) = found.first(where: { $0.1.store === store }) else { return }
         browser.select(tab)
         Browsers.show(browser)
         NSApp.activate()
@@ -367,6 +400,7 @@ private struct WebKitC {
 @MainActor
 enum PageNotifications {
     private static var managers: [Ref] = []
+    private static var keys: [UInt64: String] = [:]
 
     /// WKNotificationProviderV0, laid out by hand: a version (int), the
     /// client's pointer, then its seven callbacks in WebKit's order.
@@ -454,12 +488,18 @@ enum PageNotifications {
         let web = Web.pages.allObjects.first { self.page(of: $0) == page }
         guard Shared.prefs.siteNotifications, SiteNotifications.choices[origin] == true,
               let web, web.configuration.websiteDataStore.isPersistent else { return }
+        let store = web.configuration.websiteDataStore
+        let storeID = SiteNotifications.shared.notificationStoreID(store)
         let id = c.id(note)
-        SiteNotifications.shared.post(id: "page|\(id)", title: c.text(c.title(note)), body: c.text(c.body(note)),
-                                      origin: origin, tag: c.text(c.tag(note)),
-                                      info: ["search.kind": "page", "search.id": String(id), "search.origin": origin])
+        let tag = c.text(c.tag(note))
+        let key = tag.isEmpty ? "page|\(storeID)|\(id)" : SiteNotifications.notificationKey(store: storeID, origin: origin, tag: tag)
+        SiteNotifications.shared.post(id: key, title: c.text(c.title(note)), body: c.text(c.body(note)),
+                                      origin: origin, tag: tag,
+                                      info: ["search.kind": "page", "search.id": String(id), "search.origin": origin,
+                                             "search.store": storeID])
         shown[id] = manager
-        SiteNotifications.shared.stores["page|\(id)"] = web.configuration.websiteDataStore
+        SiteNotifications.shared.stores[key] = store
+        keys[id] = key
         c.didShow(manager, id)
     }
 
@@ -471,7 +511,7 @@ enum PageNotifications {
         guard let c = WebKitC.loaded else { return }
         let id = c.id(note)
         forget(id)
-        SiteNotifications.shared.stores["page|\(id)"] = nil
+        if let key = keys.removeValue(forKey: id) { SiteNotifications.shared.stores[key] = nil }
         closed(id)
     }
 
@@ -483,7 +523,7 @@ enum PageNotifications {
             let id = c.uint64Value(item)
             forget(id)
             shown[id] = nil
-            SiteNotifications.shared.stores["page|\(id)"] = nil
+            if let key = keys.removeValue(forKey: id) { SiteNotifications.shared.stores[key] = nil }
         }
     }
 
@@ -515,6 +555,7 @@ enum PageNotifications {
     }
 
     static func closed(_ id: UInt64) {
+        keys[id] = nil
         guard let c = WebKitC.loaded, let manager = shown.removeValue(forKey: id), let ids = c.ids(id) else { return }
         c.didClose(manager, ids)
         c.release(ids)

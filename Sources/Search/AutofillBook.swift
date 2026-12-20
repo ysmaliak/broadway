@@ -221,8 +221,7 @@ final class AutofillBook {
     func save(profile: AutofillProfile) -> Bool {
         defer { reload() }
         if profile.isEmpty {
-            keeper.remove(.profile, id: Self.profileID)
-            return true
+            return !hasProfile || keeper.remove(.profile, id: Self.profileID)
         }
         guard let data = try? encoder.encode(profile) else { return false }
         return keeper.write(.profile, id: Self.profileID, note: "", data: data)

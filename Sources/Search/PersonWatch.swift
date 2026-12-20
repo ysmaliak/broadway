@@ -6,6 +6,9 @@ final class PersonWatch {
     private static var live: [ObjectIdentifier: PersonWatch] = [:]
     private static let beat: Duration = .milliseconds(250)
 
+    static let contract = "sampled"
+    static let intervalMilliseconds = 250
+
     private let connection: LineConnection
     private weak var browser: Browser?
     private let box: BrowserToolbox
@@ -13,6 +16,7 @@ final class PersonWatch {
     private let walled: Bool
     private let mine: UUID?
     private var seen: [String: [String: [String: Any]]] = [:]
+    private var sample: UInt64 = 0
     private var running = true
     private var link: UUID?
     private var request: [String: Any] = [:]
@@ -51,7 +55,8 @@ final class PersonWatch {
                 live[key] = nil
             }
         }
-        connection.send(["ok": true, "data": ["watching": true]])
+        connection.send(["ok": true, "data": ["watching": true, "contract": Self.contract,
+                                                  "intervalMs": Self.intervalMilliseconds, "sample": 0]])
         Task { @MainActor in await watch.run() }
     }
 
@@ -83,6 +88,7 @@ final class PersonWatch {
         var event = fields
         event["event"] = name
         event["at"] = PersonCommands.stamp(Date())
+        event["sample"] = Int(sample)
         connection.send(["ok": true, "data": AgentSecrets.scrub(event, sealed: AgentSeals.all)])
     }
 
@@ -90,7 +96,7 @@ final class PersonWatch {
         guard let browser else { return [:] }
         var found: [String: [String: Any]] = [:]
         for row in PersonTabs.everyTab(PersonCall(noun: "", verb: "", arguments: [:], browser: browser, box: box)) {
-            guard row.onScreen || row.tab.agent, !walled || AgentWall.owns(row.tab, mine) else { continue }
+            guard !walled || AgentWall.owns(row.tab, mine) else { continue }
             found[PersonCommands.short(row.tab.id)] = Self.tabRow(row, box: box)
         }
         return found
@@ -99,6 +105,7 @@ final class PersonWatch {
     static func tabRow(_ row: PersonTab, box: BrowserToolbox) -> [String: Any] {
         var fields = box.describe(row.tab, row.browser).filter { ["id", "title", "url", "front"].contains($0.key) }
         fields["space"] = PersonTabs.spaceName(row)
+        fields["visibility"] = row.onScreen ? "visible" : "parked"
         return fields
     }
 
@@ -115,13 +122,21 @@ final class PersonWatch {
         guard let browser else { return [:] }
         var found: [String: [String: Any]] = [:]
         for entry in browser.fetches.entries {
-            found[entry.id.uuidString] = ["id": PersonCommands.short(entry.id), "name": entry.name, "detail": "\(entry.state)"]
+            found[Self.downloadKey(entry.id)] = ["id": PersonCommands.short(entry.id), "name": entry.name,
+                                                  "detail": "\(entry.state)"]
         }
-        for keep in browser.loot.kept.prefix(20) {
-            found[keep.path] = ["id": PersonStuff.stableID(keep.path), "name": keep.name, "detail": "done"]
+        let now = Date()
+        for keep in browser.loot.kept {
+            let key = Self.downloadKey(keep)
+            found[key] = ["id": keep.downloadID.map(PersonCommands.short) ?? PersonStuff.stableID(keep.path),
+                          "name": keep.name, "detail": browser.loot.downloadStatus(keep, now: now)]
         }
         return found
     }
+
+    static func downloadKey(_ id: UUID) -> String { id.uuidString }
+
+    static func downloadKey(_ keep: Keep) -> String { keep.stableDownloadKey }
 
     private func approvals() -> [String: [String: Any]] {
         var found: [String: [String: Any]] = [:]
@@ -132,6 +147,7 @@ final class PersonWatch {
     }
 
     private func look() -> [(String, [String: Any])] {
+        sample &+= 1
         var events: [(String, [String: Any])] = []
         let now: [(String, [String: [String: Any]])] = [
             ("tabs", only.contains("tabs") ? tabs() : [:]), ("spaces", only.contains("spaces") ? spaces() : [:]),
@@ -151,7 +167,12 @@ final class PersonWatch {
                 if !NSDictionary(dictionary: old).isEqual(to: row) { events.append(("\(word).changed", row)) }
             }
             for key in before.keys.sorted() where rows[key] == nil {
-                if let row = before[key] { events.append(("\(word).gone", row)) }
+                if var row = before[key] {
+                    if kind == "downloads" {
+                        row["reason"] = browser?.loot.removalReason(for: key) ?? browser?.fetches.removalReason(for: key) ?? "unknown"
+                    }
+                    events.append(("\(word).gone", row))
+                }
             }
             seen[kind] = rows
         }

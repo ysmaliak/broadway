@@ -473,6 +473,51 @@ struct ImportFileTests {
         #expect(try ImportFile.read(invalidArchive).isEmpty)
         #expect(officeImportFolders() == tempBefore)
     }
+
+    @Test @MainActor func fileImportSeparatesNewAndExistingHistoryAndWarnsWhenPasswordsAreSkipped() async throws {
+        let browser = makeImportTestBrowser()
+        let root = try makeTemporaryDirectory()
+
+        let existing = URL(string: "https://existing-\(UUID().uuidString).example/")!
+        let newcomer = URL(string: "https://new-\(UUID().uuidString).example/")!
+        let invalid = "file:///not-a-web-place.html"
+        defer {
+            browser.history.forget(History.identity(for: existing))
+            browser.history.forget(History.identity(for: newcomer))
+            try? FileManager.default.removeItem(at: root)
+            Disk.drain()
+        }
+        _ = browser.history.take(existing, title: "Already here", count: 1, last: Date())
+
+        let history: [String: Any] = [
+            "metadata": ["data_type": "history"],
+            "history": [
+                ["url": existing.absoluteString, "title": "Existing", "time_usec": 1_000_000, "visits_count": 2],
+                ["url": newcomer.absoluteString, "title": "New", "time_usec": 1_000_000, "visits_count": 1],
+                ["url": invalid, "title": "Ignored", "time_usec": 1_000_000, "visits_count": 1],
+            ],
+        ]
+        let historyFile = root.appendingPathComponent("history.json")
+        try JSONSerialization.data(withJSONObject: history).write(to: historyFile)
+
+        let first = await browser.takeFile(historyFile)
+        #expect(first.places == 1)
+        #expect(first.placesAlready == 1)
+        #expect(first.said == "1 new place, 1 already here")
+
+        let second = await browser.takeFile(historyFile)
+        #expect(second.places == 0)
+        #expect(second.placesAlready == 2)
+        #expect(second.said == "0 new places, 2 already here")
+
+        let passwordsFile = root.appendingPathComponent("passwords.csv")
+        try "url,username,password\n,alice,private-password\n".write(to: passwordsFile, atomically: true, encoding: .utf8)
+        let passwords = await browser.takeFile(passwordsFile)
+        #expect(passwords.kept == 0)
+        #expect(passwords.skipped == 1)
+        #expect(passwords.said == "0 passwords, 1 skipped. passwords.csv holds your passwords in the clear, so delete it now.")
+
+    }
 }
 
 private func makeTemporaryDirectory() throws -> URL {

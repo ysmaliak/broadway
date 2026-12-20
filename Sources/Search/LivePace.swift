@@ -104,6 +104,8 @@ enum LiveTouch {
     struct Ask: Equatable {
         var key: String
         var space: UUID
+        var pauses: [UUID: Int] = [:]
+        var sources: [UUID: LiveSource] = [:]
     }
 
     static func gap(_ cause: Cause) -> TimeInterval {

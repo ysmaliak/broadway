@@ -84,14 +84,18 @@ enum LiveWords {
         guard folder.state == .failed, !folder.paused else {
             guard let good = folder.good else { return folder.paused ? "Not yet, and paused" : "Not yet" }
             let said = LiveFolderRows.ago(good, now: now)
-            return said.prefix(1).uppercased() + said.dropFirst()
+            let result = said.prefix(1).uppercased() + said.dropFirst()
+            return folder.paused ? "\(result) · Paused" : result
         }
         let read = folder.good.map { ago($0, now: now) } ?? "Not read yet"
         let site = folder.source.siteName
         switch folder.why {
-        case .offline: return "\(read). You're offline."
+        case .offline: return "\(read). You're offline. Will retry when you're back online."
         case .limited: return "\(read). \(limited(site, until: folder.limitedUntil, now: now))"
-        case .unread, .other, nil: return "\(read). Couldn't read \(site) just now."
+        case .unread, .other, nil:
+            guard let last = folder.read else { return "\(read). Couldn't read \(site) just now." }
+            let retry = LiveWords.soon(last.addingTimeInterval(LivePace.pace(folder, every: LiveFolders.shared.every())), now: now)
+            return "\(read). Couldn't read \(site) just now. Trying again \(retry)."
         }
     }
 }

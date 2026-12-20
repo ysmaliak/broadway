@@ -244,10 +244,15 @@ final class Onboarding {
         guard keys.state != .checking else { return }
         keyNote = AIGroupWords.checking
         let run = runs
+        let submitted = typed
         Task { [weak self] in
             guard let self else { return }
-            let saved = await self.keys.save(typed)
+            let saved = await self.keys.save(submitted) {
+                self.runs == run && self.phase == .steps && self.step == .key
+                    && OpenRouterKey.plain(self.keyTyped) == submitted
+            }
             guard self.runs == run, self.phase == .steps else { return }
+            guard OpenRouterKey.plain(self.keyTyped) == submitted else { return }
             if saved {
                 self.keyTyped = ""
                 self.keyNote = nil

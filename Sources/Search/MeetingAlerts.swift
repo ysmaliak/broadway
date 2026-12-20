@@ -180,8 +180,22 @@ enum MeetingAlertRules {
         "\(stage(event, at: now).said) · \(span(event))"
     }
 
+    static func placeText(_ event: CalendarEvent) -> String? {
+        let location = event.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = event.account.trimmingCharacters(in: .whitespacesAndNewlines)
+        let place = location.isEmpty || location.contains("://") ? nil : location
+        switch (account.isEmpty ? nil : account, place) {
+        case let (account?, place?): return "\(account) · \(place)"
+        case let (account?, nil): return "Account \(account)"
+        case let (nil, place?): return place
+        case (nil, nil): return nil
+        }
+    }
+
     static func snoozeTitle(_ event: CalendarEvent, at now: Date) -> String {
-        let wait = snooze(event, at: now).timeIntervalSince(now)
+        let target = snooze(event, at: now)
+        guard target < gone(event) else { return "Dismiss" }
+        let wait = target.timeIntervalSince(now)
         return "Snooze \(max(1, Int((wait / 60).rounded(.up)))) min"
     }
 
@@ -386,7 +400,13 @@ final class MeetingAlerts {
     }
 
     func snooze(_ meeting: Meeting) {
-        snoozed[MeetingAlertRules.key(meeting.event)] = MeetingAlertRules.snooze(meeting.event, at: clock())
+        let now = clock()
+        let target = MeetingAlertRules.snooze(meeting.event, at: now)
+        guard target < MeetingAlertRules.gone(meeting.event) else {
+            dismiss(meeting)
+            return
+        }
+        snoozed[MeetingAlertRules.key(meeting.event)] = target
         replan()
     }
 
@@ -1056,7 +1076,15 @@ final class MeetingAlertCardView: NSView {
         when.roll([KitLabel.Run(text: stage.said, font: Self.stageFont, color: Self.ink(stage)),
                    KitLabel.Run(text: " · \(MeetingAlertRules.span(event))", font: Self.spanFont)], for: event.id)
         name(snooze, MeetingAlertRules.snoozeTitle(event, at: now))
-        snooze.kitAccess(help: event.start.timeIntervalSince(now) > 30 ? "Again when it starts" : "Again in 2 minutes")
+        let snoozeHelp: String
+        if MeetingAlertRules.snoozeTitle(event, at: now) == "Dismiss" {
+            snoozeHelp = "Dismiss because the meeting is ending"
+        } else if event.start.timeIntervalSince(now) > 30 {
+            snoozeHelp = "Again when it starts"
+        } else {
+            snoozeHelp = "Again in 2 minutes"
+        }
+        snooze.kitAccess(help: snoozeHelp)
         needsLayout = true
         guard window != nil, let next = MeetingAlertRules.changes(event).first(where: { $0 > now }) else { return }
         let wait = next.timeIntervalSince(now)
@@ -1069,8 +1097,7 @@ final class MeetingAlertCardView: NSView {
     }
 
     private var placeText: String? {
-        let location = event.location.trimmingCharacters(in: .whitespacesAndNewlines)
-        return location.isEmpty || location.contains("://") ? nil : location
+        MeetingAlertRules.placeText(event)
     }
 
     private static let inner = MeetingAlertPanel.width - inset * 2

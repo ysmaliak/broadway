@@ -136,14 +136,24 @@ struct CallCornersTests {
         #expect(back.symbol?.name == "pip.exit")
     }
 
+    @Test func theBackButtonCanNameItsOwningTabAndSpace() {
+        let view = corners()
+
+        view.setBackDestination("Back to Music in Work")
+
+        #expect(view.back.key.accessibilityLabel() == "Back to Music in Work")
+        #expect(view.back.key.accessibilityHelp() == "Back to Music in Work")
+        #expect(view.back.key.toolTip == "Back to Music in Work")
+    }
+
     @Test func theBarsKeysAreNamedWithoutTheirShortcutAndKeepItInTheTooltip() {
         let bar = CallFloat.surface(mic: true, camera: false, leaves: true)
         bar.layoutSubtreeIfNeeded()
 
         let keys = bar.kitSubviews(of: KitButton.self)
 
-        #expect(keys.map { $0.accessibilityLabel() } == ["Mute", "Start Camera", "Leave Call"])
-        #expect(keys.map(\.toolTip) == ["Mute   ⌘D", "Start Camera   ⌘E", "Leave Call"])
+        #expect(keys.map { $0.accessibilityLabel() } == ["Mute Call Microphone", "Start Camera", "Leave Call"])
+        #expect(keys.map(\.toolTip) == ["Mute Call Microphone   ⌘D", "Start Camera   ⌘E", "Leave Call"])
     }
 
     @Test func theCornersStayAwayAndLetClicksThroughUntilThePointerComes() {

@@ -178,7 +178,7 @@ struct SignInKeeperTests {
         #expect(back.isSessionOnly)
     }
 
-    @Test func clearingEverySiteRemovesTheKeptCookie() async {
+    @Test func clearingEverySiteAnnouncesAfterRemovingTheKeptCookie() async {
         let shelf = shelf()
         let keeper = keeper(shelf, shared: true)
         let store = Spaces.store(for: Space.firstID)
@@ -192,7 +192,7 @@ struct SignInKeeperTests {
 
         browser.clearSites()
 
-        #expect(await until { !kept(shelf, Space.firstID).contains { $0.name == name } })
+        #expect(await until { browser.announcement == "Signed out of everything" })
         #expect(shelf.read(Space.firstID.uuidString) == nil)
     }
 

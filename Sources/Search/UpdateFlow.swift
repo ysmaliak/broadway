@@ -154,6 +154,10 @@ final class UpdateFlow {
     func checkNow() {
         mark("checkNow")
         guard canCheck else { return }
+        pressed = false
+        progress = nil
+        extracting = false
+        retryQuit = nil
         hidden = nil
         trouble = nil
         phase = .checking
@@ -274,7 +278,7 @@ final class UpdateFlow {
         if stage == .installing { staged = update }
         note(update)
         item = update
-        if pressed || intent == .install {
+        if intent == .install || (pressed && intent != .check) {
             intent = .none
             afterCycle = nil
             pressed = true

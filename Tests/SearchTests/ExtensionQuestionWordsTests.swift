@@ -1,3 +1,4 @@
+import WebKit
 import Testing
 @testable import Search
 
@@ -24,5 +25,17 @@ struct ExtensionQuestionWordsTests {
 
     @Test func aPermissionWithNoSentenceKeepsItsNameWithoutDots() {
         #expect(Extensions.sentence(for: "system.storage") == "system storage")
+    }
+
+    @Test func aPermissionQuestionStatesItsScopeAndHowLongItLasts() throws {
+        let site = try #require(try? WKWebExtension.MatchPattern(string: "https://example.com/*"))
+        let detail = ExtensionRequest.detail(names: ["tabs"], sites: [site])
+
+        #expect(detail.contains("Scope:"))
+        #expect(detail.contains("Read and change what's on example.com"))
+        #expect(detail.contains("See your open tabs and their addresses"))
+        #expect(detail.contains("It applies across all browser spaces."))
+        #expect(detail.contains("Duration: until you revoke it in Settings › Extensions or remove the extension."))
+        #expect(detail.contains("Private windows stay off unless you allow them separately."))
     }
 }

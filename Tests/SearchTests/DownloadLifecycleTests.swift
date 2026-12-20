@@ -113,6 +113,7 @@ final class DownloadLifecycleTests {
         try await waitUntil {
             browser.loot.kept.contains { $0.path == destination.path }
         }
+        #expect(try #require(browser.loot.kept.first { $0.path == destination.path }).downloadID == originalID)
         #expect(!browser.fetches.entries.contains { $0.id == originalID })
         #expect(try Data(contentsOf: destination) == fixture.expectedBytes())
         #expect(fixture.ranges("/failure.bin").contains { Self.rangeOffset($0) > 0 })

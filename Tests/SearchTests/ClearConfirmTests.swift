@@ -37,6 +37,52 @@ final class ClearConfirmTests {
         #expect(browser.history.recent().isEmpty)
     }
 
+    @Test func theClearHistoryFieldCommandAsksInAPrivateWindow() {
+        let privateBrowser = Browser(record: WindowRecord(), privateStore: .nonPersistent())
+        defer { privateBrowser.closeAll() }
+        Ask.asked.removeAll()
+        Ask.testing = false
+
+        privateBrowser.runFieldAction("command:history.clear")
+
+        #expect(Ask.asked == [Browser.Clearing.history.title])
+        #expect(!browser.history.recent().isEmpty)
+
+        Ask.testing = true
+        privateBrowser.runFieldAction("command:history.clear")
+
+        #expect(browser.history.recent().isEmpty)
+    }
+
+    @Test func aHistoryPageRefreshesWhenAnotherWindowClearsHistory() async {
+        let other = Browser(record: WindowRecord())
+        defer { other.closeAll() }
+        let page = HistoryPage(browser: browser)
+        page.show(hunt: "", clearing: false)
+        let table = page.content.subviews.compactMap { $0 as? RecallTable }.first
+
+        #expect(table?.table.numberOfRows == 2)
+
+        other.clearHistory()
+        try? await Task.sleep(for: .milliseconds(50))
+
+        #expect(table?.table.numberOfRows == 0)
+    }
+
+    @Test func clearingHistoryInvalidatesClosedTabUndo() throws {
+        let tab = try #require(browser.active)
+        tab.restore(url: URL(string: "https://bank.example/closed")!, title: "Closed")
+        browser.remember(tab, at: 0)
+
+        #expect(!browser.ghosts.isEmpty)
+
+        browser.clearHistory()
+        browser.undoClose()
+
+        #expect(browser.ghosts.isEmpty)
+        #expect(browser.undoSteps.isEmpty)
+    }
+
     @Test func eachQuestionNamesWhatGoesAndWhatStays() {
         let asked = Browser.Clearing.allCases
 

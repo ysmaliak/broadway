@@ -365,12 +365,11 @@ enum MenuBar {
 
     private static func file() -> [NSMenuItem] {
         let browser = current
-        let web = browser.active?.isWeb ?? false
         var items: [NSMenuItem] = [
             command("New Window", key: "file.newWindow") { Browsers.newWindow() },
             act("New Tab", key: "file.newTab") { $0.launch() },
             command("New Private Window", key: "file.newPrivateWindow") { Browsers.newPrivateWindow() },
-            act(browser.reopenTitle, key: "file.reopen", enabled: !(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)) { $0.reopen() },
+            act(browser.reopenTitle, key: "file.reopen", enabled: Command.available("file.reopen", in: browser)) { $0.reopen() },
             .separator(),
             act("Open Address…", key: "file.openAddress") { $0.edit() },
             .separator(),
@@ -385,17 +384,16 @@ enum MenuBar {
         }
         items += [
             .separator(),
-            act("Share…", key: "file.share", enabled: web) { $0.share() },
-            act("Save Page As…", key: "file.savePage", enabled: web) { $0.savePage() },
-            act("Export as PDF…", key: "file.exportPDF", enabled: web) { $0.exportPDF() },
-            act("Print…", key: "file.print", enabled: web) { $0.printPage() },
+            act("Share…", key: "file.share", enabled: Command.available("file.share", in: browser)) { $0.share() },
+            act("Save Page As…", key: "file.savePage", enabled: Command.available("file.savePage", in: browser)) { $0.savePage() },
+            act("Export as PDF…", key: "file.exportPDF", enabled: Command.available("file.exportPDF", in: browser)) { $0.exportPDF() },
+            act("Print…", key: "file.print", enabled: Command.available("file.print", in: browser)) { $0.printPage() },
         ]
         return items
     }
 
     private static func edit() -> [NSMenuItem] {
         let browser = current
-        let web = browser.active?.isWeb ?? false
         let substitutions = [command("Show Substitutions") { Substitution.showPanel() }, .separator()]
             + Substitution.allCases.map { kind in
                 act(kind.title, on: browser.substitutes(kind)) { $0.toggleSubstitution(kind) }
@@ -403,17 +401,17 @@ enum MenuBar {
         return [
             .separator(),
             act("Copy for Agent", key: "edit.copyForAgent") { $0.copyForAgent() },
-            act("Copy Page as Markdown", key: "edit.copyPageMarkdown", enabled: web) { $0.copyPageAsMarkdown() },
+            act("Copy Page as Markdown", key: "edit.copyPageMarkdown", enabled: Command.available("edit.copyPageMarkdown", in: browser)) { $0.copyPageAsMarkdown() },
             act(LinkCopy.title(.clean, count: browser.keyTabs.filter(\.isWeb).count), key: "edit.copyCleanLink",
-                enabled: !(browser.active?.isBlank ?? true)) { $0.copyCleanLink() },
-            act("Copy Link to Highlight", key: "edit.copyLinkToHighlight", enabled: browser.canCopyLinkToHighlight) { $0.copyLinkToHighlight() },
-            act("Fill Whole Form", key: "edit.fillForm", enabled: web) { $0.forms.begin() },
+                enabled: Command.available("edit.copyCleanLink", in: browser)) { $0.copyCleanLink() },
+            act("Copy Link to Highlight", key: "edit.copyLinkToHighlight", enabled: Command.available("edit.copyLinkToHighlight", in: browser)) { $0.copyLinkToHighlight() },
+            act("Fill Whole Form", key: "edit.fillForm", enabled: Command.available("edit.fillForm", in: browser)) { $0.forms.begin() },
             act("Insert Snippet…", key: "edit.snippets") { $0.enterPlace(.snippets) },
             .separator(),
-            act("Find on Page…", key: "edit.find", enabled: web || browser.active?.page?.kind == .settings) { $0.openFind() },
-            act("Find Next", key: "edit.findNext", enabled: browser.canFindAgain) { $0.look(forward: true) },
-            act("Find Previous", key: "edit.findPrevious", enabled: browser.canFindAgain) { $0.look(forward: false) },
-            act("Use Selection for Find", key: "edit.useSelectionForFind", enabled: browser.canUseSelectionForFind) { $0.useSelectionForFind() },
+            act("Find on Page…", key: "edit.find", enabled: Command.available("edit.find", in: browser)) { $0.openFind() },
+            act("Find Next", key: "edit.findNext", enabled: Command.available("edit.findNext", in: browser)) { $0.look(forward: true) },
+            act("Find Previous", key: "edit.findPrevious", enabled: Command.available("edit.findPrevious", in: browser)) { $0.look(forward: false) },
+            act("Use Selection for Find", key: "edit.useSelectionForFind", enabled: Command.available("edit.useSelectionForFind", in: browser)) { $0.useSelectionForFind() },
             .separator(),
             submenu("Substitutions", substitutions),
             submenu("Spelling and Grammar", [
@@ -429,14 +427,14 @@ enum MenuBar {
             act(browser.folded ? "Show Sidebar" : "Hide Sidebar", key: "view.fold") { $0.toggleFold() },
             act("Sidebar on Right", on: browser.prefs.sidePosition == .right) { $0.prefs.sidePosition = $0.prefs.sidePosition == .right ? .left : .right },
             act("Stack Spaces", on: browser.prefs.stackedSpaces) { $0.prefs.stackedSpaces.toggle() },
-            act("Shut All Folders", key: "view.foldGroups", enabled: browser.canFoldAllGroups) { $0.foldAllGroups(true) },
-            act("Open All Folders", key: "view.unfoldGroups", enabled: browser.canUnfoldAllGroups) { $0.foldAllGroups(false) },
+            act("Shut All Folders", key: "view.foldGroups", enabled: Command.available("view.foldGroups", in: browser)) { $0.foldAllGroups(true) },
+            act("Open All Folders", key: "view.unfoldGroups", enabled: Command.available("view.unfoldGroups", in: browser)) { $0.foldAllGroups(false) },
             .separator(),
             act("Reload Page", key: "view.reload") { $0.reloadPage() },
             act("Reload Page From Origin", key: "view.reloadOrigin") { $0.reload(fromOrigin: true) },
             act("Float Video", key: "view.float") { $0.toggleFloat() },
             act("Site Controls", key: "view.siteControls") { SiteCardPanel.toggle($0) },
-            act("Mute Call", key: "view.muteCall", enabled: browser.callToMute != nil) { $0.muteCall() },
+            act("Mute Call Microphone", key: "view.muteCall", enabled: Command.available("view.muteCall", in: browser)) { $0.muteCall() },
         ]
         if browser.prefs.sitesInPanel, !browser.isPrivate {
             items.append(submenu("Side Panel", [
@@ -457,7 +455,7 @@ enum MenuBar {
         ]
         if browser.prefs.darkensPages {
             items += [
-                act("Darken This Site", key: "view.dusk", enabled: browser.canDusk, on: active?.dusked ?? false) { $0.toggleDusk() },
+                act("Darken This Site", key: "view.dusk", enabled: Command.available("view.dusk", in: browser), on: active?.dusked ?? false) { $0.toggleDusk() },
                 act("Pause Darkening", key: "view.duskPause", on: Dusk.shared.paused) { $0.pauseDusk() },
             ]
         }
@@ -490,8 +488,8 @@ enum MenuBar {
         let active = browser.active
         let split = browser.activeSplit != nil
         var items: [NSMenuItem] = [
-            act("Back", key: "tabs.back", enabled: browser.backGoes(active)) { $0.back() },
-            act("Forward", key: "tabs.forward", enabled: active?.canGoForward == true) { $0.forward() },
+            act("Back", key: "tabs.back", enabled: Command.available("tabs.back", in: browser)) { $0.back() },
+            act("Forward", key: "tabs.forward", enabled: Command.available("tabs.forward", in: browser)) { $0.forward() },
             .separator(),
             act("Next Tab", key: "tabs.next") { $0.step(1) },
             act("Previous Tab", key: "tabs.previous") { $0.step(-1) },
@@ -501,11 +499,11 @@ enum MenuBar {
         if browser.prefs.splitView {
             items += [
                 submenu("Split View", [
-                    act("Split Current Page", key: "tabs.split", enabled: active != nil && active?.bench != true) { $0.startSplit() },
-                    act("Focus Left Page", key: "tabs.focusLeftPane", enabled: split) { $0.focusPane(onLeft: true) },
-                    act("Focus Right Page", key: "tabs.focusRightPane", enabled: split) { $0.focusPane(onLeft: false) },
-                    act("Swap Pages", key: "tabs.swapSplit", enabled: split) { $0.swapSplit() },
-                    act("Separate Split Tabs", key: "tabs.separateSplit", enabled: split) { browser in
+                    act("Split Current Page", key: "tabs.split", enabled: Command.available("tabs.split", in: browser)) { $0.startSplit() },
+                    act("Focus Left Page", key: "tabs.focusLeftPane", enabled: Command.available("tabs.focusLeftPane", in: browser)) { $0.focusPane(onLeft: true) },
+                    act("Focus Right Page", key: "tabs.focusRightPane", enabled: Command.available("tabs.focusRightPane", in: browser)) { $0.focusPane(onLeft: false) },
+                    act("Swap Pages", key: "tabs.swapSplit", enabled: Command.available("tabs.swapSplit", in: browser)) { $0.swapSplit() },
+                    act("Separate Split Tabs", key: "tabs.separateSplit", enabled: Command.available("tabs.separateSplit", in: browser)) { browser in
                         if let tab = browser.active { browser.detachSplit(tab) }
                     },
                     act("Close Both Pages", enabled: split) { $0.closeSplit() },
@@ -514,16 +512,17 @@ enum MenuBar {
             ]
         }
         items += [
-            act("Pick All Tabs", key: "tabs.pickAll", enabled: !browser.pickableTabs.isEmpty) { $0.pickAllTabs() },
-            act("Move Tab Up", key: "tabs.moveUp", enabled: active != nil) { $0.moveTab(by: -1) },
-            act("Move Tab Down", key: "tabs.moveDown", enabled: active != nil) { $0.moveTab(by: 1) },
+            act("Pick All Tabs", key: "tabs.pickAll", enabled: Command.available("tabs.pickAll", in: browser)) { $0.pickAllTabs() },
+            act("Move Tab Up", key: "tabs.moveUp", enabled: Command.available("tabs.moveUp", in: browser)) { $0.moveTab(by: -1) },
+            act("Move Tab Down", key: "tabs.moveDown", enabled: Command.available("tabs.moveDown", in: browser)) { $0.moveTab(by: 1) },
         ]
         if browser.showsSpaces, browser.spaces.count > 1 {
             let count = browser.keyTabs.filter(browser.movable(toSpace:)).count
             let spaces = browser.spaces.enumerated().map { index, space -> NSMenuItem in
                 let elsewhere = space.id != browser.spaceID
                 if index < 9 {
-                    return act(space.name, key: "spaces.send.\(index + 1)", enabled: elsewhere) { $0.sendToSpace(index: index) }
+                    return act(space.name, key: "spaces.send.\(index + 1)",
+                               enabled: elsewhere && Command.available("spaces.send.\(index + 1)", in: browser)) { $0.sendToSpace(index: index) }
                 }
                 return act(space.name, enabled: elsewhere) { $0.move($0.keyTabs, toSpace: space.id) }
             }
@@ -619,7 +618,7 @@ enum MenuBar {
             act("Files", key: "history.files") { $0.filing = true },
             .separator(),
             act("Clear Browsing Data…", key: "history.clearData") { $0.clearBrowsingData() },
-            act("Clear History", key: "history.clear") { $0.clearHistory() },
+            act("Clear History…", key: "history.clear") { $0.askToClear(.history) },
         ]
         return items
     }

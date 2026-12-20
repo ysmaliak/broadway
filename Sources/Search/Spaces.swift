@@ -448,20 +448,21 @@ extension Browser {
         // Which way the icon at the foot turns over: the way the spaces lie.
         if !makingSpace { spaceStep = to > (spaces.firstIndex { $0.id == spaceID } ?? 0) ? 1 : -1 }
         columnMemory.capture(spaceID)
-        spacePictures.capture(spaceID, tabs: tabs.filter { visibleTabIDs.contains($0.id) })
+        let leavingVisible = visibleTabIDs
+        spacePictures.capture(spaceID, tabs: tabs.filter { leavingVisible.contains($0.id) })
         cancelTabEdit()
         let arriving = shownOnEntering(id)
         if let out = floating, arriving.contains(out) { land() }
         if let out = pictured, arriving.contains(out) { unpicture() }
         leaving()
         writeSession(now: true)
-        for tab in tabs where visibleTabIDs.contains(tab.id) { tab.touch() }
+        for tab in tabs where leavingVisible.contains(tab.id) { tab.touch() }
 
         // The row on screen is parked as it is, sound and all: music or a
         // stream keeps playing in the space you left, as it does in a tab
         // you left. ⌘⇧M, or its speaker, stops it.
         parked[spaceID] = Parked(tabs: tabs, active: activeID, splits: splits, groups: tabGroups)
-        spacePictures.follow(spaceID, tabs: tabs.filter { visibleTabIDs.contains($0.id) })
+        spacePictures.follow(spaceID, tabs: tabs.filter { leavingVisible.contains($0.id) })
 
         let columnTicket = columnMemory.begin(id)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
@@ -484,9 +485,10 @@ extension Browser {
                 back.tabs.contains { $0.id == active } ? active : (back.tabs.first { $0.pin == nil } ?? back.tabs[0]).id
             }
             showRow(back.tabs, active: front, splits: back.splits, blank: true)
-            if let shown = floating, visibleTabIDs.contains(shown) { land() }
-            if let shown = pictured, visibleTabIDs.contains(shown) { unpicture() }
-            for tab in tabs where visibleTabIDs.contains(tab.id) {
+            let arrivingVisible = visibleTabIDs
+            if let shown = floating, arrivingVisible.contains(shown) { land() }
+            if let shown = pictured, arrivingVisible.contains(shown) { unpicture() }
+            for tab in tabs where arrivingVisible.contains(tab.id) {
                 if !tab.wake() { tab.revive() }
             }
         } else {
@@ -499,7 +501,8 @@ extension Browser {
         // while it wasn't in memory (see Closing.swift).
         closeLeftAlone()
         if Motion.reduced {
-            for tab in tabs where visibleTabIDs.contains(tab.id) { spacePictures.coverForLanding(tab, in: id) }
+            let settledVisible = visibleTabIDs
+            for tab in tabs where settledVisible.contains(tab.id) { spacePictures.coverForLanding(tab, in: id) }
         }
         askFocus()
         spacePictures.keepFollowing(Set(nearSpaces))

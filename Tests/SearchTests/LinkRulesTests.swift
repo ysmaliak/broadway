@@ -29,11 +29,13 @@ final class LinkRulesTests {
         second = browser.spaceID
         browser.switchSpace(to: first)
         store.replaceAll([])
+        LinkChooser.shown?.drop()
         LinkArrivals.arrived = [:]
         LinkArrivals.offered = []
     }
 
     private func tearDown() async {
+        LinkChooser.shown?.drop()
         store.replaceAll([])
         browser.showLinkNotice(nil)
         if let space = browser.spaces.first(where: { $0.id == second }) {
@@ -110,7 +112,7 @@ final class LinkRulesTests {
         #expect(browser.spaceID == second)
         #expect(landing.forward)
         #expect(browser.active?.address?.host() == "linear.app")
-        #expect(browser.linkNotice?.text == "Opened in Work by a rule")
+        #expect(browser.linkNotice?.text == "Opened in Work because a rule for linear.app matched")
         #expect(store.recent.first?.site == "linear.app")
         #expect(store.recent.first?.from == "Slack")
         #expect(store.recent.first?.rule == rule.id)
@@ -191,7 +193,7 @@ final class LinkRulesTests {
         #expect(browser.spaceID == first)
         #expect(browser.active?.id == source.id)
         #expect(parked(second).contains("linear.app"))
-        #expect(browser.linkNotice?.text == "Opened in Work by a rule")
+        #expect(browser.linkNotice?.text == "Opened in Work because a rule for linear.app matched")
     }
 
     @Test func linksOnPagesIgnoreRulesForOtherAppsAndPrivateWindowsIgnoreEveryRule() {
@@ -254,6 +256,24 @@ final class LinkRulesTests {
         #expect(store.recent.first?.rule == nil)
     }
 
+    @Test func consecutiveExternalLinksQueueBehindTheOpenChooser() {
+        _ = page("https://example.com")
+        let first = outside("https://linear.app/first")
+        let second = outside("https://linear.app/second")
+        let world = Browsers.linkWorld(from: browser)
+
+        LinkChooser.ask(first, url: first.url, in: browser, world: world)
+        LinkChooser.ask(second, url: second.url, in: browser, world: world)
+
+        #expect(LinkChooser.shown?.url == first.url)
+        #expect(LinkChooser.pendingCount == 1)
+        LinkChooser.shown?.finish(nil)
+
+        #expect(LinkChooser.shown?.url == second.url)
+        #expect(LinkChooser.pendingCount == 0)
+        LinkChooser.shown?.drop()
+    }
+
     @Test func theChooserOffersSpacesThenNewWindowThenPeekAndNoOtherApp() {
         let home = LinkWorld.Space(id: first, name: "Home")
         let work = LinkWorld.Space(id: second, name: "Work")
@@ -267,6 +287,27 @@ final class LinkRulesTests {
         #expect(unpeekable == [.space(first, name: "Home"), .space(second, name: "Work"), .window])
         #expect(spaceless == [.window, .peek])
         #expect(shy == [.window])
+    }
+
+    @Test func theChooserExplainsSpaceSignInsAndOneTimeVersusSavedChoice() throws {
+        let sharedID = UUID()
+        let separateID = UUID()
+        let view = LinkChooserView(rows: [
+            .space(sharedID, name: "Work"), .space(separateID, name: "Clients"), .window,
+        ], url: URL(string: "https://linear.app/a")!, site: "linear.app", marks: [:],
+        sharesSignIns: [sharedID: true, separateID: false])
+        let rows = view.kitSubviews(of: LinkChooserRow.self)
+        let shared = try #require(rows.first { $0.accessibilityLabel() == "Work" })
+        let separate = try #require(rows.first { $0.accessibilityLabel() == "Clients" })
+        #expect(shared.accessibilityHelp()?.contains("shares sign-ins") == true)
+        #expect(separate.accessibilityHelp()?.contains("separate sign-ins") == true)
+
+        let remember = try #require(view.kitSubviews(of: LinkChooserAlways.self).first)
+        #expect(remember.accessibilityLabel() == "Once · Always for linear.app")
+        #expect(remember.accessibilityHelp()?.contains("save a rule") == true)
+        remember.isOn = true
+        #expect(remember.accessibilityLabel() == "Always for linear.app")
+        #expect(remember.accessibilityHelp()?.contains("saved rule") == true)
     }
 
     @Test func theChoosersRowsFollowTheWindowInFront() {

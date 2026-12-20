@@ -50,4 +50,38 @@ struct MovedTabQuestionTests {
             #expect(from.heldDialogs[tabs[1].id] == nil)
         }
     }
+    @Test func aHeldQuestionIsDroppedIfFocusMovesAgainBeforeItCanPresent() async {
+        await browsers { from, _, tabs in
+            var shown = false
+            var dropped = false
+            let question = from.ask(from: tabs[1].web, show: { shown = true }, drop: { dropped = true })
+            #expect(question != nil)
+
+            from.select(tabs[1])
+            from.select(tabs[0])
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(50))
+
+            #expect(!shown)
+            #expect(dropped)
+        }
+    }
+
+    @Test func aHeldQuestionIsDroppedWhenItsDocumentChanges() async {
+        await browsers { from, _, tabs in
+            var shown = false
+            var dropped = false
+            let web = tabs[1].web
+            let question = from.ask(from: web, show: { shown = true }, drop: { dropped = true })
+            #expect(question != nil)
+
+            tabs[1].restore(url: URL(string: "about:blank#new-document")!, title: "New document")
+            from.select(tabs[1])
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(50))
+
+            #expect(!shown)
+            #expect(dropped)
+        }
+    }
 }

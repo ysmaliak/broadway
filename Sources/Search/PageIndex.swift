@@ -177,6 +177,30 @@ final class PageIndex: @unchecked Sendable {
         }
     }
 
+    func remove(keys: Set<String>) {
+        guard !keys.isEmpty else { return }
+        queue.async { [self] in
+            guard let db = connection(creating: false), exec(db, "BEGIN IMMEDIATE") else { return }
+            let marks = Array(repeating: "?", count: keys.count).joined(separator: ",")
+            let values = keys.map(Bound.text)
+            let ids = rows(db, "SELECT id FROM pages WHERE key IN (\(marks))", values) { sqlite3_column_int64($0, 0) }
+            guard !ids.isEmpty else {
+                _ = exec(db, "COMMIT")
+                return
+            }
+            let idMarks = Array(repeating: "?", count: ids.count).joined(separator: ",")
+            let idValues = ids.map(Bound.int)
+            guard run(db, "DELETE FROM passages WHERE rowid IN (\(idMarks))", idValues),
+                  run(db, "DELETE FROM pages WHERE id IN (\(idMarks))", idValues),
+                  exec(db, "COMMIT")
+            else {
+                _ = exec(db, "ROLLBACK")
+                return
+            }
+            scrub(db)
+        }
+    }
+
     func removeAll() {
         queue.async { [self] in
             if let db { sqlite3_close(db) }
@@ -232,6 +256,10 @@ final class PageIndex: @unchecked Sendable {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { done.resume() }
         }
+    }
+
+    func flush() {
+        queue.sync {}
     }
 
     private func find(_ query: PageQuery, limit: Int) -> [PageHit] {

@@ -74,6 +74,19 @@ final class Extensions: NSObject {
     /// dozen at most per extension.
     private(set) var errors: [String: [String]] = [:]
     private(set) var updateTrouble: [String: String] = [:]
+    private var permissionRequestGenerations: [String: Int] = [:]
+
+    func permissionRequestGeneration(for id: String) -> Int {
+        permissionRequestGenerations[id, default: 0]
+    }
+
+    func revokePermissionRequests(for id: String) {
+        permissionRequestGenerations[id, default: 0] &+= 1
+        ExtensionRequest.cancel(id)
+        Extensions.clicked[id] = nil
+        Extensions.touched[id] = nil
+        Extensions.pressed[id] = nil
+    }
 
     func noteError(_ text: String, for id: String) {
         var list = errors[id] ?? []
@@ -633,6 +646,7 @@ final class Extensions: NSObject {
 
     @discardableResult
     private func unload(_ id: String, replacingContext: Bool = true) -> Bool {
+        revokePermissionRequests(for: id)
         guard let context = contexts[id] else { return false }
         var unloaded = false
         do { try controller.unload(context); unloaded = true } catch {}
@@ -852,7 +866,7 @@ final class Extensions: NSObject {
         ExtensionPopup.forget(id)
         ExtensionShims.popups[id] = nil
         ExtensionShims.ownDownloads[id] = nil
-        ExtensionShims.askedDownloads = ExtensionShims.askedDownloads.filter { $0.value != id }
+        ExtensionShims.forgetDownloadIntents(for: id)
         ExtensionShims.panelPath[id] = nil
         ExtensionShims.panelOnClick.remove(id)
     }
@@ -985,6 +999,7 @@ final class Extensions: NSObject {
     }
 
     func remove(_ id: String) {
+        revokePermissionRequests(for: id)
         unload(id)
         ExtensionCapture.forget(id)
         errors[id] = nil
@@ -1003,6 +1018,30 @@ final class Extensions: NSObject {
         if !left.contains(id) { left.append(id) }
         Store.settings.set(left, forKey: Extensions.forgettingKey)
         forgetting[id] = Task { if await forgetData(of: id) { forgotten(id) } }
+    }
+
+    func revokeExtraAccess(_ id: String) {
+        let permissions = ExtensionGrants.rememberedPermissions(for: id)
+        let sites = ExtensionGrants.rememberedSites(for: id)
+        revokePermissionRequests(for: id)
+        ExtensionGrants.forget(id)
+
+        if let context = contexts[id] {
+            for name in permissions {
+                context.setPermissionStatus(.deniedExplicitly, for: WKWebExtension.Permission(rawValue: name))
+            }
+            for string in sites {
+                if let pattern = try? WKWebExtension.MatchPattern(string: string) {
+                    context.setPermissionStatus(.deniedExplicitly, for: pattern)
+                }
+            }
+            Extensions.fence(context)
+        }
+        revision &+= 1
+        actionsChanged += 1
+        if let name = installed.first(where: { $0.id == id })?.name {
+            browser?.announce("Extra access for \(name) revoked")
+        }
     }
 
     /// Ids whose data is still to clear, kept until it is: a quit or a crash
@@ -1507,9 +1546,10 @@ final class Extensions: NSObject {
     }
 
     func ask(install name: String, wants: [String], icon: NSImage?, updating: Bool = false) async -> Bool {
-        await ask(
+        let scope = wants.isEmpty ? "It doesn't ask for anything special" : Extensions.abilities(wants)
+        return await ask(
             "Add “\(name)” to Broadway?",
-            detail: wants.isEmpty ? "It doesn't ask for anything special" : Extensions.abilities(wants),
+            detail: "Scope:\n\(scope)\n\nIt applies across all browser spaces. Private windows stay off unless you allow them separately.\nDuration: it can use this access while enabled. Turn it off or remove it in Settings › Extensions.",
             icon: icon, yes: "Add Extension", no: "Cancel", updating: updating
         )
     }
@@ -1524,11 +1564,16 @@ final class Extensions: NSObject {
             icon: context.webExtension.icon(for: CGSize(width: 64, height: 64)), yes: "Continue", no: "Don't Allow")
     }
 
-    func ask(_ question: String, detail: String, context: WKWebExtensionContext) async -> Bool {
-        await ask(
+    func ask(_ question: String, detail: String, context: WKWebExtensionContext, generation: Int? = nil) async -> Bool {
+        let id = context.uniqueIdentifier
+        return await ask(
             "\(context.webExtension.displayName ?? "An extension") \(question)",
             detail: detail, icon: context.webExtension.icon(for: CGSize(width: 64, height: 64)),
-            yes: "Allow", no: "Don't Allow"
+            yes: "Allow", no: "Don't Allow",
+            valid: { [weak self] in
+                guard let generation else { return true }
+                return self?.permissionRequestGeneration(for: id) == generation
+            }
         )
     }
 
@@ -1551,10 +1596,12 @@ final class Extensions: NSObject {
     /// run modally would stop the whole browser — pages, downloads, every
     /// other extension — for as long as it waits, and an extension can ask
     /// when nobody is looking.
-    private func ask(_ title: String, detail: String, icon: NSImage?, yes: String, no: String, updating: Bool = false) async -> Bool {
+    private func ask(_ title: String, detail: String, icon: NSImage?, yes: String, no: String,
+                     updating: Bool = false, valid: @escaping @MainActor () -> Bool = { true }) async -> Bool {
         let before = question
         let task = Task { @MainActor [weak self] () -> Bool in
             _ = await before?.value
+            guard valid() else { return false }
             self?.asked.append(title)
             self?.askedDetails.append(detail)
             if Store.testing, let answer = self?.answerForTests { return answer }
@@ -1841,8 +1888,13 @@ extension Extensions: WKWebExtensionControllerDelegate {
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissions permissions: Set<WKWebExtension.Permission>, in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext) async -> (Set<WKWebExtension.Permission>, Date?) {
         if let said = ExtensionRequest.recent(extensionContext.uniqueIdentifier, permissions: permissions) { return said ? (permissions, nil) : ([], nil) }
-        let detail = Extensions.abilities(named: permissions.map(\.rawValue))
-        return await ask("asks for more access", detail: detail, context: extensionContext) ? (permissions, nil) : ([], nil)
+        let id = extensionContext.uniqueIdentifier
+        let generation = permissionRequestGeneration(for: id)
+        let detail = ExtensionRequest.detail(names: permissions.map(\.rawValue), sites: [])
+        guard await ask("asks for more access", detail: detail, context: extensionContext, generation: generation),
+              permissionRequestGeneration(for: id) == generation else { return ([], nil) }
+        ExtensionGrants.keep(Array(permissions), sites: [], for: id)
+        return (permissions, nil)
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, promptForPermissionToAccess urls: Set<URL>, in tab: (any WKWebExtensionTab)?, for extensionContext: WKWebExtensionContext) async -> (Set<URL>, Date?) {
@@ -1864,7 +1916,12 @@ extension Extensions: WKWebExtensionControllerDelegate {
             if said { DispatchQueue.main.async { Extensions.fence(extensionContext) } }
             return said ? (wanted, nil) : ([], nil)
         }
-        guard await ask("asks for more access", detail: ExtensionRequest.words(names: [], sites: Array(wanted)), context: extensionContext) else { return ([], nil) }
+        let id = extensionContext.uniqueIdentifier
+        let generation = permissionRequestGeneration(for: id)
+        guard await ask("asks for more access", detail: ExtensionRequest.detail(names: [], sites: Array(wanted)),
+                        context: extensionContext, generation: generation),
+              permissionRequestGeneration(for: id) == generation else { return ([], nil) }
+        ExtensionGrants.keep([], sites: Array(wanted), for: id)
         // Given only once this returns: fenced again right after.
         DispatchQueue.main.async { Extensions.fence(extensionContext) }
         return (wanted, nil)

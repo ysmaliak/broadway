@@ -24,9 +24,18 @@ function clip(seconds) {
 }
 var v = document.getElementById('v');
 window.swap = function (seconds) { v.src = clip(seconds); };
+window.reattach = function () {
+  var old = v, next = old.cloneNode(false);
+  next.id = 'v';
+  next.muted = true;
+  next.playsInline = true;
+  next.src = old.currentSrc || old.src;
+  old.replaceWith(next);
+  v = next;
+};
 document.getElementById('same').href = location.href;
 window.seeks = 0;
-v.addEventListener('seeking', function () { window.seeks++; });
+document.addEventListener('seeking', function () { window.seeks++; }, true);
 if (location.search.indexOf('self') >= 0) {
   v.addEventListener('loadedmetadata', function () {
     var kept = +localStorage.getItem('at');
@@ -149,6 +158,14 @@ try:
     reload()
     t.ok("a shorter video after a longer one at the same address: back where it was", ev(f"{V}.duration") < 41 and abs(at() - left) < 1.5, f"{left} -> {at()}")
 
+    go(f"{BASE}/clip?reattach")
+    left = played_to(30)
+    ev("reattach(); 1")
+    ready()
+    left = played_to(22)
+    reload()
+    t.ok("a dynamically reattached player: back where it was", abs(at() - left) < 1.5, at())
+
     go(f"{BASE}/clip?sleep")
     left = played_to(25)
     other = sv.page("b")
@@ -163,30 +180,6 @@ try:
     time.sleep(2.5)
     t.ok("woken: back where it was", abs(at() - left) < 1.5, at())
 
-    sv.cmd({"do": "go", "id": tab, "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ"})
-    sv.cmd({"do": "wait", "id": tab, "seconds": 25})
-    time.sleep(5)
-    if ready():
-        ev(f"{V}.muted = true; {V}.play(); 1")
-        time.sleep(3)
-        ev(f"{V}.currentTime = 80; 1")
-        time.sleep(6)
-        ev(f"{V}.pause(); 1")
-        time.sleep(1)
-        left = at()
-        ev("location.reload(); 1")
-        time.sleep(2)
-        sv.cmd({"do": "wait", "id": tab, "seconds": 25})
-        ready()
-        time.sleep(4)
-        first = at()
-        time.sleep(5)
-        t.ok("YouTube reloaded: back where it was, and still there", abs(first - left) < 3 and abs(at() - left) < 3, f"{left} -> {first} -> {at()}")
-        ev(f"{V}.muted = true; {V}.play(); 1")
-        time.sleep(3)
-        t.ok("YouTube reloaded: plays on from there", at() > left, at())
-    else:
-        print("  skip  YouTube didn't load")
 finally:
     t.done()
     sv.finish()

@@ -146,6 +146,26 @@ final class AgentLinks {
 
     var live: [AgentLink] { links.filter(\.live) }
 
+    nonisolated static func activityDetail(_ link: AgentLink, spaces: [AgentSpaceName]) -> String {
+        var parts: [String] = []
+        if let space = link.space.flatMap({ id in spaces.first(where: { $0.id == id })?.name }) {
+            parts.append(space)
+        }
+        if let folder = link.folder, !folder.isEmpty {
+            parts.append("folder \(folder)")
+        } else if let place = link.place {
+            parts.append(place)
+        }
+        let age = max(0, Int(Date().timeIntervalSince(link.connected)))
+        let duration = age < 60 ? "under a minute" : age < 3600 ? "\(age / 60) min" : "\(age / 3600) hr"
+        parts.append(duration)
+        if let tab = link.last, !tab.isEmpty {
+            parts.append("last \(tab)")
+        }
+        if link.ended != nil { parts.append("ended") }
+        return parts.joined(separator: " · ")
+    }
+
     func link(_ id: UUID) -> AgentLink? {
         links.first { $0.id == id }
     }

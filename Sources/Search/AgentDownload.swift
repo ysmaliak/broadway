@@ -101,10 +101,89 @@ enum DownloadPlace {
     }
 
     static func write(_ data: Data, to file: URL, seconds: Double) async -> Bool {
-        await race(seconds: seconds) { () -> Bool? in
-            stall(file.path)
-            return (try? data.write(to: file)) != nil
-        } ?? false
+        await commit(data, to: file, numbered: false, seconds: seconds) != nil
+    }
+
+    static func commit(_ data: Data, to file: URL, numbered: Bool, seconds: Double) async -> URL? {
+        final class Gate: @unchecked Sendable {
+            enum State { case open, committing, finished, timedOut }
+            let lock = NSLock()
+            var state = State.open
+
+            func beginCommit() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                guard state == .open else { return false }
+                state = .committing
+                return true
+            }
+
+            func complete() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                guard state == .open || state == .committing else { return false }
+                state = .finished
+                return true
+            }
+
+            func timeout() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                guard state == .open else { return false }
+                state = .timedOut
+                return true
+            }
+        }
+
+        let folder = file.deletingLastPathComponent()
+        let temp = folder.appendingPathComponent(".broadway-" + UUID().uuidString + ".part")
+        let gate = Gate()
+        return await withCheckedContinuation { (done: CheckedContinuation<URL?, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let manager = FileManager.default
+                var result: URL?
+                defer { try? manager.removeItem(at: temp) }
+                do {
+                    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                    stall(file.path)
+                    try data.write(to: temp, options: .atomic)
+                    guard gate.beginCommit() else { return }
+
+                    if numbered {
+                        var candidate = file
+                        for _ in 0..<1000 {
+                            if renamex_np(temp.path, candidate.path, UInt32(RENAME_EXCL)) == 0 {
+                                result = candidate
+                                break
+                            }
+                            if errno != EEXIST {
+                                do {
+                                    try manager.linkItem(atPath: temp.path, toPath: candidate.path)
+                                    result = candidate
+                                    break
+                                } catch {
+                                    guard manager.fileExists(atPath: candidate.path) else { break }
+                                }
+                            }
+                            candidate = free(file.lastPathComponent, in: folder)
+                        }
+                    } else if manager.fileExists(atPath: file.path) {
+                        _ = try manager.replaceItemAt(file, withItemAt: temp)
+                        result = file
+                    } else {
+                        try manager.moveItem(at: temp, to: file)
+                        result = file
+                    }
+                } catch {
+                    result = nil
+                }
+                guard gate.complete() else { return }
+                done.resume(returning: result)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                if gate.timeout() { done.resume(returning: nil) }
+            }
+        }
     }
 }
 

@@ -58,6 +58,7 @@ extension Browser {
         let pairs = splits + parked.values.flatMap(\.splits)
         var taken = Set<Tab.ID>()
         var active: [[Tab]] = []
+        var parkedCandidates: [UUID: [[Tab]]] = [:]
         for tab in due where !taken.contains(tab.id) {
             // A pair is one: both halves due, or neither goes.
             let pair = pairs.first { $0.contains(tab.id) }
@@ -66,11 +67,14 @@ extension Browser {
             taken.formUnion(together.map(\.id))
             if tabs.contains(where: { $0 === tab }) {
                 active.append(together)
-            } else {
-                retire(together, since: since)
+            } else if let space = parked.first(where: { $0.value.tabs.contains { $0 === tab } })?.key {
+                parkedCandidates[space, default: []].append(together)
             }
         }
         retireActive(active, since: since)
+        for (space, candidates) in parkedCandidates {
+            retire(candidates, in: space, since: since)
+        }
     }
 
     private func retireActive(_ candidates: [[Tab]], since: Date) {
@@ -109,14 +113,36 @@ extension Browser {
     /// Asks each page whether it holds something typed, as sleeping does,
     /// one after another, and closes them all only when none does. Then it
     /// looks again: you may have gone back to one while they answered.
-    private func retire(_ together: [Tab], since: Date) {
-        checkRetirement(together) { [weak self] clear in
-            guard let self, clear, self.closeAfter != nil,
-                  together.allSatisfy({ tab in
-                      !self.tabs.contains { $0 === tab } && tab.leftSince <= since && self.stays(because: tab) == nil
-                  }) else { return }
-            for tab in together { self.closeParked(tab) }
+    private func retire(_ candidates: [[Tab]], in space: UUID, since: Date) {
+        guard !candidates.isEmpty else { return }
+        var remaining = candidates.count
+        var ready: [[Tab]] = []
+        for together in candidates {
+            checkRetirement(together) { [weak self] clear in
+                if clear { ready.append(together) }
+                remaining -= 1
+                guard remaining == 0, let self, self.closeAfter != nil else { return }
+                let ids = Set(ready.flatMap { $0.map(\.id) })
+                self.closeParked(ids, in: space, since: since)
+            }
         }
+    }
+
+    private func closeParked(_ ids: Set<Tab.ID>, in space: UUID, since: Date) {
+        guard !ids.isEmpty, var row = parked[space] else { return }
+        let leaving = row.tabs.filter { ids.contains($0.id) }
+        guard leaving.count == ids.count,
+              leaving.allSatisfy({ tab in
+                  tab.leftSince <= since && stays(because: tab) == nil
+              }) else { return }
+        row.tabs.removeAll { ids.contains($0.id) }
+        row.splits = row.splits.filter { Browser.holds($0, in: row.tabs) }
+        if row.active.map(ids.contains) == true {
+            row.active = row.tabs.first { $0.pin == nil }?.id ?? row.tabs.first?.id
+        }
+        for tab in leaving { tab.close() }
+        parked[space] = row
+        writeSession(now: true, space: space, row: row)
     }
 
     /// A tab of a space not on screen: out of its row, and the row written.

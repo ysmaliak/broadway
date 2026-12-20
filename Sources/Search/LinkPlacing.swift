@@ -124,6 +124,7 @@ extension Browsers {
         world.windows = windows.map(\.record.id)
         world.spaces = browser.spaces.map { space in
             LinkWorld.Space(id: space.id, name: space.name,
+                            sharesSignIns: space.accounts.shares,
                             folders: browser.folders(of: space.id).map { LinkWorld.Folder(id: $0.id, name: $0.name) })
         }
         var seen: [(site: String, space: UUID, when: Date)] = []
@@ -360,7 +361,13 @@ extension Browsers {
 
     private static func tell(_ decision: LinkDecision, landing: LinkLanding, from browser: Browser, space: UUID, world: LinkWorld, chosen: Bool) {
         let rule = decision.rule
-        let by = chosen ? "as you chose" : "by a rule"
+        let by: String = if chosen {
+            "as you chose"
+        } else if let matched = rule.flatMap({ LinkRules.shared.rule($0) }) {
+            "because a rule for \(LinkRouter.words(matched.match)) matched"
+        } else {
+            "by a rule"
+        }
         var choices: [OfferBarView.Choice] = []
         let text: String
         switch decision.place {

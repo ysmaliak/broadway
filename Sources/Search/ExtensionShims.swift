@@ -4097,17 +4097,17 @@ enum ExtensionShims {
             return nil
         case "history.deleteUrl":
             let url = (first as? [String: Any])?["url"] as? String ?? ""
-            for trace in browser.history.everything() where trace.url.absoluteString == url {
-                browser.history.forget(trace.key)
-            }
+            let keys = Set(browser.history.everything().compactMap { $0.url.absoluteString == url ? $0.key : nil })
+            browser.history.forget(keys: keys)
             return nil
         case "history.deleteRange":
             let spec = first as? [String: Any] ?? [:]
             let start = Date(timeIntervalSince1970: (spec["startTime"] as? Double ?? 0) / 1000)
             let end = Date(timeIntervalSince1970: (spec["endTime"] as? Double ?? 0) / 1000)
-            for trace in browser.history.everything() where trace.last >= start && trace.last <= end {
-                browser.history.forget(trace.key)
-            }
+            let keys = Set(browser.history.everything().compactMap { trace in
+                trace.last >= start && trace.last <= end ? trace.key : nil
+            })
+            browser.history.forget(keys: keys)
             return nil
         case "history.deleteAll":
             browser.history.forget()
@@ -4122,19 +4122,16 @@ enum ExtensionShims {
             guard let web = ExtensionShims.downloadPage(active: browser.active, tabs: browser.tabs + Browsers.all.filter { $0 !== browser && !$0.keepsNothing }.flatMap(\.tabs)) else {
                 throw Unsupported(what: "No page to download through")
             }
-            if let name = spec["filename"] as? String, !name.isEmpty {
-                // A name it asks for, which may carry folders: only the last part is kept.
-                browser.namedDownloads[url] = (name as NSString).lastPathComponent
-            }
-            ExtensionShims.askedDownloads[url] = id
             let number = browser.loot.nextNumber()
-            ExtensionShims.askedNumbers[url] = number
             let download = await web.startDownload(using: URLRequest(url: url))
+            let name = (spec["filename"] as? String).flatMap { $0.isEmpty ? nil : ($0 as NSString).lastPathComponent }
+            ExtensionShims.bind(download, extensionID: id, number: number, name: name, url: download.originalRequest?.url ?? url)
             browser.keep(download)
             return number
         case "downloads.search":
             let wanted = (first as? [String: Any])?["id"] as? Int
-            let going = ExtensionShims.askedNumbers.filter { wanted == nil || $0.value == wanted }.sorted { $0.value > $1.value }.map { url, number in
+            let going = ExtensionShims.activeDownloadIntents
+                .filter { wanted == nil || $0.number == wanted }.sorted { $0.number > $1.number }.map { url, number in
                 let address = url.scheme?.lowercased() == "data" ? "" : url.absoluteString
                 return ["id": number, "url": address, "finalUrl": address, "filename": "",
                  "state": "in_progress", "exists": false, "mime": ""] as [String: Any]
@@ -4919,10 +4916,35 @@ enum ExtensionShims {
         ([active].compactMap { $0 } + tabs).filter { !$0.shy }.lazy.compactMap(\.built).first
     }
 
-    /// Downloads an extension asked for, by address, until they land; then
-    /// the files they became, which are the only ones it may open.
-    static var askedDownloads: [URL: String] = [:]
-    static var askedNumbers: [URL: Int] = [:]
+    struct DownloadIntent {
+        let extensionID: String
+        let number: Int
+        let name: String?
+        let url: URL
+    }
+
+    private static var downloadIntents: [ObjectIdentifier: DownloadIntent] = [:]
+
+    static func bind(_ download: AnyObject, extensionID: String, number: Int, name: String?, url: URL) {
+        downloadIntents[ObjectIdentifier(download)] = DownloadIntent(extensionID: extensionID, number: number, name: name, url: url)
+    }
+
+    static func intent(for download: AnyObject) -> DownloadIntent? {
+        downloadIntents[ObjectIdentifier(download)]
+    }
+
+    static func takeIntent(for download: AnyObject) -> DownloadIntent? {
+        downloadIntents.removeValue(forKey: ObjectIdentifier(download))
+    }
+
+    static var activeDownloadIntents: [(url: URL, number: Int)] {
+        downloadIntents.values.map { ($0.url, $0.number) }
+    }
+
+    static func forgetDownloadIntents(for extensionID: String) {
+        downloadIntents = downloadIntents.filter { $0.value.extensionID != extensionID }
+    }
+
     static var ownDownloads: [String: Set<String>] = [:]
 
     /// Keep-awake assertions, one per extension that asked.
@@ -5000,7 +5022,7 @@ enum ExtensionShims {
             if cookies { await SignInKeeper.shared.cleared(store) }
         }
         if what["history"] == true, origins == nil {
-            for trace in browser.history.everything() where trace.last >= since { browser.history.forget(trace.key) }
+            browser.history.forget(since: since)
         }
     }
 

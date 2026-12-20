@@ -88,4 +88,29 @@ struct TranslateTests {
         #expect(started == nil)
         #expect(said["error"] as? String == "no page")
     }
+
+    @Test func navigationClearsTranslationBeforeTheNewPageArrives() {
+        let tab = Tab()
+        let old = URL(string: "https://old.example/page")!
+        let next = URL(string: "https://next.example/page")!
+        tab.restore(url: old, title: "Old")
+        tab.translation = TranslationMark(from: "en", to: "fr", phase: .working)
+
+        tab.go(to: next)
+
+        #expect(tab.translation == nil)
+        #expect(tab.address == next)
+    }
+
+    @Test func restingATranslatedTabDropsTheProgressMark() {
+        let tab = Tab()
+        let page = URL(string: "https://translated.example/page")!
+        tab.restore(url: page, title: "Translated")
+        tab.translation = TranslationMark(from: "en", to: "fr", phase: .working)
+
+        tab.rest()
+
+        #expect(tab.asleep)
+        #expect(tab.translation == nil)
+    }
 }

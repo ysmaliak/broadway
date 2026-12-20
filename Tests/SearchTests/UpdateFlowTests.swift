@@ -209,6 +209,25 @@ struct UpdateFlowTests {
         #expect(flow.trouble == nil)
     }
 
+    @Test func checkingAfterAFailedInstallDoesNotRetryTheInstall() {
+        let (flow, engine) = made()
+        var replies: [UpdateChoice] = []
+
+        flow.found(b, stage: .notDownloaded, informational: false) { _ in }
+        flow.press()
+        flow.found(b, stage: .notDownloaded, informational: false) { replies.append($0) }
+        flow.downloadStarted()
+        flow.failed("The update is improperly signed and could not be validated")
+
+        flow.checkNow()
+        flow.found(b, stage: .notDownloaded, informational: false) { replies.append($0) }
+
+        #expect(engine.begins == 2)
+        #expect(replies == [.install, .dismiss])
+        #expect(flow.phase == .idle)
+        #expect(!flow.pressed)
+    }
+
     @Test func installDuringAQuietDownloadFollowsItAndStartsNoSecondOne() {
         let (flow, engine) = made(quietly: true)
         var replies: [UpdateChoice] = []

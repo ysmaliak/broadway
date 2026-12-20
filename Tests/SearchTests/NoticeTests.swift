@@ -215,12 +215,18 @@ struct NoticeTests {
         #expect(browser.announcement == "Copied")
         watched { NoticeClocks.tick(at: start.addingTimeInterval(4)) }
         #expect(browser.announcement == nil)
-        watched { browser.announce("Tab closed", undo: {}) }
+        var undid = 0
+        watched { browser.announce("Tab closed", undo: { undid += 1 }) }
         #expect(browser.announcedKind == .action)
         watched { NoticeClocks.tick(at: start.addingTimeInterval(7.9)) }
         #expect(browser.announcement == "Tab closed")
         watched { NoticeClocks.tick(at: start.addingTimeInterval(8)) }
         #expect(browser.announcement == nil)
+        #expect(browser.hasAnnouncementRecovery)
+        browser.undoAnnounced()
+        browser.undoAnnounced()
+        #expect(undid == 1)
+        #expect(!browser.hasAnnouncementRecovery)
         #expect(browser.announcedUndo == nil)
     }
 

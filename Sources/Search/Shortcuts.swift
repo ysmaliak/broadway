@@ -188,7 +188,7 @@ struct Command: Identifiable {
         Command("view.sitePanel", "Show Side Panel", .view, nil) { $0.toggleSitePanel() },
         Command("view.siteControls", "Site Controls", .view, KeyCombo("e")) { SiteCardPanel.toggle($0) },
         Command("view.clearSite", "Clear Cookies and Reload", .view, nil) { $0.askToClearSite() },
-        Command("view.muteCall", "Mute Call", .view, KeyCombo("m", control: true)) { $0.muteCall() },
+        Command("view.muteCall", "Mute Call Microphone", .view, KeyCombo("m", control: true)) { $0.muteCall() },
         Command("view.developerMode", "Developer Mode", .view, nil) { $0.toggleDeveloperMode() },
         Command("view.device", "Device Mode", .view, KeyCombo("m", shift: true, option: true)) { $0.toggleDevice() },
         Command("view.developerPanel", "Errors and Network", .view, KeyCombo("k", option: true)) { $0.toggleDeveloperPanel() },
@@ -324,7 +324,7 @@ struct Command: Identifiable {
         Command("history.downloads", "Downloads", .history, nil) { $0.hoarding = true },
         Command("history.files", "Files", .history, KeyCombo("j", shift: true)) { $0.filing = true },
         Command("history.clearData", "Clear Browsing Data…", .history, KeyCombo("delete", shift: true)) { $0.clearBrowsingData() },
-        Command("history.clear", "Clear History", .history, nil) { $0.clearHistory() },
+        Command("history.clear", "Clear History…", .history, nil) { $0.askToClear(.history) },
         Command("window.keepOnTop", "Keep Window on Top", .window, nil) { KeepOnTop.toggle($0) },
         Command("window.mergeAll", "Merge All Windows", .window, nil) { WindowMerge.run(into: $0) },
         Command("spaces.next", "Next Space", .spaces, KeyCombo("right", option: true)) { $0.stepSpace(1) },
@@ -350,6 +350,68 @@ struct Command: Identifiable {
                 KeyCombo(String(number), command: false, shift: true, control: true)) { browser in
             browser.sendToSpace(index: number - 1)
         }
+    }
+
+    @MainActor static func available(_ id: String, in browser: Browser) -> Bool {
+        guard let command = named(id) else { return false }
+        return available(command, in: browser)
+    }
+
+    @MainActor static func available(_ command: Command, in browser: Browser) -> Bool {
+        switch command.id {
+        case "file.reopen":
+            guard !(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil) else { return false }
+        case "file.share", "file.savePage", "file.exportPDF", "file.print",
+             "edit.copyPageMarkdown", "edit.fillForm":
+            guard browser.active?.isWeb == true else { return false }
+        case "edit.find":
+            guard browser.active?.isWeb == true || browser.active?.page?.kind == .settings else { return false }
+        case "edit.findNext", "edit.findPrevious":
+            guard browser.canFindAgain else { return false }
+        case "edit.useSelectionForFind":
+            guard browser.canUseSelectionForFind else { return false }
+        case "edit.copyCleanLink":
+            guard !(browser.active?.isBlank ?? true) else { return false }
+        case "edit.copyLinkToHighlight":
+            guard browser.canCopyLinkToHighlight else { return false }
+        case "view.foldGroups":
+            guard browser.canFoldAllGroups else { return false }
+        case "view.unfoldGroups":
+            guard browser.canUnfoldAllGroups else { return false }
+        case "view.muteCall":
+            guard browser.callToMute != nil else { return false }
+        case "view.dusk":
+            guard browser.canDusk else { return false }
+        case "tabs.back":
+            guard browser.backGoes(browser.active) else { return false }
+        case "tabs.forward":
+            guard browser.active?.canGoForward == true else { return false }
+        case "tabs.split":
+            guard browser.active != nil, browser.active?.bench != true else { return false }
+        case "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.swapSplit", "tabs.separateSplit":
+            guard browser.activeSplit != nil else { return false }
+        case "tabs.pickAll":
+            guard !browser.pickableTabs.isEmpty else { return false }
+        case "tabs.moveUp", "tabs.moveDown":
+            guard browser.active != nil else { return false }
+        default:
+            break
+        }
+        if command.section == .spaces {
+            guard browser.showsSpaces else { return false }
+            if let number = spaceNumber(command.id) {
+                guard browser.spaces.indices.contains(number - 1) else { return false }
+                if command.id.hasPrefix("spaces.send.") {
+                    guard browser.spaces[number - 1].id != browser.spaceID else { return false }
+                }
+                return true
+            }
+            if spaceSteps.contains(command.id) { return browser.spaces.count > 1 }
+        }
+        if split.contains(command.id), !browser.prefs.splitView { return false }
+        if dusk.contains(command.id), !browser.prefs.darkensPages { return false }
+        if meeting.contains(command.id), !browser.prefs.nextMeeting { return false }
+        return true
     }
 }
 

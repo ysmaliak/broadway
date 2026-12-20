@@ -192,6 +192,7 @@ extension Tab {
     func loadAgain(_ request: URLRequest) {
         guard let built else { return }
         retry.loadsOwn()
+        advanceDocumentTurn()
         failure = nil
         built.load(request)
     }
@@ -199,11 +200,13 @@ extension Tab {
     func takeDetour(to url: URL) {
         guard let built else { return }
         retry.loadsOwn()
+        advanceDocumentTurn()
         failure = nil
         built.load(URLRequest(url: url))
     }
 
     func showFailure(_ message: String?, at url: URL) {
+        advanceDocumentTurn()
         hold(url, failing: true)
         failure = message
         steps()

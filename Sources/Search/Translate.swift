@@ -63,6 +63,15 @@ final class PageTranslator {
     private(set) var report: [String: Any] = [:]
     private var done: (([String: Any]) -> Void)?
 
+    private func current() -> Bool {
+        guard let tab, let web else { return false }
+        return tab.translator === self && tab.built === web && !Task.isCancelled
+    }
+
+    private func checkCurrent() throws {
+        guard current() else { throw CancellationError() }
+    }
+
     private init(tab: Tab, target: Locale.Language) {
         self.tab = tab
         self.web = tab.built
@@ -101,7 +110,9 @@ final class PageTranslator {
         }
         if restore, let web {
             let frames = self.frames
+            weak var owner: Tab? = tab
             Task { @MainActor in
+                guard let owner, owner.translator == nil, owner.built === web else { return }
                 for frame in [nil] + frames.map(Optional.some) {
                     _ = try? await web.callAsyncJavaScript(PageTranslator.restoreCall, in: frame, contentWorld: Web.world)
                 }
@@ -129,12 +140,15 @@ final class PageTranslator {
                   "cached": 0, "applied": 0, "kept": 0, "chars": 0, "frames": 0, "rounds": 0, "languages": [String: Int]()]
         do {
             let first = try await collect(nil, injecting: true)
+            try checkCurrent()
             report["collectMs"] = ms()
             let hint = try? await web.callAsyncJavaScript("return document.documentElement.lang || ''", contentWorld: Web.world) as? String
+            try checkCurrent()
             let sample = String(first.prefix(400).map(\.plain).joined(separator: "\n").prefix(4000))
             guard let from = PageTranslator.detect(sample, hint: hint) else {
                 throw Failure("Broadway couldn't tell which language this page is in")
             }
+            try checkCurrent()
             source = from
             report["source"] = PageTranslator.code(from)
             tab.translation = TranslationMark(from: PageTranslator.code(from), to: PageTranslator.code(target), phase: .working)
@@ -142,13 +156,16 @@ final class PageTranslator {
                 sessions[PageTranslator.code(from)] = try await session(from: from, main: true)
             }
             try await process(first, in: nil) { self.report["firstSliceMs"] = self.report["firstSliceMs"] ?? ms() }
+            try checkCurrent()
             for frame in tab.translateFrames {
                 try await frameRound(frame)
             }
             report["fullMs"] = ms()
+            try checkCurrent()
             if (report["applied"] as? Int ?? 0) == 0, PageTranslator.same(from, target) {
                 throw Failure("This page is already in \(PageTranslator.name(PageTranslator.code(target)))")
             }
+            try checkCurrent()
             tab.translation?.phase = .done
             finish()
             for await frame in stream {
@@ -168,6 +185,7 @@ final class PageTranslator {
     }
 
     private func frameRound(_ frame: WKFrameInfo) async throws {
+        try checkCurrent()
         let units: [Unit]
         do {
             units = try await collect(frame, injecting: true)
@@ -175,6 +193,7 @@ final class PageTranslator {
             tab?.translateFrames.removeAll { $0 === frame }
             return
         }
+        try checkCurrent()
         if !frames.contains(where: { $0 === frame }) {
             frames.append(frame)
             report["frames"] = frames.count
@@ -209,6 +228,7 @@ final class PageTranslator {
 
     private func process(_ units: [Unit], in frame: WKFrameInfo?, first: (() -> Void)? = nil) async throws {
         guard !units.isEmpty, let web else { return }
+        try checkCurrent()
         report["units"] = (report["units"] as? Int ?? 0) + units.count
         report["parts"] = (report["parts"] as? Int ?? 0) + units.reduce(0) { $0 + $1.parts.count }
         report["chars"] = (report["chars"] as? Int ?? 0) + units.reduce(0) { $0 + $1.plain.count }
@@ -247,6 +267,7 @@ final class PageTranslator {
             }
             let applied = try await web.callAsyncJavaScript("return window.__searchTr ? __searchTr.apply(pairs) : 0",
                                                             arguments: ["pairs": pairs], in: frame, contentWorld: Web.world)
+            try checkCurrent()
             report["applied"] = (report["applied"] as? Int ?? 0) + ((applied as? NSNumber)?.intValue ?? 0)
             first?()
         }

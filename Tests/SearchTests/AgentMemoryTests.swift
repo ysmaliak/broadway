@@ -170,9 +170,27 @@ final class AgentMemoryTests {
         let opened = "# Courier\n\n- one\n"
         let now = opened + "- two\n"
 
-        #expect(store.merged("# Courier\n\n- one, fixed\n", opened: opened, now: now) == "# Courier\n\n- one, fixed\n- two\n")
-        #expect(store.merged("edited", opened: opened, now: opened) == "edited")
-        #expect(store.merged("edited", opened: opened, now: "rewritten") == "edited")
+        #expect(store.merge("# Courier\n\n- one, fixed\n", opened: opened, now: now) == .appended("# Courier\n\n- one, fixed\n- two\n", current: now))
+        #expect(store.merge("edited", opened: opened, now: opened) == .unchanged("edited"))
+        #expect(store.merge("edited", opened: opened, now: "rewritten") == .conflict(current: "rewritten"))
+    }
+
+    @Test func anEditDetectsAConcurrentReplacementBeforeSaving() {
+        let opened = "# Courier\n\n- one\n"
+        let replaced = "# Courier\n\n- changed elsewhere\n"
+
+        #expect(store.merge("# Courier\n\n- one, fixed\n", opened: opened, now: replaced) == .conflict(current: replaced))
+        #expect(store.merge(opened, opened: opened, now: opened + "- two\n") == .appended(opened + "- two\n", current: opened + "- two\n"))
+    }
+
+    @Test func aMemorySaveFailsIfTheFileChangesAfterItWasRead() throws {
+        let who = AgentMemoryWho(name: "Courier")
+        let kept = try store.add("Original", to: .agent, who: who, at: at)
+        let expected = kept.file.text
+        try "# Courier\n\n- Changed elsewhere\n".write(to: kept.file.url, atomically: true, encoding: .utf8)
+
+        #expect(store.saveIfCurrent("# Courier\n\n- My draft\n", to: kept.file.url, expected: expected) == .changed)
+        #expect(store.file(.agent, key: "Courier").text.contains("Changed elsewhere"))
     }
 
     @Test func savingEmptyRemovesAnAgentsFileButNotTheShared() throws {

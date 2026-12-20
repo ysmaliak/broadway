@@ -183,6 +183,7 @@ enum TabsBench {
                 "recent": store.recent.map { ["site": $0.site, "from": $0.from, "went": $0.went] },
                 "notice": browser.linkNotice?.text ?? "",
                 "chooser": LinkChooser.shown?.rows.map(\.title) ?? [],
+                "chooserPending": LinkChooser.pendingCount,
                 "chooserLit": LinkChooser.shown?.choosing.lit ?? -1,
                 "chooserLitShown": LinkChooser.shown?.litShown ?? true,
                 "chooserFaint": LinkChooser.shown?.faint ?? false,

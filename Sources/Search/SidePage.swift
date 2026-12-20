@@ -172,12 +172,44 @@ final class SideDocumentView: NSView {
     override func accessibilityChildren() -> [Any]? {
         let own = super.accessibilityChildren() ?? []
         guard let more = standIns?(), !more.isEmpty else { return own }
-        func frame(_ item: Any) -> NSRect { (item as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero }
-        return (own + more).sorted { one, other in
-            let (a, b) = (frame(one), frame(other))
-            return abs(a.maxY - b.maxY) > 0.5 ? a.maxY > b.maxY : a.minX < b.minX
+        struct Entry {
+            let item: Any
+            let frame: NSRect
+            let index: Int
+            var row = 0
         }
+
+        var entries = (own + more).enumerated().map { index, item in
+            Entry(item: item, frame: (item as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero, index: index)
+        }
+        let byVertical = entries.indices.sorted {
+            if entries[$0].frame.maxY != entries[$1].frame.maxY {
+                return entries[$0].frame.maxY > entries[$1].frame.maxY
+            }
+            return entries[$0].index < entries[$1].index
+        }
+        var anchors: [CGFloat] = []
+        for index in byVertical {
+            if let row = anchors.firstIndex(where: { abs($0 - entries[index].frame.maxY) <= 0.5 }) {
+                entries[index].row = row
+            } else {
+                entries[index].row = anchors.count
+                anchors.append(entries[index].frame.maxY)
+            }
+        }
+        return entries.sorted {
+            if $0.row != $1.row { return $0.row < $1.row }
+            if $0.frame.minX != $1.frame.minX { return $0.frame.minX < $1.frame.minX }
+            if $0.frame.minY != $1.frame.minY { return $0.frame.minY < $1.frame.minY }
+            return $0.index < $1.index
+        }.map(\.item)
     }
+}
+
+enum SideAccessibilityID {
+    static func tab(_ id: UUID) -> String { "sidebar.tab.\(id.uuidString)" }
+    static func group(_ id: UUID) -> String { "sidebar.group.\(id.uuidString)" }
+    static func task(_ id: UUID) -> String { "sidebar.task.\(id.uuidString)" }
 }
 
 final class SideRowStandIn: NSAccessibilityElement {
@@ -189,6 +221,7 @@ final class SideRowStandIn: NSAccessibilityElement {
         self.id = id
         super.init()
         setAccessibilityRole(.button)
+        setAccessibilityIdentifier(SideAccessibilityID.tab(id))
     }
 
     override func isAccessibilityElement() -> Bool { true }
@@ -360,6 +393,13 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     fileprivate var shortcutWatch: [AnyCancellable] = []
     fileprivate let covered = NSHashTable<KitHoverView>.weakObjects()
 
+    private struct AccessibilityFocus {
+        let identifier: String
+        let frame: NSRect
+        weak var object: AnyObject?
+    }
+    private var accessibilityFocusPostPending = false
+
     init(browser: Browser, preview: SidePreview? = nil) {
         self.browser = browser
         self.preview = preview
@@ -506,6 +546,72 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
 
     override func accessibilityChildren() -> [Any]? {
         preview == nil ? super.accessibilityChildren() : []
+    }
+
+    private func accessibilityFocus() -> AccessibilityFocus? {
+        guard let focused = NSApp?.accessibilityFocusedUIElement else { return nil }
+
+        func identifier(_ item: Any) -> String? {
+            guard let element = item as? NSAccessibilityProtocol else { return nil }
+            let value = element.accessibilityIdentifier() ?? ""
+            return value.isEmpty ? nil : value
+        }
+
+        if let view = focused as? NSView {
+            var ancestor: NSView? = view
+            while let current = ancestor {
+                if let value = identifier(current), value.hasPrefix("sidebar.") {
+                    return AccessibilityFocus(identifier: value, frame: current.accessibilityFrame(), object: current)
+                }
+                ancestor = current.superview
+            }
+            return nil
+        }
+        guard let value = identifier(focused), value.hasPrefix("sidebar.") else { return nil }
+        return AccessibilityFocus(identifier: value, frame: (focused as? NSAccessibilityProtocol)?.accessibilityFrame() ?? .zero,
+                                  object: focused as AnyObject)
+    }
+
+    private func accessibilityElement(for identifier: String) -> Any? {
+        let parts = identifier.split(separator: ".")
+        guard parts.count == 3, parts[0] == "sidebar", let id = UUID(uuidString: String(parts[2])) else { return nil }
+        switch parts[1] {
+        case "tab":
+            if let pin = pins[id], pin.window != nil, !pin.isHidden, pin.alphaValue > 0.01 { return pin }
+            if let row = rows[id], row.window != nil, !row.isHidden, row.alphaValue > 0.01 { return row }
+            if let standIn = standIns[id] { return standIn }
+            if let plan = plans[id], preview == nil {
+                let standIn = standIns[id] ?? SideRowStandIn(page: self, id: id)
+                standIn.setAccessibilityLabel(plan.tab.label)
+                standIn.setAccessibilityParent(listDocument)
+                standIns[id] = standIn
+                return standIn
+            }
+            guard let tab = browser.tabs.first(where: { $0.id == id }) else { return nil }
+            if let group = tab.groupID, let heading = headings[group] { return heading }
+            if let folder = browser.taskFolders.first(where: { $0.tabs.contains { $0.id == id } }), let heading = tasks[folder.id] {
+                return heading
+            }
+            return nil
+        case "group": return headings[id]
+        case "task": return tasks[id]
+        default: return nil
+        }
+    }
+
+    private func restoreAccessibilityFocus(_ focus: AccessibilityFocus?) {
+        guard let focus, let target = accessibilityElement(for: focus.identifier),
+              let element = target as? NSAccessibilityProtocol else { return }
+        let moved = element.accessibilityFrame() != focus.frame
+        let replaced = (target as AnyObject) !== focus.object
+        guard moved || replaced, !accessibilityFocusPostPending else { return }
+        accessibilityFocusPostPending = true
+        DispatchQueue.main.async { [weak self, weak target = target as AnyObject] in
+            guard let self else { return }
+            self.accessibilityFocusPostPending = false
+            guard let target else { return }
+            NSAccessibility.post(element: self.listDocument, notification: .layoutChanged, userInfo: [.uiElements: [target]])
+        }
     }
 
     private func showPreviewRest() {
@@ -726,6 +832,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private func layoutNow() {
         let clock = CACurrentMediaTime()
         defer { FrameGaps.shared.note(preview == nil ? (embedded ? "page.embedded" : "page.live") : "page.preview", from: clock) }
+        let focus = accessibilityFocus()
         fillReads = []
         super.layout()
         if isHidden, preview == nil, !embedded, window != nil {
@@ -737,6 +844,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         seenAfter = nil
         fill(nearNow)
         widen()
+        restoreAccessibilityFocus(focus)
     }
 
     private func settleHover(headings scrolled: Bool = false) {

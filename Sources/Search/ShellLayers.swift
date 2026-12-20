@@ -379,7 +379,10 @@ final class AnnouncementView {
         note.setAccessibilityRole(.button)
     }
 
-    var shown: Bool { browser?.announcement != nil }
+    var shown: Bool {
+        guard let browser else { return false }
+        return browser.announcement != nil || browser.hasAnnouncementRecovery
+    }
 
     func sync() {
         guard let browser else { return }
@@ -390,6 +393,14 @@ final class AnnouncementView {
             note.label.text = text
             file = browser.announcedFile
             undoes = browser.announcedUndo != nil
+        } else if browser.announcedUndo != nil {
+            note.label.text = "Undo last action"
+            file = nil
+            undoes = true
+        } else if browser.announcedFile != nil {
+            note.label.text = "Show in Finder"
+            file = browser.announcedFile
+            undoes = false
         }
         note.trailing?.text = undoes ? "Undo" : file != nil ? "Show in Finder" : ""
         note.setAccessibilityLabel(note.label.text)

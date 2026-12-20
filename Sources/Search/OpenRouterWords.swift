@@ -13,7 +13,7 @@ enum AIGroupWords {
         return "Related tabs find each other as you open them. Runs on this Mac. Nothing leaves it."
     }
 
-    static let sent = "Tab titles, site names, folder names and searches go to OpenRouter, never addresses, authors or pages"
+    static let sent = "Tab titles, site names, folder names and searches go to OpenRouter. They may include personal details."
     static let offer = "Add your own key and OpenRouter sorts and names folders. The key stays in this Mac's Keychain."
 
     static func keyLine(state: OpenRouterKey.State, trouble: String?) -> String {

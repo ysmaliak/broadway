@@ -573,6 +573,7 @@ final class TabRowView: KitHoverView {
     }
 
     func show(_ tab: Tab, in browser: Browser, state: RowState) {
+        Bodies.tick("SideRow.configure")
         let changed = self.tab !== tab
         if changed {
             closedLook = false
@@ -731,7 +732,9 @@ final class TabRowView: KitHoverView {
     private var benchHovering: Bool?
 
     private func benchHover(_ over: Bool) {
+        guard benchHovering != over else { return }
         benchHovering = over
+        Bodies.tick("SideRow.state")
         hoverChanged()
     }
 
@@ -760,6 +763,7 @@ final class TabRowView: KitHoverView {
     }
 
     private func stateChanged(from old: RowState) {
+        Bodies.tick("SideRow.state")
         if old.ground != state.ground { applyGround() }
         if old.radius != state.radius { round(from: old.radius) }
         if old.refusals != state.refusals, state.editing { shake() }
@@ -990,11 +994,13 @@ final class TabRowView: KitHoverView {
     }
 
     override func layout() {
+        Bodies.tick("SideRow.layout")
         super.layout()
         refresh()
     }
 
     func refresh() {
+        Bodies.tick("SideRow.paint")
         guard let tab, let browser else { return }
         let height = state.height
         let hovering = isHovering
@@ -1228,7 +1234,7 @@ final class TabRowView: KitHoverView {
         }
 
         setAccessibilityLabel(tab.label)
-        setAccessibilityIdentifier(nil)
+        setAccessibilityIdentifier(SideAccessibilityID.tab(tab.id))
         toolTip = state.hoverCards ? nil : tab.label
         place()
         if let wash, let scene {

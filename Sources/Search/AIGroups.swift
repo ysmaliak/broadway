@@ -1,5 +1,16 @@
 import Foundation
 
+enum AIGroupText {
+    private static let address = try? NSRegularExpression(
+        pattern: #"(?i)(?:https?://|www\.)[^\s<>()]+|(?<![A-Za-z0-9@])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/[^\s<>()]*"#
+    )
+
+    static func remote(_ text: String) -> String {
+        guard let address else { return text }
+        return address.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[address removed]")
+    }
+}
+
 struct AIGroupTab: Equatable, Sendable {
     var id: UUID
     var title: String
@@ -54,6 +65,7 @@ struct AIGroupTab: Equatable, Sendable {
 
     var bare: AIGroupTab {
         var out = self
+        out.title = AIGroupText.remote(out.title)
         out.query = ""
         out.path = ""
         out.by = ""
@@ -77,7 +89,7 @@ struct AIGroupInfo: Equatable, Sendable {
     }
 
     var bare: AIGroupInfo {
-        AIGroupInfo(id: id, name: name, members: members.map(\.bare), settled: settled)
+        AIGroupInfo(id: id, name: AIGroupText.remote(name), members: members.map(\.bare), settled: settled)
     }
 }
 
@@ -352,10 +364,10 @@ enum AIGroupPrompt {
         var lines = ["Tabs:"] + tabs.prefix(12).map { "- \($0.remoteLine)" }
         let common = AIGroupEvidence.common(tabs).prefix(3).map { AIGroupEvidence.written($0, in: tabs) }
         if !common.isEmpty { lines.append("Every tab has: \(common.joined(separator: ", "))") }
-        if let query = ask.query { lines.append("Searched for: \(query)") }
-        lines.append("Current name: \(ask.current ?? "none")")
+        if let query = ask.query { lines.append("Searched for: \(AIGroupText.remote(query))") }
+        lines.append("Current name: \(AIGroupText.remote(ask.current ?? "none"))")
         if ask.emoji { lines.append("Current emoji: \(ask.currentEmoji ?? "none")") }
-        for refused in ask.rejected { lines.append("Not allowed: \(refused)") }
+        for refused in ask.rejected { lines.append("Not allowed: \(AIGroupText.remote(refused))") }
         return lines.joined(separator: "\n")
     }
 

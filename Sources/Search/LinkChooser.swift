@@ -47,6 +47,20 @@ struct LinkChoosing: Equatable {
 
 @MainActor
 final class LinkChooser {
+    private final class Pending {
+        weak var browser: Browser?
+        let link: IncomingLink
+        let url: URL
+        let world: LinkWorld
+
+        init(link: IncomingLink, url: URL, browser: Browser, world: LinkWorld) {
+            self.browser = browser
+            self.link = link
+            self.url = url
+            self.world = world
+        }
+    }
+
     enum Row: Equatable {
         case space(UUID, name: String)
         case window
@@ -78,6 +92,9 @@ final class LinkChooser {
     }
 
     private(set) static var shown: LinkChooser?
+    private static var pending: [Pending] = []
+
+    static var pendingCount: Int { pending.count }
 
     let link: IncomingLink
     let url: URL
@@ -132,10 +149,27 @@ final class LinkChooser {
     }
 
     static func ask(_ link: IncomingLink, url: URL, in browser: Browser, world: LinkWorld) {
-        shown?.finish(nil, animated: false)
+        if let shown, !shown.done {
+            pending.append(Pending(link: link, url: url, browser: browser, world: world))
+            shown.pendingChanged()
+            return
+        }
+        present(link, url: url, browser: browser, world: world)
+    }
+
+    private static func present(_ link: IncomingLink, url: URL, browser: Browser, world: LinkWorld) {
         let chooser = LinkChooser(link: link, url: url, browser: browser, world: world)
         shown = chooser
         chooser.present()
+    }
+
+    private static func presentNext() {
+        while !pending.isEmpty {
+            let next = pending.removeFirst()
+            guard let browser = next.browser else { continue }
+            present(next.link, url: next.url, browser: browser, world: next.world)
+            return
+        }
     }
 
     private func present() {
@@ -155,7 +189,11 @@ final class LinkChooser {
         if browser.editing { browser.quitField() }
         var marks: [UUID: LinkChooserView.Mark] = [:]
         for space in browser.spaces { marks[space.id] = LinkChooserView.Mark(icon: space.shownIcon, look: space.look ?? SpaceLook()) }
-        let made = LinkChooserView(rows: rows, url: url, site: site, marks: marks)
+        let sharesSignIns = world.spaces.reduce(into: [UUID: Bool]()) { result, space in
+            result[space.id] = space.sharesSignIns
+        }
+        let made = LinkChooserView(rows: rows, url: url, site: site, marks: marks,
+                                   sharesSignIns: sharesSignIns, pending: Self.pending.count)
         made.lit = choosing.lit
         made.always = always
         made.look = browser.makingSpace ? browser.draftLook : browser.space.look ?? SpaceLook()
@@ -175,6 +213,10 @@ final class LinkChooser {
         watch(window, panel.window)
     }
 
+    fileprivate func pendingChanged() {
+        view?.pending = Self.pending.count
+    }
+
     func point(at index: Int) {
         guard !done, rows.indices.contains(index) else { return }
         choosing.point(at: index)
@@ -187,14 +229,16 @@ final class LinkChooser {
         }
         let center = NotificationCenter.default
         let gone: (Notification) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.finish(nil, animated: false) }
+            MainActor.assumeIsolated { self?.finish(nil, animated: false, advancePending: false) }
         }
         let resigned: (Notification) -> Void = { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, !self.done, let panel = self.panel else { return }
                 let key = NSApp.keyWindow
                 let fieldUp = key === self.browser?.window && self.browser?.editing == true
-                if fieldUp || (key !== panel.window && key !== self.browser?.window) { self.finish(nil) }
+                if fieldUp || (key !== panel.window && key !== self.browser?.window) {
+                    self.finish(nil, advancePending: false)
+                }
             }
         }
         watching = [
@@ -240,6 +284,7 @@ final class LinkChooser {
 
     func drop(animated: Bool = false) {
         guard !done else { return }
+        Self.pending.removeAll()
         done = true
         close(animated: animated)
     }
@@ -255,22 +300,27 @@ final class LinkChooser {
         if LinkChooser.shown === self { LinkChooser.shown = nil }
     }
 
-    func finish(_ index: Int?, animated: Bool = true) {
+    func finish(_ index: Int?, animated: Bool = true, advancePending: Bool = true) {
         guard !done else { return }
+        let wasShown = Self.shown === self
         done = true
         close(animated: animated)
-        guard let browser else { return }
-        guard let index, rows.indices.contains(index) else {
-            Browsers.apply(LinkDecision(url: url, place: .here, rule: nil, steps: ["You chose where you are"], background: false),
-                           link: link, from: browser, world: world)
-            return
+        if let browser {
+            if let index, rows.indices.contains(index) {
+                let row = rows[index]
+                if always, let site { LinkRules.shared.always(site, to: row.target) }
+                let decision = LinkDecision(url: url, place: row.place == .space(browser.spaceID, folder: nil) ? .here : row.place,
+                                            rule: nil, steps: ["You chose \(row.title)"], background: false)
+                let landing = Browsers.apply(decision, link: link, from: browser, world: world, chosen: decision.place != .here)
+                if landing.forward, !Store.testing { landing.browser.window?.makeKeyAndOrderFront(nil) }
+            } else {
+                Browsers.apply(LinkDecision(url: url, place: .here, rule: nil, steps: ["You chose where you are"], background: false),
+                               link: link, from: browser, world: world)
+            }
         }
-        let row = rows[index]
-        if always, let site { LinkRules.shared.always(site, to: row.target) }
-        let decision = LinkDecision(url: url, place: row.place == .space(browser.spaceID, folder: nil) ? .here : row.place,
-                                    rule: nil, steps: ["You chose \(row.title)"], background: false)
-        let landing = Browsers.apply(decision, link: link, from: browser, world: world, chosen: decision.place != .here)
-        if landing.forward, !Store.testing { landing.browser.window?.makeKeyAndOrderFront(nil) }
+        if wasShown {
+            if advancePending { Self.presentNext() } else { Self.pending.removeAll() }
+        }
     }
 }
 
