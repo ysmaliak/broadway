@@ -163,6 +163,13 @@ def connect_and_open(base):
     return found, one, two
 
 
+def cursor(activity):
+    def matches():
+        shown = state()["chrome"].get("cursors", [])
+        return len(shown) == 1 and shown[0]["activity"] == activity
+    check(f"the page shows one {activity} face", wait_for(matches, 4), state()["chrome"].get("cursors"))
+
+
 def drive(found, one):
     row = agent("row", link=found["id"][:8], index=0)
     active = next((tab for tab in row["agentTabs"] if tab["active"]), None)
@@ -173,16 +180,20 @@ def drive(found, one):
     box = next((item["ref"] for item in refs if item.get("role") in ("textbox", "searchbox")), None)
     button = next((item["ref"] for item in refs if item.get("role") == "button"), None)
     check("snapshot gives refs", box and button, result.stdout[:400])
+    cursor("reading")
     typed, result = data("type", box or "@e0", "hello agent", "--tab", one)
     check("type", typed and typed["ok"], result.stdout + result.stderr)
     pointer = state()["pointer"]
     check("the pointer shows where it types", pointer.get("kind") == "type" and probe_agent(pointer.get("name")), pointer)
     status = card("Probe Agent")["status"]
     check("the status line says what it does", status.startswith("Typing") or status.startswith("Reading"), status)
+    cursor("typing")
     film("01-working")
     clicked, result = data("click", button or "@e0", "--tab", one)
     check("click", clicked and clicked["ok"], result.stdout + result.stderr)
     check("the pointer moved to the click", state()["pointer"].get("kind") == "click", state()["pointer"])
+    cursor("clicking")
+    cursor("thinking")
     two_links = [row for row in state()["links"] if probe_agent(row["name"])]
     check("still one session", len(two_links) == 1, two_links)
 

@@ -340,7 +340,7 @@ extension BrowserToolbox {
         guard let window = view.window else { return .failure("That page has no view to drag in", code: .unseen) }
         acting(tab, "Dragging")
         await mark(tab, ref: ref, task: task)
-        point(tab, ["x": stop.x - 1, "y": stop.y - 1, "width": 2, "height": 2], .click, task: task)
+        point(tab, CGRect(x: stop.x - 1, y: stop.y - 1, width: 2, height: 2), .click, task: task)
         let middle = CGPoint(x: (start.x + stop.x) / 2, y: (start.y + stop.y) / 2)
         let steps: [(NSEvent.EventType, CGPoint)] = [(.leftMouseDown, start), (.leftMouseDragged, middle), (.leftMouseDragged, stop), (.leftMouseUp, stop)]
         for (type, spot) in steps {

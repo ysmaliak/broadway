@@ -21,6 +21,7 @@ final class TabPageView: NSView {
     private var setup = Setup()
     private var stage: StageView?
     private var layers: PageLayersView?
+    private var pointer: AgentPointerView?
     private var cover: PageCover?
     private var note: PageNote?
     private var trouble: PageTroubleView?
@@ -104,6 +105,14 @@ final class TabPageView: NSView {
         }
         layers?.look = look
         layers?.needsLayout = true
+        if browser != nil, setup.space == nil, !setup.veiled, !tab.floating, let cursor = AgentCursor.current(tab) {
+            let view = pointer ?? made(AgentPointerView(), below: swipe)
+            pointer = view
+            view.show(cursor)
+        } else if let pointer {
+            pointer.removeFromSuperview()
+            self.pointer = nil
+        }
         showCover(animated: animated)
         showNote(animated: animated)
         note?.page = page

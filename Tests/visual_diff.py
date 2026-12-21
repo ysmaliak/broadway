@@ -147,7 +147,6 @@ SURFACES = {
     "fetch-doors-lifted": {"surface": {"name": "fetch-doors", "lift": 0.8, "ground": "3139FB"}},
     "recent-downloads": {"surface": {"name": "recent-downloads"}},
     "agent-card": {"surface": {"name": "agent-card"}},
-    "agent-badge": {"surface": {"name": "agent-badge"}},
     "find-bar": {"surface": {"name": "find-bar"}},
     "find-bar-empty": {"surface": {"name": "find-bar-empty"}},
     "find-bar-narrow": {"surface": {"name": "find-bar-narrow"}},

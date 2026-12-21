@@ -62,6 +62,21 @@ final class AgentDrivingTests {
         #expect(tab.driving)
     }
 
+    @Test func theCursorUsesZoomedPagePointsAndClearsTheTargetOnTakeover() {
+        defer { AgentPointers.shared.clear(tab.id) }
+        browser.select(tab)
+        tab.web.pageZoom = 1.5
+        box.acting(tab, "Hovering")
+        box.point(tab, ["x": 20, "y": 12, "width": 40, "height": 16], .hover, task: task)
+        #expect(AgentCursor.current(tab)?.activity == .hovering)
+        #expect(AgentCursor.current(tab)?.pointer?.target == CGRect(x: 30, y: 18, width: 60, height: 24))
+        #expect(browser.takeOver())
+        #expect(AgentCursor.current(tab) == nil)
+        #expect(browser.handBack())
+        #expect(AgentCursor.current(tab)?.activity == .thinking)
+        #expect(AgentCursor.current(tab)?.pointer == nil)
+    }
+
     @Test func aFinishedTabHasNoAgentToTakeOverFrom() {
         tab.agentFinished = Date()
         tab.agentActing = nil

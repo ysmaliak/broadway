@@ -550,7 +550,6 @@ extension SpaceStagePreviewView {
 @MainActor
 final class AIOverlayView: KitFlippedView {
     let browser: Browser
-    private let pointer = AgentPointerView()
     private var card: AgentCardView?
     private weak var leavingCard: AgentCardView?
     private(set) var cardFrame: CGRect? { didSet { if cardFrame != oldValue { onCard?() } } }
@@ -559,8 +558,6 @@ final class AIOverlayView: KitFlippedView {
     init(browser: Browser) {
         self.browser = browser
         super.init(frame: .zero)
-        pointer.setAccessibilityElement(false)
-        addSubview(pointer)
     }
 
     @available(*, unavailable)
@@ -573,11 +570,6 @@ final class AIOverlayView: KitFlippedView {
 
     override func layout() {
         super.layout()
-        let tab = browser.active
-        pointer.isHidden = tab == nil || browser.activeSplit != nil
-        pointer.frame = bounds
-        pointer.tab = tab?.id
-        pointer.driving = tab?.driving ?? false
         if AgentDesk.shared.front != nil {
             let fresh = card == nil
             let view = card ?? {

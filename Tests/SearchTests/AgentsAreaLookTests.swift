@@ -303,16 +303,46 @@ final class AgentsAreaLookTests {
         text("Search", .systemFont(ofSize: 14, weight: .medium), .white, at: CGPoint(x: 400, y: 78))
         let window = makeWindow(page, dark: false, size: CGSize(width: 520, height: 200))
         let pointer = AgentPointerView()
-        pointer.tab = tab.id
+        AgentCharacterFace.shownInTests = true
+        defer {
+            AgentCharacterFace.shownInTests = false
+            AgentPointers.shared.clear(tab.id)
+        }
         pointer.frame = window.contentView?.bounds ?? .zero
         pointer.autoresizingMask = [.width, .height]
         window.contentView?.addSubview(pointer)
-        AgentPointers.shared.point(tab.id, AgentPointer(target: field, kind: .type, at: Date(), name: link.name, accent: link.accent))
-        try await Task.sleep(for: .milliseconds(500))
-        try await shoot(window, frames: 1, every: 0, to: folder.appendingPathComponent("pointer-typing"))
-        AgentPointers.shared.point(tab.id, AgentPointer(target: CGRect(x: 380, y: 70, width: 90, height: 34), kind: .click, at: Date(), name: link.name, accent: link.accent))
-        try await Task.sleep(for: .milliseconds(120))
-        try await shoot(window, frames: 1, every: 0, to: folder.appendingPathComponent("pointer-click"))
+        func show(_ action: String?, _ kind: AgentPointer.Kind? = nil, at rect: CGRect = .zero) throws {
+            tab.agentActing = action
+            if let kind {
+                AgentPointers.shared.point(tab.id, AgentPointer(target: rect, kind: kind, at: Date(), name: link.name, accent: link.accent))
+            } else {
+                AgentPointers.shared.rest(tab.id)
+            }
+            pointer.show(try #require(AgentCursor.current(tab)))
+        }
+        try show(nil)
+        let film = WindowFilm(window: window)
+        try await film.start()
+        try await Task.sleep(for: .seconds(1.3))
+        try show("Reading")
+        try await Task.sleep(for: .seconds(1.4))
+        try show("Typing", .type, at: field)
+        try await Task.sleep(for: .seconds(1.2))
+        let button = CGRect(x: 380, y: 70, width: 90, height: 34)
+        try show("Clicking", .click, at: button)
+        try await Task.sleep(for: .seconds(1))
+        try show("Scrolling")
+        try await Task.sleep(for: .seconds(1.4))
+        try show(nil)
+        try await Task.sleep(for: .seconds(1))
+        let frames = try await film.stop()
+        for (index, frame) in frames.enumerated() {
+            let path = folder.appendingPathComponent(String(format: "pointer-%04d.png", index))
+            let rep = NSBitmapImageRep(cgImage: frame.image)
+            try rep.representation(using: .png, properties: [:])?.write(to: path)
+        }
+        let times = frames.map { String($0.time) }.joined(separator: "\n")
+        try times.write(to: folder.appendingPathComponent("pointer-times.txt"), atomically: true, encoding: .utf8)
     }
 
     private func shoot(_ window: NSWindow, frames count: Int, every: Double, to base: URL, columns: Int = 4) async throws {

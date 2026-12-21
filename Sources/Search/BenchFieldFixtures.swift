@@ -126,7 +126,7 @@ enum BenchFieldFixtures {
 
     static let names = ["field-rows", "now-rows", "field-chips", "field-slab", "field-bar", "field-menu",
                         "extension-icons", "fetch-doors", "recent-downloads",
-                        "agent-card", "agent-badge"]
+                        "agent-card"]
 
     static func surface(_ name: String, _ request: [String: Any], browser: Browser?) -> NSView? {
         let ink = KitInk(lift: request["lift"] as? Double ?? 0)
@@ -189,9 +189,6 @@ enum BenchFieldFixtures {
             AgentDesk.shared.benchAsk(question)
             let card = AgentCardView(browser: browser, desk: .shared)
             return padded(card, NSSize(width: 460, height: card.intrinsicContentSize.height))
-        case "agent-badge":
-            let badge = AgentActingBadgeView(doing: "Filling in the form")
-            return padded(badge, badge.intrinsicContentSize)
         default:
             return nil
         }

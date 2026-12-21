@@ -330,11 +330,6 @@ enum AgentPage {
     return asked.defaultPrevented || (typeof asked.returnValue === 'string' && asked.returnValue !== '');
     """
 
-    static let boxScript = find + """
-    var r = el.getBoundingClientRect();
-    return { x: r.left, y: r.top, width: r.width, height: r.height };
-    """
-
     static let clickScript = find + """
     var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     var options = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, view: window };
@@ -356,6 +351,7 @@ enum AgentPage {
     if (el.disabled) return { failed: 'That box is disabled', what: 'That box', code: 'not_actionable', reason: 'disabled' };
     if (el.readOnly) return { failed: 'That box is read-only', code: 'not_actionable', reason: 'readonly' };
     el.focus();
+    var fieldRect = el.getBoundingClientRect();
     if (replace) {
       if (input) {
         var setter = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set;
@@ -373,7 +369,8 @@ enum AgentPage {
     }
     el.dispatchEvent(new Event('change', { bubbles: true }));
     if (submit && el.form) { if (el.form.requestSubmit) el.form.requestSubmit(); else el.form.submit(); }
-    return { ok: true, value: input ? String(el.value).slice(0, 200) : (el.innerText || '').slice(0, 200) };
+    return { ok: true, fieldRect: { x: fieldRect.left, y: fieldRect.top, width: fieldRect.width, height: fieldRect.height },
+             value: input ? String(el.value).slice(0, 200) : (el.innerText || '').slice(0, 200) };
     """
 
     private static let choiceCheck = """
@@ -742,6 +739,13 @@ final class BrowserToolbox: AgentToolbox {
 
     func point(_ tab: Tab, _ box: Any?, _ kind: AgentPointer.Kind, task: UUID?) {
         guard !tab.driving, let rect = AgentPointer.rect(box), rect.width > 0 || rect.height > 0 else { return }
+        let zoom = tab.built?.pageZoom ?? 1
+        point(tab, rect.applying(CGAffineTransform(scaleX: zoom, y: zoom)), kind, task: task)
+    }
+
+    // WebKit mouse events already use view points. DOM boxes above are in CSS pixels.
+    func point(_ tab: Tab, _ rect: CGRect, _ kind: AgentPointer.Kind, task: UUID?) {
+        guard !tab.driving else { return }
         let link = (task ?? tab.agentTask).flatMap { AgentLinks.shared.link($0) }
         AgentPointers.shared.point(tab.id, AgentPointer(target: rect, kind: kind, at: Date(), name: link?.tag() ?? "Agent", accent: link?.accent ?? 0))
     }
@@ -1376,13 +1380,10 @@ final class BrowserToolbox: AgentToolbox {
         var facts = ActionFacts(spot?["facts"] as? [String: Any] ?? [:])
         let framed = AgentRef(ref).frame != nil
         if tab.agent, !framed, let refused = AgentPage.refusesOwnWindow(spot?["opens"] as? String) { return .failure(refused, code: .opensWindow) }
-        if !framed, let pointed, let spotted = landing(pointed, spot, tab: tab) { point(tab, ["x": spotted.x - 1, "y": spotted.y - 1, "width": 2, "height": 2], .click, task: task) }
-        else if !framed, let spot { point(tab, ["x": spot["left"] ?? 0, "y": spot["top"] ?? 0, "width": spot["width"] ?? 0, "height": spot["height"] ?? 0], .click, task: task) }
         if framed, await timed(tab, AgentPage.captchaScript) as? Bool == true { facts.captcha = true }
         if leaves(facts, tab: tab, browser: browser) {
             return .failure("That link would take the person's tab elsewhere, and an agent never does that. Use open for a tab of your own.", code: .refused)
         }
-        AgentClock.mark("pointer")
         let place = tab.pageAddress
         let decided = await decide(facts, final: final, tab: tab, task: task)
         if let refused = decided.refused { return refused }
@@ -1396,6 +1397,9 @@ final class BrowserToolbox: AgentToolbox {
                 return .failure("The page changed while the person was answering, so nothing was clicked. Look again.", code: .refChanged)
             }
         }
+        if !framed, let pointed, let spotted = landing(pointed, spot, tab: tab) { point(tab, ["x": spotted.x - 1, "y": spotted.y - 1, "width": 2, "height": 2], .click, task: task) }
+        else if !framed, let spot { point(tab, ["x": spot["left"] ?? 0, "y": spot["top"] ?? 0, "width": spot["width"] ?? 0, "height": spot["height"] ?? 0], .click, task: task) }
+        AgentClock.mark("pointer")
         await mark(tab, ref: ref, task: task)
         AgentClock.mark("watch")
         let zoom = Double(max(tab.web.pageZoom, 0.1))
@@ -1472,6 +1476,7 @@ final class BrowserToolbox: AgentToolbox {
         let selector = NSSelectorFromString("_simulateMouseMove:")
         guard view.responds(to: selector) else { return .failure("This WebKit version cannot hover without the system pointer", code: .unseen) }
         await mark(tab, ref: ref, task: task)
+        point(tab, CGRect(x: x - 1, y: y - 1, width: 2, height: 2), .hover, task: task)
         let current = NSSelectorFromString("_setCurrentEvent:")
         let previous = NSApp.currentEvent
         if NSApp.responds(to: current) { _ = NSApp.perform(current, with: event) }
@@ -1603,9 +1608,6 @@ final class BrowserToolbox: AgentToolbox {
             return .failure("The page gave no answer", code: .noAnswer)
         }
         if found["failed"] != nil { return pageFailure(found, tab: tab, ref: ref) }
-        if AgentRef(ref).frame == nil, tab.built?.window != nil {
-            point(tab, await inFrame(tab, ref, AgentPage.boxScript), .type, task: task)
-        }
         let facts = ActionFacts(found)
         if submit || facts.captcha {
             if leaves(facts, tab: tab, browser: browser, enter: submit) {
@@ -1622,6 +1624,9 @@ final class BrowserToolbox: AgentToolbox {
             return .failure("The text was sent, but the page didn't say whether it landed", code: .failed, hint: "Look before you type again", retrySafe: false)
         }
         if said["failed"] != nil { return dropdown(pageFailure(said, tab: tab, ref: ref), said, ref: ref, text: arguments["text"] as? String ?? "") }
+        if let field = said.removeValue(forKey: "fieldRect"), AgentRef(ref).frame == nil, tab.built?.window != nil {
+            point(tab, field, .type, task: task)
+        }
         if let value = said.removeValue(forKey: "value") as? String, !value.isEmpty {
             AgentWatchBox.current?.kept["value"] = value
             let typed = arguments["text"] as? String ?? ""
@@ -1996,57 +2001,5 @@ final class BrowserToolbox: AgentToolbox {
             if tab.loading { lines.append("The page is still loading") }
         }
         return .failure(lines.joined(separator: "\n"), code: .timeout, hint: "Look with broadway snapshot, or wait longer with --seconds", retrySafe: true, data: data)
-    }
-}
-
-final class AgentActingBadgeView: NSView {
-    var doing: String { didSet { if doing != oldValue { refresh() } } }
-    private let glass = KitGlass.floating(capsule: true)
-    private let stage = KitFlippedView()
-    private let icon = KitSymbol("sparkles", style: KitSymbol.Style(size: 11), tint: KitColor.ink)
-    private let label = KitLabel("", font: .systemFont(ofSize: 12), color: KitColor.ink)
-
-    init(doing: String) {
-        self.doing = doing
-        super.init(frame: .zero)
-        glass.hold(stage)
-        addSubview(glass)
-        stage.addSubview(icon)
-        stage.addSubview(label)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        refresh()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    private func refresh() {
-        label.text = "An agent is working here: \(doing)"
-        setAccessibilityLabel(label.text)
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-    }
-
-    private var lineHeight: CGFloat { ceil(label.measure(width: .greatestFiniteMagnitude).height * 2) / 2 }
-
-    override var intrinsicContentSize: NSSize {
-        let scale = kitScale
-        let iconWidth = icon.intrinsicContentSize.width
-        return NSSize(width: 12 + iconWidth + 6 + FieldLine.width(label, scale: scale) + 12, height: lineHeight + 14)
-    }
-
-    override func layout() {
-        super.layout()
-        let height = lineHeight + 14
-        let width = min(bounds.width, intrinsicContentSize.width)
-        glass.frame = NSRect(x: (bounds.width - width) / 2, y: 0, width: width, height: height)
-        stage.frame = glass.bounds
-        let iconWidth = icon.intrinsicContentSize.width
-        icon.centre(in: NSRect(x: 12, y: 0, width: iconWidth, height: height))
-        label.frame = stage.kitSnap(NSRect(x: 12 + iconWidth + 6, y: 0, width: max(0, width - 30 - iconWidth), height: height))
     }
 }

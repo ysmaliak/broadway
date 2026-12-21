@@ -758,10 +758,10 @@ final class Tab: Identifiable {
     @ObservationIgnored var handedBack = false
     @ObservationIgnored var agentFrames: [String: String] = [:]
     @ObservationIgnored private(set) var sealed: Set<String> = []
-    @ObservationIgnored var agentTask: UUID?
+    var agentTask: UUID?
     @ObservationIgnored var agentFolder: UUID?
     @ObservationIgnored var agentSeen = false
-    @ObservationIgnored var agentFinished: Date?
+    var agentFinished: Date?
     var agentMood: AgentMood?
     @ObservationIgnored var agentLed = 0
     @ObservationIgnored var agentSteered: Date?

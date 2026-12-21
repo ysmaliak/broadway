@@ -432,7 +432,6 @@ final class ShellLowerLayer: ShellLayer {
     private var developer: (key: String, view: OfferBarView)?
     private var linkBar: (id: UUID, view: OfferBarView)?
     private var veil: CapsuleNote?
-    private var acting: AgentActingBadgeView?
     private var driving: AgentDrivingBarView?
     private var link: LinkBubbleView?
 
@@ -580,13 +579,6 @@ final class ShellLowerLayer: ShellLayer {
             veil = nil
         }
         let agentPane = barPane(paned: browser.prefs.splitView && browser.activeSplit != nil)
-        if let tab = browser.active, let doing = tab.agentActing, !tab.driving {
-            let view = kept(&acting, true) { AgentActingBadgeView(doing: doing) }
-            view?.doing = doing
-            if let view { bars.append(.init(view: view, kind: .progress, pane: agentPane)) }
-        } else {
-            acting = nil
-        }
         if browser.active?.driving == true {
             let view = kept(&driving, true) { AgentDrivingBarView { [weak browser] in _ = browser?.handBack() } }
             if let view { bars.append(.init(view: view, kind: .question, pane: agentPane)) }

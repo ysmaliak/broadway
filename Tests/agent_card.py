@@ -17,8 +17,8 @@ in a world of its own, started hidden behind every window, driven by the real
    gives way to the sidebar's close button, and needs you opens nothing.
 3. rim: the agent's tab wears the agent's colour round its page, another tab does
    not, and in Split View only the agent's pane does.
-4. pills: what the agent is doing and "You're driving" show at the bottom of the
-   page, nearest the edge, under another bar, and with the sidebar hidden.
+4. Each live pane has a face. Taking over replaces it with the driving control,
+   including with another bar or with the sidebar hidden.
 
 Pictures are of the probe window by its id only. The fold's motion is read from the
 height the card laid out on each display frame, which the bench keeps. BROADWAY_APP picks
@@ -747,13 +747,16 @@ def main():
         time.sleep(0.6)
         broadway("scroll", "--tab", one, env=CLAUDE)
         broadway("scroll", "--tab", one, env=CLAUDE)
-        pills = wait_for(lambda: [p for p in chrome().get("pills", []) if p["kind"] == "acting"], 2) or []
+        def scrolling():
+            return next((c["box"] for c in chrome().get("cursors", []) if c["activity"] == "scrolling"), None)
+
+        box = wait_for(scrolling, 2)
         left = pane(one[:8].lower())
-        shoot("pill-acting-split")
-        box = pills[0]["box"] if pills else None
-        t.ok("pills", "Split View: the acting pill sits at the bottom of the agent's pane, in its middle",
-             bool(box) and bool(left) and abs(box[0] + box[2] / 2 - (left["x"] + left["width"] / 2)) < 2
-             and 0 < left["y"] + left["height"] - (box[1] + box[3]) < 40, (box, left))
+        cursors = chrome().get("cursors", [])
+        shoot("faces-split")
+        t.ok("faces", "Split View: each agent has a face and the scrolling face stays inside its pane",
+             len(cursors) == 2 and box and left and left["x"] <= box[0] < left["x"] + left["width"] - box[2]
+             and left["y"] <= box[1] < left["y"] + left["height"] - box[3], (cursors, left))
         broadway("agents", "done", env=CODEX)
         time.sleep(1.0)
         for dark in (False, True):
@@ -778,35 +781,34 @@ def main():
         two = agents("state")
         second = next((tab for tab in two.get("agentTabs", []) if tab["active"]), {}).get("id", "")[:8].lower()
 
-        def acting_pill():
+        def scroll_face():
             broadway("scroll", "--tab", second, env=CLAUDE)
             broadway("scroll", "--tab", second, env=CLAUDE)
-            return wait_for(lambda: [p for p in chrome().get("pills", []) if p["kind"] == "acting"], 2)
+            return wait_for(scrolling, 2)
 
         for dark in (False, True):
             stage(dark)
             look("noir" if dark else "pale")
-            pills = acting_pill() or []
+            box = scroll_face()
             said = chrome()
-            shoot(f"pill-acting-{'dark' if dark else 'light'}")
-            height = said.get("height", SIZE[1])
-            box = pills[0]["box"] if pills else None
-            t.ok("pills", f"{'dark' if dark else 'light'}: the acting pill sits at the bottom of the page",
-                 box is not None and box[1] + box[3] > height - 60, (box, height))
+            shoot(f"face-scrolling-{'dark' if dark else 'light'}")
+            t.ok("faces", f"{'dark' if dark else 'light'}: one face at the right edge, no activity pill",
+                 box and len(said.get("cursors", [])) == 1 and not said.get("pills")
+                 and 0 < said["width"] - box[0] - box[2] < 50, (box, said.get("pills")))
         stage(False)
         look("pale")
         bench({"do": "ui", "linkNotice": True})
-        pills = acting_pill() or []
+        box = scroll_face()
         said = chrome()
-        shoot("pill-acting-with-bar")
+        shoot("face-with-bar")
         bars = said.get("bars", [])
-        box = pills[0]["box"] if pills else None
-        t.ok("pills", "with another bar: the acting pill is nearest the bottom, the bar above it",
-             box is not None and bars and all(bar[1] + bar[3] <= box[1] + 0.5 for bar in bars), (box, bars))
+        t.ok("faces", "the face leaves the notice clear",
+             box and bars and all(box[1] + box[3] < bar[1] for bar in bars), (box, bars))
         agents("takeover")
         time.sleep(0.8)
         said = chrome()
         shoot("pill-driving-with-bar")
+        t.ok("faces", "taking over hides the face", said.get("cursors") == [], said.get("cursors"))
         drive = [p["box"] for p in said.get("pills", []) if p["kind"] == "driving"]
         t.ok("pills", "driving: \"You're driving\" sits at the bottom, under the bar",
              bool(drive) and drive[0][1] + drive[0][3] > said.get("height", SIZE[1]) - 60 and
@@ -832,10 +834,9 @@ def main():
              (drive, width))
         agents("handback")
         time.sleep(0.4)
-        pills = acting_pill() or []
-        shoot("pill-acting-sidebar-hidden")
-        box = pills[0]["box"] if pills else None
-        t.ok("pills", "sidebar hidden: the acting pill sits at the bottom", box is not None and box[1] + box[3] > said.get("height", SIZE[1]) - 60, box)
+        box = scroll_face()
+        shoot("face-sidebar-hidden")
+        t.ok("faces", "the face returns after hand back with the sidebar hidden", box and box[0] > width - 90, box)
         bench({"do": "ui", "toggleFold": True})
         time.sleep(0.6)
     finally:

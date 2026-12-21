@@ -131,6 +131,7 @@ extension Browser {
     func keepAgentTab(_ tab: Tab) {
         guard tab.agent else { return }
         let task = tab.agentTask
+        AgentPointers.shared.clear(tab.id)
         tab.agent = false
         tab.bench = false
         tab.agentTask = nil

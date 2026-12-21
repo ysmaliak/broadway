@@ -115,8 +115,10 @@ enum AgentChrome {
         if let update = shown(UpdateCardView.self).first, let card = update.benchState["card"] as? [CGFloat] {
             said["update"] = [card[0], content.bounds.height - card[1] - card[3], card[2], card[3]].map(Double.init)
         }
-        said["pills"] = shown(AgentActingBadgeView.self).map { ["kind": "acting", "box": box($0)] as [String: Any] }
-            + shown(AgentDrivingBarView.self).map { ["kind": "driving", "box": box($0)] as [String: Any] }
+        said["pills"] = shown(AgentDrivingBarView.self).map { ["kind": "driving", "box": box($0)] as [String: Any] }
+        said["cursors"] = shown(AgentPointerView.self).map {
+            ["activity": $0.cursor?.activity.rawValue ?? "", "box": box($0.face)] as [String: Any]
+        }
         said["bars"] = shown(OfferBarView.self).map { box($0) }
         said["rims"] = AgentRimView.bench(in: content)
         return said

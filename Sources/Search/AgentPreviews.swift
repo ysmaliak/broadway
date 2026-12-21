@@ -28,7 +28,6 @@ enum AgentPreviews {
     static let gap: CGFloat = 12
     static let caption: CGFloat = 38
     static let corner: CGFloat = 8
-    static let cursorScale: CGFloat = 0.8
 
     static func tabs(_ sessions: [Listed], focus: UUID?, most: Int = most) -> [UUID] {
         let picked = focus.map { id in sessions.filter { $0.session == id } } ?? sessions
@@ -368,7 +367,7 @@ final class AgentPreviewTile: KitHoverView {
     private let well = KitFlippedView()
     private let picture = CALayer()
     private let rim = CAShapeLayer()
-    private let arrow = AgentArrowView()
+    private let face = AgentCharacterFace()
     private let dot = KitBox(fill: nil, corners: .capsule)
     private let title = KitLabel("", font: .systemFont(ofSize: 12, weight: .medium))
     private let line = KitLabel("", font: .systemFont(ofSize: 11), color: KitColor.muted)
@@ -393,8 +392,10 @@ final class AgentPreviewTile: KitHoverView {
         well.layer?.addSublayer(picture)
         rim.fillColor = nil
         rim.lineWidth = 1
-        arrow.isHidden = true
-        well.addSubview(arrow)
+        face.isHidden = true
+        face.onPage = true
+        face.inView = false
+        well.addSubview(face)
         for view in [well, dot, title, line] as [NSView] { addSubview(view) }
         layer?.addSublayer(rim)
         title.setAccessibilityElement(false)
@@ -438,17 +439,16 @@ final class AgentPreviewTile: KitHoverView {
         spot = opacity > 0 ? found : nil
         shade = spot == nil ? 0 : opacity
         guard let pointer, let spot else {
-            arrow.isHidden = true
+            face.isHidden = true
             return
         }
-        arrow.isHidden = false
-        arrow.colour = AgentCharacter.accentColor(pointer.accent)
-        arrow.name = pointer.name
-        arrow.typing = pointer.kind == .type
-        let size = AgentArrowView.size
-        arrow.frame = NSRect(origin: spot, size: NSSize(width: size.width * AgentPreviews.cursorScale, height: size.height * AgentPreviews.cursorScale))
-        arrow.bounds = NSRect(origin: .zero, size: size)
-        arrow.alphaValue = shade
+        face.isHidden = false
+        face.colour = AgentCharacter.accentColor(pointer.accent)
+        face.mood = pointer.kind == .type ? .typing : .hello
+        let side: CGFloat = 18
+        face.frame = NSRect(x: max(0, min(spot.x - side / 2, well.bounds.width - side)),
+                            y: max(0, min(spot.y - side / 2, well.bounds.height - side)), width: side, height: side)
+        face.alphaValue = shade
     }
 
     override func layout() {

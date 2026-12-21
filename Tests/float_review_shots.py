@@ -84,7 +84,6 @@ SURFACES = [
     ("integration-hover", "shown", {}),
     ("integration-preview", "shown", {}),
     ("agent-card", "shown", {}),
-    ("agent-badge", "shown", {}),
     ("recent-downloads", "shown", {"stage": "empty"}),
     ("recent-downloads", "running", {"stage": "running"}),
     ("recent-downloads", "failed", {"stage": "failed"}),

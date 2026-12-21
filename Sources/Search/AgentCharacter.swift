@@ -308,8 +308,17 @@ final class AgentCharacterFace: KitFlippedView {
     var columnShown = true { didSet { if columnShown != oldValue { relive() } } }
     var inView = true { didSet { if inView != oldValue { relive() } } }
     private(set) var shownFrame = AgentCharacter.Frame()
-    private(set) var looping = false
+    var loopingChanged: (() -> Void)?
+    private(set) var looping = false { didSet { if looping != oldValue { loopingChanged?() } } }
+    var focus: CGPoint? {
+        didSet {
+            guard focus != oldValue else { return }
+            apply(AgentCharacter.still(mood), curve: onScreen && !Motion.reduced ? .spring(AgentCharacter.spring) : .none)
+        }
+    }
 
+    // A solid, lightly tinted face keeps the eyes legible over arbitrary web content.
+    var onPage = false { didSet { if onPage != oldValue { recolour(animated: false) } } }
     private let pose = CALayer()
     private let life = CALayer()
     private let head = CALayer()
@@ -455,6 +464,8 @@ final class AgentCharacterFace: KitFlippedView {
     }
 
     private func apply(_ frame: AgentCharacter.Frame, curve: KitCurve) {
+        var frame = frame
+        if let focus { frame.look = focus }
         shownFrame = frame
         guard laid.width > 0 else { return }
         let to = AgentCharacter.pose(frame, size: laid)
@@ -555,7 +566,8 @@ final class AgentCharacterFace: KitFlippedView {
     private func recolour(animated: Bool) {
         let resolved = ink.color(colour, KitColor.kind(of: colour), dark: kitDark)
         let line = resolved.cgColor
-        let fill = resolved.withAlphaComponent(resolved.alphaComponent * 0.16).cgColor
+        let fill = onPage ? (resolved.blended(withFraction: 0.86, of: .white) ?? .white).cgColor
+                          : resolved.withAlphaComponent(resolved.alphaComponent * 0.16).cgColor
         let curve: KitCurve = animated && onScreen && !Motion.reduced ? .easeOut(0.3) : .none
         head.kitAnimate("backgroundColor", to: fill, curve: curve)
         head.kitAnimate("borderColor", to: line, curve: curve)
@@ -564,6 +576,9 @@ final class AgentCharacterFace: KitFlippedView {
         badge.kitAnimate("fillColor", to: line, curve: curve)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        head.shadowOpacity = onPage ? 0.25 : 0
+        head.shadowRadius = 2.5
+        head.shadowOffset = CGSize(width: 0, height: 1.5)
         tick.strokeColor = NSColor.white.cgColor
         CATransaction.commit()
     }

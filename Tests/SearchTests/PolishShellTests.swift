@@ -20,29 +20,80 @@ final class PolishShellTests {
         try await Task.sleep(for: .milliseconds(100))
     }
 
-    @Test func theAgentPointerIsInvisibleUntilAPointerArrives() throws {
+    @Test func theAgentFaceStaysBetweenActionsAndLeavesWhenControlChanges() throws {
         _ = NSApplication.shared
         let tab = Tab(bench: true)
+        #expect(AgentCursor.current(tab) == nil)
+        tab.agentActing = "Reading"
+        #expect(AgentCursor.current(tab)?.activity == .reading)
+        tab.agentActing = nil
+        tab.agent = true
+        tab.agentTask = UUID()
         let view = AgentPointerView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-        view.tab = tab.id
-        let arrow = try #require(view.subviews.first { $0 is AgentArrowView })
+        let idle = try #require(AgentCursor.current(tab))
+        view.show(idle)
+        view.layoutSubtreeIfNeeded()
+        #expect(idle.activity == .thinking)
+        #expect(view.face.superview?.frame == CGRect(x: 356, y: 256, width: 32, height: 32))
+        #expect(view.hitTest(CGPoint(x: 370, y: 270)) == nil)
 
-        view.layout()
+        let field = CGRect(x: 40, y: 40, width: 100, height: 20)
+        AgentPointers.shared.point(tab.id, AgentPointer(target: field, kind: .type, at: Date(), name: "Claude", accent: 1))
+        defer { AgentPointers.shared.clear(tab.id) }
+        tab.agentActing = "Typing"
+        let typing = try #require(AgentCursor.current(tab))
+        view.show(typing)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.face.mood == .typing)
+        #expect(!typing.frame(in: view.bounds).intersects(field))
+        tab.agentActing = "Scrolling"
+        #expect(AgentCursor.current(tab)?.activity == .scrolling)
+        #expect(AgentCursor.current(tab)?.pointer == nil)
+        tab.agentMood = .waving
+        #expect(AgentCursor.current(tab)?.activity == .waving)
+        tab.agentMood = .reading
+        tab.agentActing = nil
+        AgentPointers.shared.rest(tab.id)
+        #expect(AgentCursor.current(tab) == idle)
+        tab.driving = true
+        #expect(AgentCursor.current(tab) == nil)
+        tab.driving = false
+        tab.agentFinished = Date()
+        #expect(AgentCursor.current(tab) == nil)
+    }
 
-        #expect(view.layer?.opacity == 0)
-        #expect(arrow.isHidden)
+    @Test func theFaceFlipsAwayFromTheEdgesAndLeavesTheClickVisible() throws {
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 200)
+        for x in [1, 160, 319] {
+            for y in [1, 100, 199] {
+                let target = CGRect(x: x - 1, y: y - 1, width: 2, height: 2)
+                let point = AgentPointer(target: target, kind: .click, at: Date(), name: "Agent", accent: 1)
+                let cursor = AgentCursor(tab: UUID(), name: point.name, accent: 1, seed: 1, activity: .clicking, pointer: point)
+                let frame = cursor.frame(in: bounds)
+                #expect(bounds.contains(frame))
+                #expect(!frame.contains(point.spot))
+            }
+        }
+    }
 
-        AgentPointers.shared.point(tab.id, AgentPointer(target: CGRect(x: 40, y: 40, width: 100, height: 20), kind: .click,
-                                                        at: Date(), name: "Claude", accent: 1))
-        view.layout()
-
-        #expect(view.layer?.opacity == 1)
-        #expect(!arrow.isHidden)
-
-        AgentPointers.shared.clear(tab.id)
-        view.layout()
-
-        #expect(view.layer?.opacity == 0)
+    @Test func theFaceTravelsAndPressesOnlyWhenMotionIsEnabled() throws {
+        keepSettings("motion.testReduced")
+        for reduced in [true, false] {
+            Store.settings.set(reduced, forKey: "motion.testReduced")
+            let view = AgentPointerView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+            var cursor = AgentCursor(tab: UUID(), name: "Agent", accent: 1, seed: 1, activity: .thinking)
+            view.show(cursor)
+            view.layoutSubtreeIfNeeded()
+            cursor.activity = .clicking
+            cursor.pointer = AgentPointer(target: CGRect(x: 70, y: 60, width: 20, height: 32), kind: .click,
+                                          at: Date(), name: cursor.name, accent: cursor.accent)
+            view.show(cursor)
+            view.layoutSubtreeIfNeeded()
+            let body = try #require(view.face.superview?.layer)
+            #expect((body.animation(forKey: "travel") != nil) == !reduced)
+            #expect((view.face.layer?.animation(forKey: "press") != nil) == !reduced)
+            #expect(view.face.superview?.frame == cursor.frame(in: view.bounds))
+        }
     }
 
     @Test func eachPeekKnobDrawsItsGlyphInsideItsGlass() {

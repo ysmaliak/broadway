@@ -2421,14 +2421,14 @@ final class Bench {
             case "picture":
                 guard let path = request["path"] as? String else { answer(["error": "ai picture PATH"]); return }
                 var made: [String] = []
-                if let tab = browser.active, let doing = tab.agentActing, !tab.driving {
-                    let badge = AgentActingBadgeView(doing: doing)
-                    let size = badge.fittingSize
+                if let tab = browser.active, let cursor = AgentCursor.current(tab) {
+                    let pointer = AgentPointerView()
+                    pointer.show(cursor)
                     let ground = KitBox(fill: Palette.NS.wash)
                     ground.appearance = browser.window?.effectiveAppearance
-                    ground.frame = NSRect(x: 0, y: 0, width: size.width + 40, height: size.height + 40)
-                    badge.frame = NSRect(x: 20, y: 20, width: size.width, height: size.height)
-                    ground.addSubview(badge)
+                    ground.frame = NSRect(x: 0, y: 0, width: 320, height: 140)
+                    pointer.frame = ground.bounds
+                    ground.addSubview(pointer)
                     ground.layoutSubtreeIfNeeded()
                     let url = URL(fileURLWithPath: path).appendingPathComponent("ai-acting.png")
                     if let picture = ground.bitmapImageRepForCachingDisplay(in: ground.bounds) {

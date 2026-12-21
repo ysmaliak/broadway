@@ -12,6 +12,7 @@ extension Browser {
     func takeOver() -> Bool {
         guard let tab = active, tab.agentHere, !tab.driving else { return false }
         dropQuestions(for: tab.id)
+        AgentPointers.shared.rest(tab.id)
         tab.driving = true
         tab.agentActing = nil
         for question in AgentDesk.shared.pending where question.tab == tab.id {
