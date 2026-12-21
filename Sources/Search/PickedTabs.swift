@@ -21,10 +21,11 @@ extension Browser {
         chosen.compactMap { tab in tab.address.map { LinkCopy.Link(tab.label, $0) } }
     }
 
-    func copyLinks(_ style: LinkCopy.Style, of chosen: [Tab]? = nil) {
+    func copyLinks(_ style: LinkCopy.Style, of chosen: [Tab]? = nil, quietly: Bool = false) {
         let found = links(of: chosen ?? keyTabs)
         guard LinkCopy.copy(found, as: style, to: LinkCopy.board) else { return }
-        announce(LinkCopy.announcement(found.count, as: style))
+        let said = LinkCopy.announcement(found.count, as: style)
+        if quietly { speak(said) } else { announce(said) }
     }
 
     func copyPage(_ style: LinkCopy.Style) {

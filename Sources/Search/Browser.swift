@@ -730,7 +730,7 @@ final class Browser: NSObject {
     func pauseMedia() {
         guard canPauseMedia, let web = active?.built else { return }
         web.pauseAllMediaPlayback()
-        announce("Paused")
+        speak("Paused")
     }
 
     // MARK: - taking things off pages
@@ -2083,10 +2083,20 @@ final class Browser: NSObject {
     @ObservationIgnored private weak var waitPage: NSView?
     @ObservationIgnored private var waitEnd: DispatchWorkItem?
 
-    /// ⌘⇧C. The address, in the clipboard, and a line that says as much.
+    /// ⌘⇧C. The address, in the clipboard. The link button beside the
+    /// address turns to a tick for it, so a line at the bottom says so only
+    /// when that button is not on screen.
     func copyAddress() {
-        copyLinks(.address)
+        copyLinks(.address, quietly: copyShowsInPlace)
         active?.kicks.copy += 1
+    }
+
+    /// Whether the address in the column, with its link button, is on
+    /// screen for the page being copied.
+    var copyShowsInPlace: Bool {
+        guard !folded || peeking, let tab = active, shownTab === tab,
+              keyTabs.map(\.id) == [tab.id] else { return false }
+        return AddressLaneView.line(tab, prefs: prefs) != nil
     }
 
     /// ⌥⇧⌘C. The address without its tracking parameters (CleanLink).
@@ -2120,12 +2130,17 @@ final class Browser: NSObject {
         }
         clock.view = view
         hush = clock
-        if speak, let window {
-            NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
-                .announcement: text,
-                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
-        }
+        if speak { self.speak(text) }
+    }
+
+    /// For a change the screen already shows: VoiceOver hears it, and
+    /// nothing slides in at the bottom.
+    func speak(_ text: String) {
+        guard let window else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [
+            .announcement: text,
+            .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
     }
 
     var announcedKind: NoticeKind? { hush?.kind }

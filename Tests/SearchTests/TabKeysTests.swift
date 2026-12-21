@@ -162,6 +162,23 @@ struct TabKeysTests {
         }
     }
 
+    @Test func copyAddressLeavesTheLineToTheLinkButtonWhileItShows() {
+        withBrowser { browser, tabs in
+            browser.select(tabs[0])
+
+            browser.copyAddress()
+
+            #expect(LinkCopy.board.string(forType: .string) == "https://one.example/")
+            #expect(browser.announcement == nil)
+            #expect(tabs[0].kicks.copy == 1)
+
+            browser.folded = true
+            browser.copyAddress()
+
+            #expect(browser.announcement == "Address copied")
+        }
+    }
+
     @Test func commandsKeysAndSearch() {
         let store = ShortcutStore.shared
 
