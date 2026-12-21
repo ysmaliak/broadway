@@ -2116,7 +2116,7 @@ final class Browser: NSObject {
         let view = hush?.view
         hush?.cancel()
         let clock = NoticeClock(kind, window: { [weak self] in self?.window }, seconds: seconds) { [weak self] in
-            self?.expireAnnouncement()
+            self?.clearAnnouncement(keepingUndo: true)
         }
         clock.view = view
         hush = clock
@@ -2128,32 +2128,14 @@ final class Browser: NSObject {
         }
     }
 
-    var hasAnnouncementRecovery: Bool {
-        announcement == nil && (announcedUndo != nil || announcedFile != nil)
-    }
+    var announcedKind: NoticeKind? { hush?.kind }
 
-    var announcedKind: NoticeKind? {
-        if announcement == nil { return hasAnnouncementRecovery ? .action : nil }
-        return hush?.kind
-    }
-
-    private func expireAnnouncement() {
-        let keepRecovery = announcedUndo != nil || announcedFile != nil
-        announcement = nil
-        if !keepRecovery {
-            announcedFile = nil
-            announcedUndo = nil
-        }
-        guard let focus = accessibilityAnnouncementFocus else { return }
-        accessibilityAnnouncementFocus = nil
-        guard let window else { return }
-        NSAccessibility.post(element: window, notification: .layoutChanged, userInfo: [.uiElements: [focus]])
-    }
-
-    private func clearAnnouncement() {
+    private func clearAnnouncement(keepingUndo: Bool = false) {
+        hush?.cancel()
+        hush = nil
         announcement = nil
         announcedFile = nil
-        announcedUndo = nil
+        if !keepingUndo { announcedUndo = nil }
         guard let focus = accessibilityAnnouncementFocus else { return }
         accessibilityAnnouncementFocus = nil
         guard let window else { return }
@@ -2161,13 +2143,11 @@ final class Browser: NSObject {
     }
 
     func dismissAnnounced() {
-        hush?.cancel()
         clearAnnouncement()
     }
 
     func undoAnnounced() {
         guard let undo = announcedUndo else { return }
-        hush?.cancel()
         clearAnnouncement()
         undo()
     }
@@ -2250,7 +2230,7 @@ final class Browser: NSObject {
     @ObservationIgnored var unlisted: Set<ObjectIdentifier> = []
     /// The Chrome Web Store's pages, told when installs come and go. See StoreRelay.swift.
     @ObservationIgnored var storeWatch: AnyCancellable?
-    @ObservationIgnored private(set) var hush: NoticeClock?
+    private(set) var hush: NoticeClock?
     @ObservationIgnored private var zoomShown = 100
     @ObservationIgnored private(set) var remembering = false
     @ObservationIgnored private var dirtySessionSpaces: Set<UUID> = []

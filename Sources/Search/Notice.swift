@@ -74,12 +74,28 @@ extension KitCurve {
     }
 }
 
+final class NoticeMeter: NSView {
+    var fraction: CGFloat = 1 { didSet { if fraction != oldValue { needsDisplay = true } } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        KitColor.muted.withAlphaComponent(0.18).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill()
+        KitColor.muted.setFill()
+        let left = CGRect(x: 0, y: 0, width: bounds.width * fraction, height: bounds.height)
+        NSBezierPath(roundedRect: left, xRadius: 1, yRadius: 1).fill()
+    }
+}
+
 struct NoticeCountdown: Equatable {
+    let duration: TimeInterval
     var left: TimeInterval
     var anchor: Date
     var running: Bool
 
     init(_ seconds: TimeInterval, at now: Date, running: Bool = true) {
+        duration = seconds
         left = seconds
         anchor = now
         self.running = running
@@ -107,6 +123,7 @@ final class NoticeClock {
     private(set) var countdown: NoticeCountdown?
     private(set) var holds: [Hold] = []
     weak var view: NSView?
+    private var meter: NoticeMeter?
     private let window: () -> NSWindow?
     private let page: (() -> String?)?
     private let startPage: String?
@@ -134,6 +151,20 @@ final class NoticeClock {
 
     func remaining(at time: Date? = nil) -> TimeInterval? { countdown?.remaining(at: time ?? Self.now()) }
 
+    func showCountdown(in view: NSView) {
+        self.view = view
+        guard live, let countdown, countdown.duration > 0 else { return }
+        let line = meter ?? NoticeMeter()
+        if line.superview !== view {
+            line.removeFromSuperview()
+            view.addSubview(line)
+            meter = line
+            line.fraction = min(1, countdown.remaining(at: Self.now()) / countdown.duration)
+        }
+        let width = min(100, max(0, view.bounds.width - 36))
+        line.frame = view.kitSnap(CGRect(x: view.bounds.midX - width / 2, y: view.isFlipped ? view.bounds.height - 4 : 2, width: width, height: 2))
+    }
+
     func tick(at time: Date? = nil) {
         let now = time ?? Self.now()
         guard fire != nil else { return }
@@ -142,17 +173,19 @@ final class NoticeClock {
         guard var countdown else { return }
         countdown.hold(!holds.isEmpty, at: now)
         self.countdown = countdown
-        if countdown.due(at: now) { finish() }
+        if countdown.due(at: now) { return finish() }
+        if countdown.duration > 0 { meter?.fraction = min(1, countdown.remaining(at: now) / countdown.duration) }
     }
 
     func finish() {
         guard let fire else { return }
-        self.fire = nil
-        NoticeClocks.drop(self)
+        cancel()
         fire()
     }
 
     func cancel() {
+        meter?.removeFromSuperview()
+        meter = nil
         fire = nil
         NoticeClocks.drop(self)
     }
@@ -231,26 +264,30 @@ enum NoticeClocks {
 
 @MainActor
 final class NoticeBook {
-    private var clocks: [String: NoticeClock] = [:]
+    private var clocks: [String: (clock: NoticeClock, current: () -> Bool)] = [:]
     private var seen: Set<String> = []
 
     func clock(_ key: String, _ kind: NoticeKind, view: NSView?, window: @escaping () -> NSWindow?,
-               page: (() -> String?)? = nil, fire: @escaping () -> Void) -> NoticeClock {
+               page: (() -> String?)? = nil, current: @escaping () -> Bool = { true }, fire: @escaping () -> Void) -> NoticeClock {
         seen.insert(key)
-        if let kept = clocks[key] {
-            if let view { kept.view = view }
-            return kept
+        if let kept = clocks[key], kept.clock.live, kept.current() {
+            if let view { kept.clock.view = view }
+            return kept.clock
         }
-        let made = NoticeClock(kind, window: window, page: page, fire: fire)
+        clocks[key]?.clock.cancel()
+        let made = NoticeClock(kind, window: window, page: page) {
+            if current() { fire() }
+        }
         made.view = view
-        clocks[key] = made
+        clocks[key] = (made, current)
         return made
     }
 
     func begin() { seen = [] }
 
     func end() {
-        for (key, clock) in clocks where !seen.contains(key) {
+        for (key, entry) in clocks where !seen.contains(key) {
+            let clock = entry.clock
             clocks[key] = nil
             guard clock.live, clock.pageChanged else {
                 clock.cancel()
@@ -281,9 +318,9 @@ enum NoticeOffers {
     }
 
     static func password(_ book: NoticeBook, _ browser: Browser, _ offer: Browser.Offer, _ view: NSView) -> NoticeClock {
-        book.clock("password|" + offer.login.host + "|" + offer.login.user, .offer, view: view, window: window(browser),
-                   page: alive(browser, browser.offeringTab)) { [weak browser] in
-            guard browser?.offering == offer else { return }
+        let tab = browser.offeringTab
+        return book.clock("password", .offer, view: view, window: window(browser), page: alive(browser, tab),
+                          current: { [weak browser] in browser?.offering == offer && browser?.offeringTab == tab }) { [weak browser] in
             browser?.dropOffer()
         }
     }
@@ -314,8 +351,8 @@ enum NoticeOffers {
 
     static func save(_ book: NoticeBook, _ browser: Browser, _ up: FormFill.Offer, _ view: NSView) -> NoticeClock {
         let forms = browser.forms
-        return book.clock("save|" + up.tab.uuidString, .offer, view: view, window: window(browser), page: alive(browser, up.tab)) { [weak forms] in
-            guard forms?.offer == up else { return }
+        return book.clock("save", .offer, view: view, window: window(browser), page: alive(browser, up.tab),
+                          current: { [weak forms] in forms?.offer == up }) { [weak forms] in
             forms?.dropOffer()
         }
     }

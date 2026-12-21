@@ -222,12 +222,83 @@ struct NoticeTests {
         #expect(browser.announcement == "Tab closed")
         watched { NoticeClocks.tick(at: start.addingTimeInterval(8)) }
         #expect(browser.announcement == nil)
-        #expect(browser.hasAnnouncementRecovery)
+        #expect(!AnnouncementView(browser: browser).shown)
+        #expect(browser.announcedKind == nil)
+        #expect(browser.announcedUndo != nil)
         browser.undoAnnounced()
         browser.undoAnnounced()
         #expect(undid == 1)
-        #expect(!browser.hasAnnouncementRecovery)
         #expect(browser.announcedUndo == nil)
+    }
+
+    @Test func aSavedFileLeavesWithoutASecondFinderButton() throws {
+        let browser = Browser(record: WindowRecord())
+        let view = AnnouncementView(browser: browser)
+        let file = URL(fileURLWithPath: "/tmp/example.pdf")
+        watched { browser.announce("Saved example.pdf", file: file) }
+        let clock = try #require(browser.hush)
+        view.sync()
+        #expect(view.shown)
+        #expect(view.note.label.text == "Saved example.pdf")
+        #expect(view.note.trailing?.text == "Show in Finder")
+        #expect(browser.announcedFile == file)
+        watched { clock.tick(at: start.addingTimeInterval(8)) }
+        view.sync()
+        #expect(!view.shown)
+        #expect(view.note.label.text == "Saved example.pdf")
+        #expect(browser.announcedFile == nil)
+        #expect(browser.hush == nil)
+    }
+
+    @Test func theCountdownTracksTheClockAcrossPausesAndReplacements() throws {
+        let stack = BarStack(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let note = CapsuleNote("Saved example.pdf", size: 12, trailing: "Show in Finder")
+        let clock = watched { NoticeClock(.action) {} }
+        watched { stack.show([.init(view: note, kind: .action, clock: clock)]) }
+        let meter = try #require(note.subviews.compactMap { $0 as? NoticeMeter }.first)
+        #expect(meter.fraction == 1)
+        #expect(note.bounds.contains(meter.frame))
+        watched({ [.pointer] }) {
+            clock.tick(at: start.addingTimeInterval(2))
+            clock.tick(at: start.addingTimeInterval(60))
+        }
+        #expect(meter.fraction == 0.75)
+        watched {
+            clock.tick(at: start.addingTimeInterval(61))
+            clock.tick(at: start.addingTimeInterval(65))
+        }
+        #expect(meter.fraction == 0.25)
+        clock.cancel()
+        #expect(meter.superview == nil)
+        let next = watched { NoticeClock(.note, seconds: 6) {} }
+        watched {
+            stack.show([.init(view: note, kind: .note, clock: next)])
+            next.tick(at: start.addingTimeInterval(3))
+        }
+        #expect(note.subviews.compactMap { ($0 as? NoticeMeter)?.fraction } == [0.5])
+        watched { next.tick(at: start.addingTimeInterval(6)) }
+        #expect(!note.subviews.contains { $0 is NoticeMeter })
+    }
+
+    @Test func replacingAnOfferInPlaceStartsAFreshCountdown() {
+        let book = NoticeBook()
+        var value = 1
+        var dismissed: [Int] = []
+        func show(_ offer: Int) -> NoticeClock {
+            book.clock("save", .offer, view: nil, window: { nil }, current: { offer == value }) { dismissed.append(offer) }
+        }
+        watched {
+            let first = show(1)
+            #expect(show(1) === first)
+            value = 2
+            let second = show(2)
+            #expect(second !== first)
+            #expect(!first.live)
+            first.finish()
+            #expect(dismissed.isEmpty)
+            second.tick(at: start.addingTimeInterval(30))
+            #expect(dismissed == [2])
+        }
     }
 
     @Test func anErrorStaysTenSeconds() {

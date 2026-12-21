@@ -187,7 +187,6 @@ final class BarStack: KitFlippedView {
             if leaving.removeValue(forKey: ObjectIdentifier(bar.view)) == nil { addSubview(bar.view) }
             if placed, window != nil { arriving.append(bar.view) }
         }
-        for bar in next { bar.clock?.view = bar.view }
         bars = next
         place(animated: placed && window != nil)
         placed = true
@@ -283,6 +282,7 @@ final class BarStack: KitFlippedView {
                     }
                 }
             }
+            bar.clock?.showCountdown(in: bar.view)
             y -= spacing
         }
     }
@@ -359,16 +359,15 @@ final class CapsuleNote: KitFlippedView, BarShrinks {
 final class AnnouncementView {
     let note = CapsuleNote("", size: 12, trailing: "")
     private weak var browser: Browser?
-    private var file: URL?
-    private var undoes = false
 
     init(browser: Browser) {
         self.browser = browser
         note.onPress = { [weak browser] in
-            guard let browser else { return }
+            guard let browser, browser.announcement != nil else { return }
             if browser.announcedUndo != nil {
                 browser.undoAnnounced()
             } else if let file = browser.announcedFile {
+                browser.dismissAnnounced()
                 NSWorkspace.shared.activateFileViewerSelecting([file])
             } else {
                 browser.hints.pressed()
@@ -379,30 +378,15 @@ final class AnnouncementView {
         note.setAccessibilityRole(.button)
     }
 
-    var shown: Bool {
-        guard let browser else { return false }
-        return browser.announcement != nil || browser.hasAnnouncementRecovery
-    }
+    var shown: Bool { browser?.announcement != nil }
 
     func sync() {
-        guard let browser else { return }
-        if let text = browser.announcement {
-            if note.label.text != text, !note.label.text.isEmpty, note.superview != nil, note.layer?.animation(forKey: "arrive") == nil {
-                NoticeMotion.change(note)
-            }
-            note.label.text = text
-            file = browser.announcedFile
-            undoes = browser.announcedUndo != nil
-        } else if browser.announcedUndo != nil {
-            note.label.text = "Undo last action"
-            file = nil
-            undoes = true
-        } else if browser.announcedFile != nil {
-            note.label.text = "Show in Finder"
-            file = browser.announcedFile
-            undoes = false
+        guard let browser, let text = browser.announcement else { return }
+        if note.label.text != text, !note.label.text.isEmpty, note.superview != nil, note.layer?.animation(forKey: "arrive") == nil {
+            NoticeMotion.change(note)
         }
-        note.trailing?.text = undoes ? "Undo" : file != nil ? "Show in Finder" : ""
+        note.label.text = text
+        note.trailing?.text = browser.announcedUndo != nil ? "Undo" : browser.announcedFile != nil ? "Show in Finder" : ""
         note.setAccessibilityLabel(note.label.text)
         note.invalidateIntrinsicContentSize()
         note.needsLayout = true
