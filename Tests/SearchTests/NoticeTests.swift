@@ -250,6 +250,43 @@ struct NoticeTests {
         #expect(browser.hush == nil)
     }
 
+    @Test func theMeterRunsLinearlyBetweenTicksAndResumesFromTheHeldWidth() throws {
+        let note = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 30))
+        let clock = watched { NoticeClock(.action) {} }
+        defer { clock.cancel() }
+        watched { clock.showCountdown(in: note) }
+        let meter = try #require(note.subviews.compactMap { $0 as? NoticeMeter }.first)
+        let fill = try #require(meter.layer?.sublayers?.first)
+        func run() throws -> CABasicAnimation {
+            try #require(fill.animation(forKey: "countdown") as? CABasicAnimation)
+        }
+
+        watched { clock.tick(at: start.addingTimeInterval(NoticeClocks.beat)) }
+        let first = try run()
+        #expect(first.keyPath == "bounds.size.width")
+        #expect(first.fromValue as? CGFloat == meter.bounds.width)
+        #expect(first.toValue as? Int == 0)
+        #expect(first.duration == 8)
+        let timing = try #require(first.timingFunction)
+        for index in 1...2 {
+            var point: [Swift.Float] = [0, 0]
+            timing.getControlPoint(at: index, values: &point)
+            #expect(point[0] == point[1])
+        }
+
+        watched({ [.pointer] }) { clock.tick(at: start.addingTimeInterval(2)) }
+        #expect(fill.animation(forKey: "countdown") == nil)
+        #expect(fill.bounds.width == 75)
+        note.setFrameSize(NSSize(width: 116, height: 30))
+        watched { clock.showCountdown(in: note) }
+        #expect(fill.bounds.width == 60)
+        watched { clock.tick(at: start.addingTimeInterval(20)) }
+        let resumed = try run()
+        #expect(resumed.fromValue as? CGFloat == 60)
+        #expect(resumed.duration == 6)
+        #expect(fill.bounds.width == 0)
+    }
+
     @Test func theCountdownTracksTheClockAcrossPausesAndReplacements() throws {
         let stack = BarStack(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         let note = CapsuleNote("Saved example.pdf", size: 12, trailing: "Show in Finder")

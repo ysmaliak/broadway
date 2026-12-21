@@ -75,16 +75,53 @@ extension KitCurve {
 }
 
 final class NoticeMeter: NSView {
-    var fraction: CGFloat = 1 { didSet { if fraction != oldValue { needsDisplay = true } } }
+    private let fill = CALayer()
+    private var shown: NoticeCountdown?
+    private var size = CGSize.zero
+    private(set) var fraction: CGFloat = 1
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 1
+        fill.cornerRadius = 1
+        fill.anchorPoint = .zero
+        fill.actions = ["bounds": NSNull(), "backgroundColor": NSNull()]
+        layer?.addSublayer(fill)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var wantsUpdateLayer: Bool { true }
 
-    override func draw(_ dirtyRect: NSRect) {
-        KitColor.muted.withAlphaComponent(0.18).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 1, yRadius: 1).fill()
-        KitColor.muted.setFill()
-        let left = CGRect(x: 0, y: 0, width: bounds.width * fraction, height: bounds.height)
-        NSBezierPath(roundedRect: left, xRadius: 1, yRadius: 1).fill()
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func updateLayer() {
+        layer?.backgroundColor = KitColor.muted.withAlphaComponent(0.18).cgColor
+        fill.backgroundColor = KitColor.muted.cgColor
+    }
+
+    func show(_ countdown: NoticeCountdown, at now: Date) {
+        let left = countdown.remaining(at: now)
+        fraction = min(1, left / countdown.duration)
+        guard shown != countdown || size != bounds.size else { return }
+        shown = countdown
+        size = bounds.size
+        let width = size.width * fraction
+        fill.removeAnimation(forKey: "countdown")
+        fill.bounds = CGRect(x: 0, y: 0, width: countdown.running ? 0 : width, height: size.height)
+        guard countdown.running, left > 0 else { return }
+        let run = CABasicAnimation(keyPath: "bounds.size.width")
+        run.fromValue = width
+        run.toValue = 0
+        run.duration = left
+        run.timingFunction = CAMediaTimingFunction(name: .linear)
+        fill.add(run, forKey: "countdown")
     }
 }
 
@@ -159,10 +196,10 @@ final class NoticeClock {
             line.removeFromSuperview()
             view.addSubview(line)
             meter = line
-            line.fraction = min(1, countdown.remaining(at: Self.now()) / countdown.duration)
         }
         let width = min(100, max(0, view.bounds.width - 36))
         line.frame = view.kitSnap(CGRect(x: view.bounds.midX - width / 2, y: view.isFlipped ? view.bounds.height - 4 : 2, width: width, height: 2))
+        line.show(countdown, at: Self.now())
     }
 
     func tick(at time: Date? = nil) {
@@ -174,7 +211,7 @@ final class NoticeClock {
         countdown.hold(!holds.isEmpty, at: now)
         self.countdown = countdown
         if countdown.due(at: now) { return finish() }
-        if countdown.duration > 0 { meter?.fraction = min(1, countdown.remaining(at: now) / countdown.duration) }
+        meter?.show(countdown, at: now)
     }
 
     func finish() {
