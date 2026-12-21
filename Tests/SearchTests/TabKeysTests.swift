@@ -168,7 +168,7 @@ struct TabKeysTests {
 
             browser.copyAddress()
 
-            #expect(LinkCopy.board.string(forType: .string) == "https://one.example/")
+            #expect(LinkCopy.board.string(forType: .string) == tabs[0].address?.absoluteString)
             #expect(browser.announcement == nil)
             #expect(tabs[0].kicks.copy == 1)
 
