@@ -3,6 +3,13 @@ import Foundation
 
 @MainActor
 enum AgentPeer {
+    static func placed(_ request: [String: Any], peer: Int32, lookup: (Int32) -> AgentAncestor.Process? = AgentAncestor.process) -> [String: Any] {
+        guard request["op"] as? String != "status" else { return request }
+        var placed = request
+        placed["agent"] = trusted(request["agent"] as? [String: Any] ?? [:], peer: peer, lookup: lookup)
+        return placed
+    }
+
     static func trusted(_ said: [String: Any], peer: Int32, lookup: (Int32) -> AgentAncestor.Process? = AgentAncestor.process) -> [String: Any] {
         guard peer > 1, let found = lookup(peer) else { return said }
         var out = said

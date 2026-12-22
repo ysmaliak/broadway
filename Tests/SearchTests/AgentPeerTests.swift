@@ -89,6 +89,18 @@ final class AgentPeerTests {
         #expect(plain["name"] as? String == "SSH from studio")
     }
 
+    @Test func aRequestThatLeavesOutItsAgentIsStillPlacedByItsConnection() {
+        let request: [String: Any] = ["op": "call", "tool": "tabs"]
+
+        let carried = AgentPeer.placed(request, peer: 5000) { self.table[$0] }
+        let local = AgentPeer.placed(request, peer: 4000) { self.table[$0] }
+
+        #expect(AgentWall.walled(carried))
+        #expect(PersonGive.remote(carried))
+        #expect(!AgentWall.walled(local))
+        #expect(!PersonGive.remote(local))
+    }
+
     @Test func anIdGivenByTheAgentWins() {
         let out = trusted(["id": "nightly", "pid": 2000, "started": 77], peer: 5000)
 

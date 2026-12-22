@@ -146,8 +146,7 @@ final class AgentSocket {
     }
 
     func handle(_ request: [String: Any], on connection: LineConnection) {
-        var request = request
-        if let said = request["agent"] as? [String: Any] { request["agent"] = AgentPeer.trusted(said, peer: connection.peer) }
+        let request = AgentPeer.placed(request, peer: connection.peer)
         guard let browser = Browsers.agentHome() ?? self.browser ?? (request["op"] as? String == "status" ? nil : Browsers.agentWindow()) else {
             connection.send(["error": "Broadway has no window open"])
             return connection.close()
