@@ -415,4 +415,21 @@ final class MergedPullTests {
         #expect(shownRow.plays == 1)
         #expect(shownRow.mergedForm == .full)
     }
+
+    @Test func aMergedRowThatIsForgottenStopsWatchingItsWindow() throws {
+        let made = prs([pull(1)])
+        let (column, window) = shown(made, onScreen: false)
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        merge(1, column: column)
+        let turned = try #require(row(1, in: column))
+        let watching = turned.watchesSight
+
+        turned.forget()
+
+        #expect(watching)
+        #expect(!turned.watchesSight)
+    }
 }

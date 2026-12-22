@@ -509,6 +509,7 @@ final class TabRowView: KitHoverView {
     private(set) var closedLook = false
     private(set) var mergedLook = false
     private var sightWatch: NSObjectProtocol?
+    var watchesSight: Bool { sightWatch != nil }
     var mergedLayers: Int { wash?.layers.count ?? 0 }
     var mergedBegan: CFTimeInterval? { wash?.began }
     var mergedLasts: CFTimeInterval { wash?.lasts ?? 0 }
@@ -658,6 +659,7 @@ final class TabRowView: KitHoverView {
         benchShown = false
         benchLive = nil
         waning?.hold()
+        watchSight(false)
         tab = nil
         end = nil
         hoverEnded()
