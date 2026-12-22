@@ -225,6 +225,56 @@ final class DownloadLifecycleTests {
         #expect(browser.loot.kept.isEmpty)
     }
 
+    @Test func quittingCancelsARunningDownloadAndRemovesItsPartialFileWithinTheCap() async throws {
+        let tab = try await openFixturePage()
+        let entry = try await startDownload("/cancel.bin", in: tab)
+        try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
+        let destination = try #require(entry.destination)
+        let counted = browser.fetches.stoppedByQuit
+        let began = Date()
+
+        let waiting = browser.fetches.stopEverything()
+        try await waitUntil(timeout: 5) { !browser.fetches.stopping }
+
+        #expect(counted == 1)
+        #expect(waiting)
+        #expect(Date().timeIntervalSince(began) < 5)
+        #expect(browser.fetches.entries.isEmpty)
+        #expect(browser.downloading.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    @Test func quittingRemovesAPausedDownloadAndItsPartialFileAtOnce() async throws {
+        let tab = try await openFixturePage()
+        let entry = try await startDownload("/range.bin", in: tab)
+        try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
+        let destination = try #require(entry.destination)
+        browser.pauseDownload(entry)
+        try await waitUntil { entry.state == .paused }
+
+        let waiting = browser.fetches.stopEverything()
+
+        #expect(!waiting)
+        #expect(browser.fetches.entries.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    @Test func quittingLeavesAFilePutInAPausedDownloadsPlace() async throws {
+        let tab = try await openFixturePage()
+        let entry = try await startDownload("/range.bin", in: tab)
+        try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
+        let destination = try #require(entry.destination)
+        browser.pauseDownload(entry)
+        try await waitUntil { entry.state == .paused }
+        let replacement = Data("a file placed here after the pause".utf8)
+        try replacement.write(to: destination, options: .atomic)
+
+        browser.fetches.stopEverything()
+
+        #expect(browser.fetches.entries.isEmpty)
+        #expect(try Data(contentsOf: destination) == replacement)
+    }
+
     @Test func removingPausedDownloadPreservesAReplacementFile() async throws {
         let tab = try await openFixturePage()
         let entry = try await startDownload("/range.bin", in: tab)
