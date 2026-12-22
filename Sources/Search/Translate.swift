@@ -58,7 +58,7 @@ final class PageTranslator {
     private var jobs: AsyncStream<WKFrameInfo?>.Continuation?
     private var frames: [WKFrameInfo] = []
     private var sessions: [String: Translate?] = [:]
-    private var leases: [AnyObject] = []
+    private var leases: [any TranslationLease] = []
     private var cache: [String: String] = [:]
     private(set) var report: [String: Any] = [:]
     private var done: (([String: Any]) -> Void)?
@@ -70,6 +70,19 @@ final class PageTranslator {
 
     private func checkCurrent() throws {
         guard current() else { throw CancellationError() }
+    }
+
+    func keep(_ lease: any TranslationLease) throws {
+        guard current() else {
+            lease.close()
+            throw CancellationError()
+        }
+        leases.append(lease)
+    }
+
+    private func closeLeases() {
+        for lease in leases { lease.close() }
+        leases = []
     }
 
     private init(tab: Tab, target: Locale.Language) {
@@ -102,8 +115,7 @@ final class PageTranslator {
         task?.cancel()
         jobs?.finish()
         jobs = nil
-        for lease in leases { (lease as? Closable)?.close() }
-        leases = []
+        closeLeases()
         if let tab, tab.translator === self {
             tab.translator = nil
             if tab.translation?.failed != true { tab.translation = nil }
@@ -174,6 +186,7 @@ final class PageTranslator {
                 report["rounds"] = (report["rounds"] as? Int ?? 0) + 1
             }
         } catch is CancellationError {
+            closeLeases()
         } catch {
             guard tab.translator === self, !Task.isCancelled else { return }
             let message = (error as? Failure)?.message ?? PageTranslator.describe(error, from: source, to: target)
@@ -421,7 +434,7 @@ final class PageTranslator {
         }
         guard let content = web?.window?.contentView else { throw Failure("Translate Page needs the tab in a window") }
         let lease = try await SessionLease.open(from: from, to: target, in: content)
-        leases.append(lease)
+        try keep(lease)
         let session: TranslationSession = lease.session
         return { strings in try await PageTranslator.translate(strings, with: session) }
     }
@@ -698,10 +711,10 @@ final class PageTranslator {
 }
 
 @MainActor
-private protocol Closable: AnyObject { func close() }
+protocol TranslationLease: AnyObject { func close() }
 
 @MainActor
-private final class SessionLease: Closable {
+private final class SessionLease: TranslationLease {
     private(set) var session: TranslationSession!
     private var host: NSView?
     private var hold: CheckedContinuation<Void, Never>?

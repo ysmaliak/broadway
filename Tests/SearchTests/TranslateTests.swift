@@ -113,4 +113,38 @@ struct TranslateTests {
         #expect(tab.asleep)
         #expect(tab.translation == nil)
     }
+
+    @Test func aLeaseThatArrivesAfterTheTranslationEndedIsClosedAndNotKept() throws {
+        let tab = Tab()
+        defer { tab.close() }
+        _ = tab.web
+        let translator = try #require(PageTranslator.start(tab))
+        translator.end(restore: false)
+        let late = CountingLease()
+
+        #expect(throws: CancellationError.self) { try translator.keep(late) }
+
+        #expect(late.closes == 1)
+    }
+
+    @Test func aLeaseKeptByARunningTranslationIsClosedWhenItEnds() throws {
+        let tab = Tab()
+        defer { tab.close() }
+        _ = tab.web
+        let translator = try #require(PageTranslator.start(tab))
+        let kept = CountingLease()
+        try translator.keep(kept)
+        #expect(kept.closes == 0)
+
+        translator.end(restore: false)
+
+        #expect(kept.closes == 1)
+    }
+}
+
+@MainActor
+private final class CountingLease: TranslationLease {
+    private(set) var closes = 0
+
+    func close() { closes += 1 }
 }
