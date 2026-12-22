@@ -15,6 +15,7 @@ final class LoadRetryWorldTests {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
         NetworkPath.shared.said(true)
     }
 
@@ -25,6 +26,7 @@ final class LoadRetryWorldTests {
         servers.forEach { $0.stop() }
         for process in processes where process.isRunning { process.terminate() }
         folders.forEach { try? FileManager.default.removeItem(at: $0) }
+        if let browser { Browsers.forget(browser) }
         browser?.closeAll()
         browser = nil
     }
@@ -143,6 +145,19 @@ final class LoadRetryWorldTests {
         #expect(await until { self.arrived(front) })
         #expect(server.requests.contains("/page"))
         #expect(!front.waitingForNetwork)
+    }
+
+    @Test func aWaitingTabOutsideTheBenchTableLoadsWhenTheNetworkComesBack() async throws {
+        let port = try freePort()
+        let front = browser.open(URL(string: "http://127.0.0.1:\(port)/page")!, foreground: true)
+        #expect(await until { front.failure != nil && front.waitingForNetwork })
+        Tab.live.remove(front)
+
+        let server = try serve(on: port)
+        networkReturns()
+
+        #expect(await until { self.arrived(front) })
+        #expect(server.requests.contains("/page"))
     }
 
     @Test func aTabBehindLoadsWhenItComesToTheFront() async throws {

@@ -165,10 +165,11 @@ enum LoadRetries {
     }
 
     static func cameBack() {
-        for tab in Tab.live.allObjects where tab.retry.network.isWaiting {
-            let shown = (tab.delegate as? Browser)?.showsNow(tab) ?? false
-            if let request = tab.retry.network.returned(onScreen: shown) {
-                tab.loadAgain(request)
+        for browser in Browsers.all {
+            for tab in browser.tabs + browser.parkedTabs where tab.retry.network.isWaiting {
+                if let request = tab.retry.network.returned(onScreen: browser.showsNow(tab)) {
+                    tab.loadAgain(request)
+                }
             }
         }
     }
