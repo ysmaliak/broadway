@@ -53,6 +53,17 @@ struct FloatShapeTests {
         #expect(Float.usable(NSSize(width: 1280, height: CGFloat.nan)) == nil)
     }
 
+    @Test func theWidestAWindowGetsComesFromTheScreenItIsOn() {
+        let narrow = NSRect(x: 0, y: 0, width: 1000, height: 700)
+        let broad = NSRect(x: 1000, y: 0, width: 3000, height: 1600)
+
+        let onNarrow = Float.widest(in: narrow), onBroad = Float.widest(in: broad), nowhere = Float.widest(in: nil)
+
+        #expect(onNarrow == 850)
+        #expect(onBroad == 2550)
+        #expect(nowhere == 1360)
+    }
+
     @Test func anExtremeShapeIsHeldToAWindowThatStillMakesSense() {
         let wide = Float.usable(NSSize(width: 10000, height: 100))
         let tall = Float.usable(NSSize(width: 100, height: 10000))

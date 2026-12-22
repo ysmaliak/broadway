@@ -302,6 +302,10 @@ final class Float {
         return NSSize(width: ratio * 1000, height: 1000)
     }
 
+    nonisolated static func widest(in area: NSRect?) -> CGFloat {
+        (area?.width ?? 1600) * 0.85
+    }
+
     nonisolated static func least(for shape: NSSize) -> NSSize {
         let ratio = shape.width / shape.height
         return ratio >= 1 ? NSSize(width: 260, height: 260 / ratio) : NSSize(width: 260 * ratio, height: 260)
@@ -1174,10 +1178,9 @@ final class Float {
 
         private func resize(to width: CGFloat, from was: NSRect, around anchor: NSPoint? = nil) {
             guard let window, was.width > 0 else { return }
-            let limit = NSScreen.main?.visibleFrame.width ?? 1600
             // Keeps the shape: a video window that can be squashed is a video
             // window showing bars.
-            let wide = min(max(window.minSize.width, width), limit * 0.85)
+            let wide = min(max(window.minSize.width, width), Float.widest(in: area))
             let tall = wide * was.height / was.width
 
             let spot: NSPoint
