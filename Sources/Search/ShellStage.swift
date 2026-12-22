@@ -554,6 +554,8 @@ final class AIOverlayView: KitFlippedView {
     private weak var leavingCard: AgentCardView?
     private(set) var cardFrame: CGRect? { didSet { if cardFrame != oldValue { onCard?() } } }
     var onCard: (() -> Void)?
+    var speaks: ((String) -> Void)?
+    private var announced: UUID?
 
     init(browser: Browser) {
         self.browser = browser
@@ -586,6 +588,7 @@ final class AIOverlayView: KitFlippedView {
             let width = size.width == NSView.noIntrinsicMetric ? min(AgentCardView.widest, room) : min(size.width, AgentCardView.widest, room)
             view.frame = kitSnap(CGRect(x: (bounds.width - width) / 2, y: bounds.height - 14 - size.height, width: width, height: size.height))
             cardFrame = view.frame
+            if let question = AgentDesk.shared.front { announce(question, on: view) }
         } else if let going = card {
             card = nil
             cardFrame = nil
@@ -597,6 +600,15 @@ final class AIOverlayView: KitFlippedView {
         } else {
             cardFrame = nil
         }
+    }
+
+    private func announce(_ question: AgentQuestion, on view: AgentCardView) {
+        guard announced != question.id, window != nil, browser === Browsers.front else { return }
+        announced = question.id
+        let who = question.task.flatMap { AgentLinks.shared.link($0) }?.needsYouLine ?? "An agent needs you"
+        let text = who + ". " + question.title
+        if let speaks { speaks(text) } else { browser.speak(text) }
+        NSAccessibility.post(element: view, notification: .layoutChanged, userInfo: [.uiElements: [view]])
     }
 
     private func arrive(_ view: AgentCardView) {

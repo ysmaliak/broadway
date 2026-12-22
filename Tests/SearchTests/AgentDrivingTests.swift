@@ -145,6 +145,40 @@ final class AgentDrivingTests {
         #expect(answer == .dropped)
     }
 
+    @Test func aQuestionThatAppearsWhileBroadwayIsInFrontIsSpokenOnce() async {
+        let before = Front.shared.browser
+        Front.shared.set(browser)
+        defer { Front.shared.set(before) }
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 600, height: 400), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let overlay = AIOverlayView(browser: browser)
+        overlay.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        window.contentView?.addSubview(overlay)
+        defer {
+            overlay.removeFromSuperview()
+            window.close()
+        }
+        var spoken: [String] = []
+        overlay.speaks = { spoken.append($0) }
+        var question = AgentQuestion(kind: .approval(.send), title: "Send on shop.example?")
+        question.tab = tab.id
+        let asking = Task { await AgentDesk.shared.ask(question) }
+        for _ in 0..<100 where !AgentDesk.shared.pending.contains(where: { $0.id == question.id }) { try? await Task.sleep(for: .milliseconds(5)) }
+
+        let front = AgentDesk.shared.front
+        overlay.layout()
+        let first = spoken
+        overlay.layout()
+        AgentDesk.shared.take(question.id, .dropped)
+        _ = await asking.value
+
+        #expect(first.count == 1)
+        #expect(first.first?.hasSuffix(front?.title ?? "none") == true)
+        #expect(first.first?.contains("needs you. ") == true)
+        #expect(spoken == first)
+    }
+
     @Test func commandReturnHandsBackOnlyWhileDriving() {
         browser.select(tab)
 
