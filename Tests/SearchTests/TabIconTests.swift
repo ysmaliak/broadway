@@ -294,4 +294,135 @@ final class TabIconTests {
         #expect([work, newSpace, newTab].allSatisfy { item in item.action.map { item.target?.responds(to: $0) == true } == true })
         #expect(newSpace.keyEquivalentModifierMask == [])
     }
+
+    @Test func pressingAnIconsAccessibilityElementTakesThatIcon() throws {
+        let grid = IconGridView()
+        let choices = Array(IconChoices.symbols.prefix(20))
+        grid.choices = choices
+        var taken: [TabIcon] = []
+        grid.take = { taken.append($0) }
+        let children = try #require(grid.accessibilityChildren() as? [NSAccessibilityElement])
+
+        let pressed = children[2].accessibilityPerformPress()
+
+        #expect(children.count == 20)
+        #expect(pressed)
+        #expect(taken == [choices[2].icon])
+        #expect(children[2].accessibilityRole() == .button)
+    }
+
+    @Test func theGridKeepsItsAccessibilityElementsUntilItsChoicesChange() throws {
+        let grid = IconGridView()
+        grid.choices = Array(IconChoices.symbols.prefix(20))
+        let first = try #require(grid.accessibilityChildren() as? [NSAccessibilityElement])
+
+        let again = try #require(grid.accessibilityChildren() as? [NSAccessibilityElement])
+        grid.choices = Array(IconChoices.symbols.prefix(10))
+        let after = try #require(grid.accessibilityChildren() as? [NSAccessibilityElement])
+
+        #expect(zip(first, again).allSatisfy { $0 === $1 })
+        #expect(after.count == 10)
+        #expect(after[0] !== first[0])
+    }
+
+    @Test func theChosenIconsAccessibilityElementIsSelected() throws {
+        let grid = IconGridView()
+        let choices = Array(IconChoices.symbols.prefix(20))
+        grid.choices = choices
+        _ = grid.accessibilityChildren()
+
+        grid.chosen = choices[4].icon
+
+        let children = try #require(grid.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(children.enumerated().allSatisfy { $0.element.isAccessibilitySelected() == ($0.offset == 4) })
+    }
+
+    @Test func arrowsWalkTheIconsOnlyOnceDownHasEnteredTheGrid() throws {
+        let shown = IconChoices.sections("", space: false)
+        let symbols = shown[0].1
+        let emoji = try #require(shown.last?.1)
+        let sections = IconSectionsView()
+        sections.show(shown)
+        let columns = IconGridView.columns
+
+        let before = (sections.move(across: 1, down: 0), sections.move(across: 0, down: -1), sections.litIcon)
+        let entered = sections.move(across: 0, down: 1)
+        let first = sections.litIcon
+        _ = sections.move(across: 0, down: 1)
+        let below = sections.litIcon
+        _ = sections.move(across: 1, down: 0)
+        let beside = sections.litIcon
+        _ = sections.move(across: 0, down: -1)
+        _ = sections.move(across: -1, down: 0)
+        let back = sections.litIcon
+        let left = sections.move(across: 0, down: -1)
+
+        #expect(shown.count == 2)
+        #expect(before.0 == false && before.1 == false && before.2 == nil)
+        #expect(entered)
+        #expect(first == symbols[0].icon)
+        #expect(below == symbols[columns].icon)
+        #expect(beside == symbols[columns + 1].icon)
+        #expect(back == symbols[0].icon)
+        #expect(left)
+        #expect(sections.litIcon == nil)
+        #expect(!emoji.isEmpty)
+    }
+
+    @Test func downPastTheLastRowOfOneGridLightsTheNextGrid() throws {
+        let symbols = Array(IconChoices.symbols.prefix(11))
+        let emoji = Array(IconChoices.emoji.prefix(5))
+        let sections = IconSectionsView()
+        sections.show([("Symbols", symbols), ("Emoji", emoji)])
+
+        for _ in 0..<2 { _ = sections.move(across: 0, down: 1) }
+        let lastRow = sections.litIcon
+        _ = sections.move(across: 0, down: 1)
+        let next = sections.litIcon
+        _ = sections.move(across: -1, down: 0)
+        let wrapped = sections.litIcon
+        for _ in 0..<8 { _ = sections.move(across: 0, down: 1) }
+
+        #expect(lastRow == symbols[9].icon)
+        #expect(next == emoji[0].icon)
+        #expect(wrapped == symbols[10].icon)
+        #expect(sections.litIcon == emoji[1].icon)
+    }
+
+    @Test func typingAnotherSearchPutsOutTheLitIcon() {
+        let sections = IconSectionsView()
+        sections.show(IconChoices.sections("", space: false))
+        _ = sections.move(across: 0, down: 1)
+
+        sections.show(IconChoices.sections("star", space: false))
+
+        #expect(sections.litIcon == nil)
+    }
+
+    @Test func downThenReturnInThePickerTakesTheLitIcon() async throws {
+        let tab = page()
+        let card = IconPickerCardView(browser: browser)
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: IconPickerCardView.size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = card
+        browser.iconPicker.pick(.tab(tab.id))
+        try await Task.sleep(for: .milliseconds(150))
+        card.layoutSubtreeIfNeeded()
+        let field = NSTextField()
+        let editor = NSTextView()
+
+        let quiet = card.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        let untouched = browser.icon(of: .tab(tab.id))
+        let down = card.control(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
+        _ = card.control(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:)))
+        _ = card.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+
+        #expect(quiet)
+        #expect(untouched == nil)
+        #expect(down)
+        #expect(browser.icon(of: .tab(tab.id)) == IconChoices.symbols[IconGridView.columns].icon)
+        #expect(browser.iconPicker.target == nil)
+    }
 }

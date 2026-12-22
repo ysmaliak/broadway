@@ -334,8 +334,20 @@ final class IconPickerCardView: NSView, NSTextFieldDelegate {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             let query = picker.query
-            if let first = IconChoices.first(query, space: picksSpace), !query.isEmpty { take(first) }
+            if let lit = sections.litIcon {
+                take(lit)
+            } else if let first = IconChoices.first(query, space: picksSpace), !query.isEmpty {
+                take(first)
+            }
             return true
+        case #selector(NSResponder.moveDown(_:)):
+            return sections.move(across: 0, down: 1)
+        case #selector(NSResponder.moveUp(_:)):
+            return sections.move(across: 0, down: -1)
+        case #selector(NSResponder.moveLeft(_:)):
+            return sections.move(across: -1, down: 0)
+        case #selector(NSResponder.moveRight(_:)):
+            return sections.move(across: 1, down: 0)
         case #selector(NSResponder.cancelOperation(_:)):
             picker.close()
             return true
@@ -358,6 +370,7 @@ final class IconSectionsView: NSView {
     var chosen: TabIcon? { didSet { if chosen != oldValue { grids.forEach { $0.chosen = chosen } } } }
     private var titles: [KitLabel] = []
     private var grids: [IconGridView] = []
+    private var lit: (grid: Int, cell: Int)?
     private let none = KitLabel("No icons match", font: .systemFont(ofSize: 12), color: KitColor.muted)
 
     override init(frame: NSRect) {
@@ -370,7 +383,57 @@ final class IconSectionsView: NSView {
 
     override var isFlipped: Bool { true }
 
+    var litIcon: TabIcon? {
+        guard let lit, lit.grid < shownCount, grids[lit.grid].choices.indices.contains(lit.cell) else { return nil }
+        return grids[lit.grid].choices[lit.cell].icon
+    }
+
+    private func light(_ next: (grid: Int, cell: Int)?) {
+        if let lit, grids.indices.contains(lit.grid) { grids[lit.grid].lit = nil }
+        lit = next
+        guard let next else { return }
+        grids[next.grid].lit = next.cell
+        grids[next.grid].reveal(next.cell)
+    }
+
+    func move(across: Int, down: Int) -> Bool {
+        let shown = shownCount
+        guard let lit, litIcon != nil else {
+            guard down > 0, shown > 0, !grids[0].choices.isEmpty else { return false }
+            light((0, 0))
+            return true
+        }
+        let columns = IconGridView.columns
+        let count = grids[lit.grid].choices.count
+        let column = lit.cell % columns
+        if across != 0 {
+            let to = lit.cell + across
+            if (0..<count).contains(to) {
+                light((lit.grid, to))
+            } else if to < 0, lit.grid > 0 {
+                light((lit.grid - 1, grids[lit.grid - 1].choices.count - 1))
+            } else if to >= count, lit.grid + 1 < shown {
+                light((lit.grid + 1, 0))
+            }
+        } else if down > 0 {
+            if lit.cell / columns < (count - 1) / columns {
+                light((lit.grid, min(lit.cell + columns, count - 1)))
+            } else if lit.grid + 1 < shown {
+                light((lit.grid + 1, min(column, grids[lit.grid + 1].choices.count - 1)))
+            }
+        } else if lit.cell >= columns {
+            light((lit.grid, lit.cell - columns))
+        } else if lit.grid > 0 {
+            let above = grids[lit.grid - 1].choices.count
+            light((lit.grid - 1, min((above - 1) / columns * columns + column, above - 1)))
+        } else {
+            light(nil)
+        }
+        return true
+    }
+
     func show(_ shown: [(String, [IconChoices.Choice])]) {
+        light(nil)
         while titles.count < shown.count {
             let title = KitLabel("", font: .systemFont(ofSize: 11, weight: .semibold), color: KitColor.muted)
             let grid = IconGridView()
@@ -431,9 +494,11 @@ final class IconGridView: NSView {
     static let columns = 9
     static var width: CGFloat { CGFloat(columns) * cell + CGFloat(columns - 1) * spacing }
 
-    var choices: [IconChoices.Choice] = [] { didSet { if choices != oldValue { over = nil; needsDisplay = true } } }
-    var chosen: TabIcon? { didSet { if chosen != oldValue { needsDisplay = true } } }
+    var choices: [IconChoices.Choice] = [] { didSet { if choices != oldValue { over = nil; lit = nil; elements = nil; needsDisplay = true } } }
+    var chosen: TabIcon? { didSet { if chosen != oldValue { elements = nil; needsDisplay = true } } }
+    var lit: Int? { didSet { if lit != oldValue { needsDisplay = true } } }
     var take: ((TabIcon) -> Void)?
+    private var elements: [IconChoiceElement]?
     private var over: Int? { didSet { if over != oldValue { hovered() } } }
     private var pressed: Int?
     private var images: [String: NSImage] = [:]
@@ -487,7 +552,7 @@ final class IconGridView: NSView {
             let box = rect(index)
             guard box.intersects(dirtyRect) else { continue }
             let choice = choices[index]
-            if choice.icon == chosen || index == over {
+            if choice.icon == chosen || index == over || index == lit {
                 Palette.NS.wash.setFill()
                 NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill()
             }
@@ -538,14 +603,45 @@ final class IconGridView: NSView {
         take?(choices[at].icon)
     }
 
+    func reveal(_ index: Int) {
+        guard choices.indices.contains(index) else { return }
+        scrollToVisible(rect(index))
+    }
+
+    func press(_ index: Int) -> Bool {
+        guard choices.indices.contains(index) else { return false }
+        take?(choices[index].icon)
+        return true
+    }
+
     override func accessibilityChildren() -> [Any]? {
-        choices.indices.map { index in
+        if let elements { return elements }
+        let made = choices.indices.map { index in
             let choice = choices[index]
-            let element = NSAccessibilityElement.element(withRole: .button, frame: .zero,
-                                                         label: choice.icon.emoji ?? choice.words, parent: self) as! NSAccessibilityElement
+            let element = IconChoiceElement(grid: self, index: index)
+            element.setAccessibilityLabel(choice.icon.emoji ?? choice.words)
+            element.setAccessibilityParent(self)
             element.setAccessibilityFrameInParentSpace(rect(index))
             element.setAccessibilityHelp(choice.words)
+            element.setAccessibilitySelected(choice.icon == chosen)
             return element
         }
+        elements = made
+        return made
     }
+}
+
+final class IconChoiceElement: NSAccessibilityElement {
+    weak var grid: IconGridView?
+    let index: Int
+
+    init(grid: IconGridView, index: Int) {
+        self.grid = grid
+        self.index = index
+        super.init()
+        setAccessibilityRole(.button)
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { grid?.press(index) ?? false }
 }
