@@ -52,4 +52,57 @@ struct SideAccessibilityTests {
         #expect(SideAccessibilityID.tab(id) != SideAccessibilityID.group(id))
         #expect(SideAccessibilityID.group(id) != SideAccessibilityID.task(id))
     }
+
+    @Test func aFoldedTaskFolderSaysShutAndAnOpenOneSaysOpen() {
+        let heading = TaskFolderHeadingView()
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+
+        heading.show(TaskFolder(id: UUID(), name: "Book a table", tabs: [], folded: true, needsYou: false), in: browser)
+        let shut = (heading.accessibilityValue() as? String, heading.isAccessibilityExpanded())
+        heading.show(TaskFolder(id: UUID(), name: "Book a table", tabs: [], folded: false, needsYou: false), in: browser)
+
+        #expect(shut.0 == "Shut")
+        #expect(!shut.1)
+        #expect(heading.accessibilityValue() as? String == "Open")
+        #expect(heading.isAccessibilityExpanded())
+    }
+
+    @Test func aTaskFolderThatNeedsThePersonSaysSoFirst() {
+        let heading = TaskFolderHeadingView()
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+
+        heading.show(TaskFolder(id: UUID(), name: "Book a table", tabs: [], folded: true, needsYou: true), in: browser)
+
+        #expect(heading.accessibilityValue() as? String == "Needs you, Shut")
+    }
+
+    @Test func aStateHeadingUsesTheFoldersWords() {
+        let heading = StateHeadingView()
+
+        heading.show(.review, count: 2, folded: true)
+        let shut = (heading.accessibilityValue() as? String, heading.isAccessibilityExpanded())
+        heading.show(.review, count: 2, folded: false)
+
+        #expect(shut.0 == "Shut")
+        #expect(!shut.1)
+        #expect(heading.accessibilityValue() as? String == "Open")
+        #expect(heading.isAccessibilityExpanded())
+    }
+
+    @Test func aFolderHeadingSaysWhetherItIsExpanded() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let heading = GroupHeadingView()
+
+        heading.show(TabGroup(id: UUID(), name: "Trips", collapsed: true), in: browser)
+        let shut = (heading.accessibilityValue() as? String, heading.isAccessibilityExpanded())
+        heading.show(TabGroup(id: UUID(), name: "Trips", collapsed: false), in: browser)
+
+        #expect(shut.0 == "Shut")
+        #expect(!shut.1)
+        #expect(heading.accessibilityValue() as? String == "Open")
+        #expect(heading.isAccessibilityExpanded())
+    }
 }

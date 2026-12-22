@@ -678,6 +678,7 @@ final class GroupHeadingView: KitHoverView {
         setAccessibilityLabel(veils ? GroupNameReveal.spoken : group.name)
         setAccessibilityIdentifier(SideAccessibilityID.group(group.id))
         setAccessibilityValue(group.collapsed ? "Shut" : "Open")
+        setAccessibilityExpanded(!group.collapsed)
         if group.live {
             let made = status ?? SideSigns.liveStatus(browser: browser, id: group.id, collapsed: group.collapsed)
             if status == nil { addSubview(made); status = made }
@@ -1128,6 +1129,9 @@ final class TaskFolderHeadingView: KitHoverView {
         toolTip = folder.name
         setAccessibilityLabel(folder.name)
         setAccessibilityIdentifier(SideAccessibilityID.task(folder.id))
+        let turned = folder.folded ? "Shut" : "Open"
+        setAccessibilityValue(folder.needsYou ? "Needs you, " + turned : turned)
+        setAccessibilityExpanded(!folder.folded)
         paint()
         needsLayout = true
     }

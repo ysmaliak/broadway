@@ -61,7 +61,7 @@ final class StateHeadingView: KitHoverView {
         chip.fold(folded, curve: curve)
         setAccessibilityLabel(state.spoken(count))
         setAccessibilityExpanded(!folded)
-        setAccessibilityValue(folded ? "Collapsed" : "Expanded")
+        setAccessibilityValue(folded ? "Shut" : "Open")
         if turned { turn.turn(to: folded ? 0 : CGFloat.pi / 2, curve: curve) }
         needsLayout = true
     }
