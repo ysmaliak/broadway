@@ -2739,9 +2739,10 @@ final class PageView: WKWebView {
         return item
     }
 
-    private func owner() -> (Browser, Tab)? {
+    func owner() -> (Browser, Tab)? {
         for browser in Browsers.all {
             if let tab = browser.tabs.first(where: { $0.built === self }) { return (browser, tab) }
+            if let peek = browser.peekTab, peek.built === self { return (browser, peek) }
         }
         return nil
     }
@@ -2751,12 +2752,8 @@ final class PageView: WKWebView {
         browser.copyLinkToHighlight(tab)
     }
     @objc private func copyPageAsMarkdown(_ item: NSMenuItem) {
-        for browser in Browsers.all {
-            if let tab = browser.tabs.first(where: { $0.built === self }) {
-                browser.copyPageAsMarkdown(tab)
-                return
-            }
-        }
+        guard let (browser, tab) = owner() else { return }
+        browser.copyPageAsMarkdown(tab)
     }
     /// Whether the page is translated, and Translate Page / Show Original.
     var translating: (() -> Bool)?
