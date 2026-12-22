@@ -8,6 +8,30 @@ struct TearRulesTests {
     let screen = TearRules.Screen(frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
                                   visible: NSRect(x: 0, y: 0, width: 1440, height: 875))
 
+    private func landing(depth: Int, visible: Bool = true, minimised: Bool = false, onActiveSpace: Bool = true) -> TearRules.Landing {
+        TearRules.Landing(frame: window, depth: depth, visible: visible, minimised: minimised, onActiveSpace: onActiveSpace)
+    }
+
+    @Test func ofTwoWindowsUnderThePointerTheOneInFrontTakesTheTab() {
+        let inside = NSPoint(x: 400, y: 300)
+
+        #expect(TearRules.picks([landing(depth: 3), landing(depth: 1)], at: inside) == 1)
+        #expect(TearRules.picks([landing(depth: 0), landing(depth: 2)], at: inside) == 0)
+    }
+
+    @Test func aWindowThatIsMinimisedHiddenOrOnAnotherDesktopTakesNoTab() {
+        let inside = NSPoint(x: 400, y: 300)
+
+        #expect(TearRules.picks([landing(depth: 0, minimised: true)], at: inside) == nil)
+        #expect(TearRules.picks([landing(depth: 0, visible: false)], at: inside) == nil)
+        #expect(TearRules.picks([landing(depth: 0, onActiveSpace: false)], at: inside) == nil)
+        #expect(TearRules.picks([landing(depth: 0, onActiveSpace: false), landing(depth: 5)], at: inside) == 1)
+    }
+
+    @Test func aWindowAwayFromThePointerTakesNoTab() {
+        #expect(TearRules.picks([landing(depth: 0)], at: NSPoint(x: 50, y: 50)) == nil)
+    }
+
     @Test func aPointTwelvePointsPastTheEdgeIsStillTheWindows() {
         #expect(!TearRules.beyond(NSPoint(x: 88, y: 300), window))
         #expect(!TearRules.beyond(NSPoint(x: 911, y: 300), window))

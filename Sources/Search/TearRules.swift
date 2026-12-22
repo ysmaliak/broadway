@@ -21,6 +21,20 @@ enum TearRules {
         !targetPopup && sourcePrivate == targetPrivate
     }
 
+    struct Landing: Equatable {
+        var frame: NSRect
+        var depth: Int
+        var visible = true
+        var minimised = false
+        var onActiveSpace = true
+    }
+
+    static func picks(_ landings: [Landing], at point: NSPoint) -> Int? {
+        landings.indices
+            .filter { landings[$0].visible && !landings[$0].minimised && landings[$0].onActiveSpace && landings[$0].frame.contains(point) }
+            .min { landings[$0].depth < landings[$1].depth }
+    }
+
     static func beyond(_ point: NSPoint, _ frame: NSRect) -> Bool {
         !frame.insetBy(dx: -margin, dy: -margin).contains(point)
     }

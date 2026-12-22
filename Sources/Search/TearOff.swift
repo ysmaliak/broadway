@@ -35,11 +35,20 @@ final class TearOff {
     }
 
     static func taker(for browser: Browser, at point: NSPoint) -> Browser? {
-        Browsers.all.first { other in
-            other !== browser && other.isOpen
-                && TearRules.takes(sourcePrivate: browser.isPrivate, targetPrivate: other.isPrivate, targetPopup: other.isPopup)
-                && other.window?.frame.contains(point) == true
+        let order = NSApp.orderedWindows
+        let hiddenRun = Store.testing
+        var takers: [Browser] = []
+        var landings: [TearRules.Landing] = []
+        for other in Browsers.all {
+            guard other !== browser, other.isOpen, let window = other.window,
+                  TearRules.takes(sourcePrivate: browser.isPrivate, targetPrivate: other.isPrivate, targetPopup: other.isPopup)
+            else { continue }
+            let depth = order.firstIndex { $0 === window } ?? order.count + takers.count
+            takers.append(other)
+            landings.append(TearRules.Landing(frame: window.frame, depth: depth, visible: hiddenRun || window.isVisible,
+                                              minimised: window.isMiniaturized, onActiveSpace: hiddenRun || window.isOnActiveSpace))
         }
+        return TearRules.picks(landings, at: point).map { takers[$0] }
     }
 
     static func page(of browser: Browser, at point: NSPoint) -> SidePageView? {
