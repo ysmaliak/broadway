@@ -30,6 +30,20 @@ struct DeadlineTests {
         #expect(task == nil)
     }
 
+    @Test func aWaitWrittenWithAnEqualsSignMovesTheDeadlineLikeTheSpacedForm() throws {
+        let plain = Globals()
+
+        let patient = try #require(BroadwayCommand.deadline(["click", "Send", "--wait-person=30"], globals: plain))
+        let spaced = try #require(BroadwayCommand.deadline(["click", "Send", "--wait-person", "30"], globals: plain))
+        let handed = try #require(BroadwayCommand.deadline(["handoff", "Sign in", "--seconds=900"], globals: plain))
+        let asked = try #require(BroadwayCommand.deadline(["ask", "Which one?", "--seconds", "900"], globals: plain))
+
+        #expect(abs(patient.timeIntervalSince(spaced)) < 5)
+        #expect(patient.timeIntervalSinceNow > 1800)
+        #expect(abs(handed.timeIntervalSince(asked)) < 5)
+        #expect(handed.timeIntervalSinceNow > 900)
+    }
+
     @Test func aPeerThatNeverAnswersIsCalledNotAnswering() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

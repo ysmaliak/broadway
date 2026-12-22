@@ -206,6 +206,14 @@ struct NounTests {
         #expect(found.words == ["1a2b", "--space", "Work"])
     }
 
+    @Test func personOptionsTakeTheWaitWithAnEqualsSignToo() throws {
+        let found = try PersonOptions.parse(["1a2b", "--wait-person=2"])
+
+        #expect(found.wait == 120)
+        #expect(found.words == ["1a2b"])
+        #expect(throws: Failure.self) { try PersonOptions.parse(["1a2b", "--wait-person=soon"]) }
+    }
+
     @Test func aPipeNeverWaitsForAPersonUnlessAsked() throws {
         #expect(try PersonOptions.parse([]).seconds(interactive: false) == 0)
         #expect(try PersonOptions.parse([]).seconds(interactive: true) == 120)

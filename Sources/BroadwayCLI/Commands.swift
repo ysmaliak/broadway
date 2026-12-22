@@ -214,9 +214,17 @@ public enum BroadwayCommand {
         if let seconds = globals.timeout { return Date().addingTimeInterval(seconds) }
         guard let first = words.first, !streams.contains(first), !first.contains(where: \.isWhitespace) else { return nil }
         var seconds = 600.0
-        if let at = words.firstIndex(of: "--wait-person"), at + 1 < words.count, let minutes = Double(words[at + 1]) { seconds = max(seconds, minutes * 60 + 60) }
-        if first == "handoff" || first == "ask", let at = words.firstIndex(of: "--seconds"), at + 1 < words.count, let wait = Double(words[at + 1]) { seconds = max(seconds, min(wait, 900) + 60) }
+        if let minutes = number(after: "--wait-person", in: words) { seconds = max(seconds, minutes * 60 + 60) }
+        if first == "handoff" || first == "ask", let wait = number(after: "--seconds", in: words) { seconds = max(seconds, min(wait, 900) + 60) }
         return Date().addingTimeInterval(seconds)
+    }
+
+    static func number(after flag: String, in words: [String]) -> Double? {
+        for (index, word) in words.enumerated() {
+            if word == flag { return index + 1 < words.count ? Double(words[index + 1]) : nil }
+            if word.hasPrefix(flag + "=") { return Double(word.dropFirst(flag.count + 1)) }
+        }
+        return nil
     }
 
     static func reads(_ words: [String], context: Context) -> Bool {
