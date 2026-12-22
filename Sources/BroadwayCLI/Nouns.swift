@@ -116,7 +116,7 @@ enum Grammar {
             positional.append(entry)
             flags.append(entry)
         }
-        var found: [String: Any] = ["name": name, "tool": "", "summary": summary, "description": about.isEmpty ? summary + "." : summary + ".\n\n" + about,
+        var found: [String: Any] = ["name": name, "tool": "", "summary": summary, "description": about.isEmpty ? summary : summary + ".\n\n" + about,
                                     "tabbed": tabbed, "reads": false, "positional": positional, "flags": flags]
         if !columns.isEmpty { found["columns"] = columns }
         return Command(found)
@@ -420,7 +420,7 @@ enum Nouns {
         }
         if let second = rest.first, !second.hasPrefix("-"), !noun.loose, noun.name != "space" {
             let near = Near.best(second, in: noun.names).map { "Did you mean \(noun.name) \($0)?" }
-            throw Failure.usage("\(noun.name) has no \(second)", hint: near ?? "\(noun.name): \(noun.names.joined(separator: ", ")).")
+            throw Failure.usage("\(noun.name) has no \(second)", hint: near ?? "\(noun.name): \(noun.names.joined(separator: ", "))")
         }
         guard let first = noun.first, let verb = noun.verb(first) else {
             throw Failure.usage("\(noun.name) needs a verb: \(noun.names.joined(separator: ", "))", hint: "Run broadway help \(noun.name)")

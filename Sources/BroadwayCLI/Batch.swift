@@ -244,17 +244,18 @@ public enum Batch {
                 said = landed.allSatisfy({ $0 < failed }) ? ["Landed \(ranges(landed))", "Nothing from \(failed) on was done"] : ["Landed \(ranges(landed))"]
             }
             let again = piped ? "broadway batch --from \(failed) < steps" : "broadway batch --from \(failed) with the same steps"
+            var next: String?
             if failure.code == "needs_you" {
-                said.append("After the person answers: \(again)")
+                next = "After the person answers: \(again)"
             } else if failure.code == "moved" {
-                said.append("Look at the page, then run the rest with new refs: \(again)")
+                next = "Look at the page, then run the rest with new refs: \(again)"
             } else if failure.code == "unmet" {
                 said.append("Look at the page before you go on")
             } else if !personal.contains(failure.code) {
-                said.append("Fix step \(failed), then: \(again)")
+                next = "Fix step \(failed), then: \(again)"
             }
-            let close = said.joined(separator: ". ")
-            found.append(close)
+            found.append(said.count > 1 ? said.joined(separator: ". ") + "." : said[0])
+            if let next { found.append(next) }
         }
         if let page = data["page"] as? [String: Any], let title = page["title"] as? String {
             found.append("Now: \(Answer.cell(title))  \(Answer.short(page["url"] as? String ?? ""))")

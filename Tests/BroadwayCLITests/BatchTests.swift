@@ -120,7 +120,8 @@ struct BatchTests {
             "2 ok    click button \"Add to basket\" @e10",
             "3 FAIL  click \"Checkout\": needs_you. Your card in Broadway asks the person",
             "4 --    wait \"Your details\"",
-            "Landed 1–2. Nothing from 3 on was done. After the person answers: broadway batch --from 3 < steps",
+            "Landed 1–2. Nothing from 3 on was done.",
+            "After the person answers: broadway batch --from 3 < steps",
             "Now: Lumen Tea Co.  shop.example/teas",
             "+ @e61 status \"Added Glenmoor Breakfast\"",
         ])

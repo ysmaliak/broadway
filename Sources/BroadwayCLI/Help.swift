@@ -99,14 +99,14 @@ public enum Help {
     }
 
     static func page(_ builtin: Builtin, style: Style) -> String {
-        var out = [style.bold("usage: ") + builtin.usage, "", builtin.summary + "."]
+        var out = [style.bold("usage: ") + builtin.usage, "", builtin.details.isEmpty ? builtin.summary : builtin.summary + "."]
         if !builtin.details.isEmpty { out += ["", builtin.details] }
         if !builtin.examples.isEmpty { out += ["", style.bold("Examples")] + builtin.examples.map { "  " + $0 } }
         return out.joined(separator: "\n")
     }
 
     static func page(_ noun: Noun, style: Style) -> String {
-        var out = [style.bold(noun.name) + ": " + noun.summary + ".", ""]
+        var out = [style.bold(noun.name) + ": " + noun.summary, ""]
         out += columns(noun.shown.map { ($0.usage.replacingOccurrences(of: " [--tab ID]", with: ""), $0.summary) })
         if let first = noun.first {
             out += ["", "broadway \(noun.name) alone means broadway \(noun.name) \(first)"]

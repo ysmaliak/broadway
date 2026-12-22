@@ -266,6 +266,39 @@ struct NounTests {
         #expect(!Completions.bash.contains("+files"))
     }
 
+    @Test func aBuiltInCommandsSummaryEndsWithAFullStopOnlyWhenMoreTextFollows() {
+        for builtin in Builtins.all where !builtin.hidden {
+            let lines = Help.page(builtin, style: Style(color: false)).components(separatedBy: "\n")
+
+            #expect(lines.count > 2 && lines[2] == (builtin.details.isEmpty ? builtin.summary : builtin.summary + "."), "\(builtin.name)")
+        }
+    }
+
+    @Test func aNounsHelpStartsWithItsSummaryAndNoFullStop() {
+        for noun in Nouns.all {
+            let first = Help.page(noun, style: Style(color: false)).components(separatedBy: "\n")[0]
+
+            #expect(first == "\(noun.name): \(noun.summary)", "\(noun.name)")
+            #expect(!first.hasSuffix("."), "\(noun.name)")
+        }
+    }
+
+    @Test func aVerbsSummaryEndsWithAFullStopOnlyWhenMoreTextFollows() {
+        for verb in Nouns.all.flatMap(\.shown) {
+            let lines = Help.page(verb.command, style: Style(color: false)).components(separatedBy: "\n")
+
+            #expect(lines.count > 2 && lines[2] == (verb.about.isEmpty ? verb.summary : verb.summary + "."), "\(verb.fullName)")
+        }
+    }
+
+    @Test func theHintForAVerbANounDoesNotHaveListsTheVerbsWithNoFullStop() {
+        var failure: Failure?
+        do { _ = try Nouns.route(["tabs", "zzzzqqqq"]) } catch let caught as Failure { failure = caught } catch {}
+
+        #expect(failure?.hint?.hasPrefix("tabs: ") == true)
+        #expect(failure?.hint?.hasSuffix(".") == false)
+    }
+
     @Test func completionsHideWhatOnlyThePersonCanDo() {
         #expect(!Completions.candidates(["shields"], current: "", catalog: Catalog(nil)).map(\.0).contains("off"))
     }
