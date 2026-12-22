@@ -44,7 +44,7 @@ struct Globals {
             case "--tab":
                 found.tab = try value()
                 found.tabFlag = true
-            case "-o", "--output", "--out": found.output = try value()
+            case "-o", "--output", "--out": found.output = (try value() as NSString).expandingTildeInPath
             case "--timeout":
                 guard let seconds = Double(try value()), seconds > 0, seconds.isFinite else { throw Failure.usage("--timeout is a number of seconds") }
                 found.timeout = seconds

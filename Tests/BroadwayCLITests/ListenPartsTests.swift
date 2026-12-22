@@ -345,6 +345,20 @@ final class ListenPartsTests {
         #expect(ListenAgent.helper("/usr/local/bin/broadway") == "/usr/local/bin/broadway")
     }
 
+    @Test func listenOnCarriesTheSocketNamedByTheEnvironment() throws {
+        let environment = ["BROADWAY_SOCKET": folder + "/named.sock"]
+        let binary = "/Applications/Broadway.app/Contents/Helpers/broadway"
+        let (globals, _) = try Globals.extract(["agents", "listen", "on"], environment: environment)
+        let place = Place.resolve(socket: globals.socket, world: globals.world, environment: environment, binary: binary)
+        let context = Context(globals: globals, console: Console(json: true, quiet: true, noColor: true, environment: [:]), place: place, environment: environment, binary: binary)
+
+        let found = ListenAgent.Where(context: context)
+        let program = ListenAgent.program(binary: found.binary, options: try Listener.Options.parse([]), world: found.world, socket: found.socket)
+
+        #expect(found.socket == folder + "/named.sock")
+        #expect(Array(program.suffix(2)) == ["--socket", folder + "/named.sock"])
+    }
+
     @Test func listenOnWritesTheAgentAndOffTakesItAway() throws {
         let place = ListenAgent.Where(home: folder, world: "probe", socket: nil, binary: "/Applications/Broadway.app/Contents/Helpers/broadway", folder: folder + "/data")
         try FileManager.default.createDirectory(atPath: folder + "/data", withIntermediateDirectories: true)

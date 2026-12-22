@@ -295,7 +295,13 @@ public enum Setup {
         if let held = try? files.attributesOfItem(atPath: path)[.type] as? FileAttributeType, held != .typeSymbolicLink {
             return Step(part: "command", done: false, path: path, note: "left alone: something else is there")
         }
-        if (try? files.destinationOfSymbolicLink(atPath: path)) != nil { try? files.removeItem(atPath: path) }
+        if let target = try? files.destinationOfSymbolicLink(atPath: path) {
+            let whole = target.hasPrefix("/") ? target : (path as NSString).deletingLastPathComponent + "/" + target
+            guard target.hasSuffix("/Contents/Helpers/broadway") || !files.fileExists(atPath: whole) else {
+                return Step(part: "command", done: false, path: path, note: "left alone: it points somewhere else")
+            }
+            try? files.removeItem(atPath: path)
+        }
         do {
             try files.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
             try files.createSymbolicLink(atPath: path, withDestinationPath: binary)

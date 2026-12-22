@@ -108,4 +108,10 @@ struct ActionLogTests {
 
         #expect(throws: (any Error).self) { try CommandLineInput.parse(found.verb.command, found.rest) }
     }
+
+    @Test func aLimitTooLargeForAWholeNumberIsRefusedLikeAnyOtherBadLimit() throws {
+        #expect(throws: Failure.self) { try ActionLogCommand.limitOf(1e30) }
+        #expect(throws: Failure.self) { try ActionLogCommand.limitOf(-1e30) }
+        #expect(try ActionLogCommand.limitOf(3.0) == 3)
+    }
 }

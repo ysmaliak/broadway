@@ -185,7 +185,7 @@ enum ActionLogCommand {
 
     static func limitOf(_ given: Any?) throws -> Int {
         guard let given else { return ActionLog.shown }
-        let number = (given as? Double).map(Int.init) ?? (given as? Int) ?? (given as? String).flatMap(Int.init)
+        let number = (given as? Double).flatMap { Int(exactly: $0.rounded(.towardZero)) } ?? (given as? Int) ?? (given as? String).flatMap(Int.init)
         guard let number, number > 0 else { throw Failure.usage("--limit is a number above 0") }
         return number
     }

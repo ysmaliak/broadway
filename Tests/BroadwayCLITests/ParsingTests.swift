@@ -39,6 +39,16 @@ struct ParsingTests {
         }
     }
 
+    @Test func anOutputPathThatStartsWithATildeIsExpanded() throws {
+        let (spaced, _) = try Globals.extract(["shot", "-o", "~/page.png"], environment: [:])
+        let (joined, _) = try Globals.extract(["shot", "--out=~/page.png"], environment: [:])
+        let (plain, _) = try Globals.extract(["shot", "--output", "pages/a~b.png"], environment: [:])
+
+        #expect(spaced.output == NSHomeDirectory() + "/page.png")
+        #expect(joined.output == NSHomeDirectory() + "/page.png")
+        #expect(plain.output == "pages/a~b.png")
+    }
+
     @Test func globalFlagsComeOutWhereverTheyAre() throws {
         let (globals, rest) = try Globals.extract(["click", "--json", "@e3", "--tab=abc", "-o", "file", "--world", "w"], environment: [:])
 

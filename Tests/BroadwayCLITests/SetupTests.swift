@@ -68,6 +68,29 @@ final class SetupTests {
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: paths.link) == "/usr/local/bin/other")
     }
 
+    @Test func setupLeavesALinkThatPointsAtAnotherProgram() throws {
+        let other = home.appendingPathComponent("other").path
+        try Data("mine".utf8).write(to: URL(fileURLWithPath: other))
+        try FileManager.default.createDirectory(atPath: (paths.link as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: paths.link, withDestinationPath: other)
+
+        let steps = Setup.install(["command"], paths: paths, binary: binary)
+
+        #expect(step(steps, "command")?.done == false)
+        #expect(step(steps, "command")?.note == "left alone: it points somewhere else")
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: paths.link) == other)
+    }
+
+    @Test func setupRepointsALinkWhoseTargetIsGone() throws {
+        try FileManager.default.createDirectory(atPath: (paths.link as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: paths.link, withDestinationPath: home.appendingPathComponent("gone").path)
+
+        let steps = Setup.install(["command"], paths: paths, binary: binary)
+
+        #expect(step(steps, "command")?.done == true)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: paths.link) == binary)
+    }
+
     @Test func removeUndoesSetupAndLeavesASkillFolderWithMoreInIt() throws {
         _ = Setup.install(Setup.parts, paths: paths, binary: binary)
         let beside = (paths.claudeSkill as NSString).deletingLastPathComponent + "/notes.md"

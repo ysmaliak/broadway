@@ -57,7 +57,7 @@ enum ListenAgent {
         init(context: Context) {
             home = context.home
             world = context.place.world
-            socket = context.globals.socket
+            socket = context.place.named ? context.place.socket : context.globals.socket
             binary = context.binary
             folder = AgentTokens(place: context.place).folder
         }
