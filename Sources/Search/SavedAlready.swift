@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import WebKit
 
 struct SentSignIn: Equatable, Sendable {
     let host: String
@@ -33,6 +34,40 @@ struct FillMark {
                  registrable: (String) -> String = Vault.registrable) -> Bool {
         guard user.isEmpty || user == self.user, covers(host, registrable: registrable) else { return false }
         return HMAC<SHA256>.isValidAuthenticationCode(mark, authenticating: Data(password.utf8), using: key)
+    }
+}
+
+enum SignInWait {
+    static func ends(_ type: WKNavigationType, from page: URL?, to url: URL) -> Bool {
+        switch type {
+        case .reload, .backForward:
+            return true
+        case .linkActivated:
+            guard let scheme = url.scheme?.lowercased(), scheme != "javascript" else { return false }
+            return whole(page) != whole(url)
+        default:
+            return false
+        }
+    }
+
+    static func samePlace(_ one: URL?, _ other: URL?) -> Bool {
+        guard let one = place(one), let other = place(other) else { return false }
+        return one == other
+    }
+
+    private static func whole(_ url: URL?) -> String? {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url?.absoluteString }
+        parts.fragment = nil
+        return parts.string
+    }
+
+    private static func place(_ url: URL?) -> String? {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: true), parts.host != nil else { return nil }
+        parts.fragment = nil
+        parts.query = nil
+        parts.host = parts.host?.lowercased()
+        if parts.path.isEmpty { parts.path = "/" }
+        return parts.string
     }
 }
 
