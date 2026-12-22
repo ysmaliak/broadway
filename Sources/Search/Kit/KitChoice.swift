@@ -151,7 +151,12 @@ final class KitChoice: NSView {
     private func moved(from old: Int) {
         guard segments.indices.contains(picked) else { return }
         let target = segments[picked].frame
-        let curve = Motion.reduced ? KitCurve.easeOut(0.14) : Motion.kitRoll
+        if Motion.reduced {
+            thumb.frame = target
+            if window != nil, segments.indices.contains(old) { thumb.layer?.kitTransition(.easeOut(0.14)) }
+            return paint()
+        }
+        let curve = Motion.kitRoll
         if let layer = thumb.layer, window != nil, segments.indices.contains(old) {
             let from = layer.presentation()?.position ?? layer.position
             let fromBounds = layer.presentation()?.bounds ?? layer.bounds
