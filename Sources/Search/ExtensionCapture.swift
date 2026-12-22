@@ -63,7 +63,7 @@ final class ExtensionCapture: NSObject, WKScriptMessageHandlerWithReply {
     static func declares(_ context: WKWebExtensionContext) -> Bool {
         let manifest = context.webExtension.manifest
         let required = manifest["permissions"] as? [String] ?? []
-        let granted = Store.settings.stringArray(forKey: "extensions.granted.\(context.uniqueIdentifier)") ?? []
+        let granted = ExtensionGrants.own(for: context.uniqueIdentifier)
         return required.contains("desktopCapture") || granted.contains("desktopCapture")
     }
 

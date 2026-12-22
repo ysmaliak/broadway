@@ -36,8 +36,8 @@ enum ExtensionRequest {
         guard mine.allSatisfy(named.contains), wanted.allSatisfy(listed.contains), origins.allSatisfy(covered) else {
             throw ExtensionShims.Unsupported(what: "Only permissions specified in the manifest may be requested.")
         }
-        let key = "extensions.granted.\(id)"
-        let stored = Store.settings.stringArray(forKey: key) ?? []
+        let key = ExtensionGrants.ownKey(id)
+        let stored = ExtensionGrants.own(for: id)
         let had = Set(stored).union(manifest["permissions"] as? [String] ?? [])
         let ours = mine.filter { !had.contains($0) }
         let missing = wanted.filter { !held(context.permissionStatus(for: $0)) }

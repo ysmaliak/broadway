@@ -3971,7 +3971,7 @@ enum ExtensionShims {
 
     static func allowed(_ id: String, context: WKWebExtensionContext) -> Set<String> {
         let asked = (context.webExtension.manifest["permissions"] as? [Any] ?? []).compactMap { $0 as? String }
-        return Set(asked + (Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []))
+        return Set(asked + ExtensionGrants.own(for: id))
     }
 
     private static func run(_ api: String, _ args: [Any], context: WKWebExtensionContext, owner: Extensions) async throws -> Any? {
@@ -4510,7 +4510,7 @@ enum ExtensionShims {
 
         // MARK: permissions Search grants itself
         case "permissions.granted":
-            return Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []
+            return ExtensionGrants.own(for: id)
         case "permissions.ask":
             return try await ExtensionRequest.ask(
                 mine: (first as? [String]) ?? [], theirs: (args.dropFirst().first as? [String]) ?? [],
@@ -4528,8 +4528,7 @@ enum ExtensionShims {
             return true
         case "permissions.remove":
             let gone = Set((first as? [String]) ?? [])
-            let had = Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []
-            Store.settings.set(had.filter { !gone.contains($0) }, forKey: "extensions.granted.\(id)")
+            Store.settings.set(ExtensionGrants.own(for: id).filter { !gone.contains($0) }, forKey: ExtensionGrants.ownKey(id))
             return true
         case "permissions.keep":
             let given = { (status: WKWebExtensionContext.PermissionStatus) in status == .grantedExplicitly || status == .grantedImplicitly }

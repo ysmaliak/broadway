@@ -13,8 +13,15 @@ enum ExtensionGrants {
         Store.settings.stringArray(forKey: sitesKey(id)) ?? []
     }
 
+    static func ownKey(_ id: String) -> String { "extensions.granted.\(id)" }
+
+    static func own(for id: String) -> [String] {
+        Store.settings.stringArray(forKey: ownKey(id)) ?? []
+    }
+
     static func hasRememberedAccess(for id: String) -> Bool {
         !rememberedPermissions(for: id).isEmpty || !rememberedSites(for: id).isEmpty
+            || own(for: id).contains { !ExtensionRequest.silent.contains($0) }
     }
 
     nonisolated static func site(_ string: String) -> String { string == "<all_urls>" ? "*://*/*" : string }
@@ -49,6 +56,7 @@ enum ExtensionGrants {
     static func forget(_ id: String) {
         Store.settings.removeObject(forKey: permissionsKey(id))
         Store.settings.removeObject(forKey: sitesKey(id))
+        Store.settings.removeObject(forKey: ownKey(id))
     }
 
     private static func add(_ items: [String], to key: String) {

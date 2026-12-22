@@ -1015,7 +1015,6 @@ final class Extensions: NSObject {
         ExtensionCapture.forget(id)
         errors[id] = nil
         Extensions.setSettings([:], for: id)
-        Store.settings.removeObject(forKey: "extensions.granted.\(id)")
         ExtensionGrants.forget(id)
         forgetMemory(of: id)
         ExtensionInstalled.forget(id)

@@ -105,6 +105,40 @@ struct ExtensionAskedGrantTests {
         #expect(!ExtensionGrants.hasRememberedAccess(for: id))
     }
 
+    @Test func accessToWhatBroadwayAnswersItselfCountsAsExtraAccess() {
+        let id = "askedgrants\(UUID().uuidString.prefix(8).lowercased())"
+        defer { ExtensionGrants.forget(id) }
+
+        Store.settings.set(["history"], forKey: ExtensionGrants.ownKey(id))
+
+        #expect(ExtensionGrants.hasRememberedAccess(for: id))
+    }
+
+    @Test func aNameGivenWithoutAQuestionIsNotExtraAccess() {
+        let id = "askedgrants\(UUID().uuidString.prefix(8).lowercased())"
+        defer { ExtensionGrants.forget(id) }
+
+        Store.settings.set(["idle"], forKey: ExtensionGrants.ownKey(id))
+
+        #expect(!ExtensionGrants.hasRememberedAccess(for: id))
+    }
+
+    @Test func revokingExtraAccessTakesBackWhatBroadwayAnswersItself() async throws {
+        let (folder, ext) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let id = "askedgrants\(UUID().uuidString.prefix(8).lowercased())"
+        defer { ExtensionGrants.forget(id) }
+        let context = made(ext, id: id)
+        Store.settings.set(["history"], forKey: ExtensionGrants.ownKey(id))
+        #expect(ExtensionShims.allowed(id, context: context).contains("history"))
+
+        Extensions.shared.revokeExtraAccess(id)
+
+        #expect(!ExtensionGrants.hasRememberedAccess(for: id))
+        #expect(Store.settings.stringArray(forKey: ExtensionGrants.ownKey(id)) == nil)
+        #expect(ExtensionShims.allowed(id, context: context) == ["storage"])
+    }
+
     @Test func revokingAccessInvalidatesAQueuedQuestion() async throws {
         let (folder, ext) = try await fixture()
         defer { try? FileManager.default.removeItem(at: folder) }
