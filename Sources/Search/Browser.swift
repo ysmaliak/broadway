@@ -1375,13 +1375,15 @@ final class Browser: NSObject {
         }
     }
 
-    func keep(host: String, user: String, password: String, clear: Bool = false, port: Int? = nil) {
+    @discardableResult
+    func keep(host: String, user: String, password: String, clear: Bool = false, port: Int? = nil) -> Bool {
         guard Vault.save(host: host, user: user, password: password, clear: clear, port: port) else {
             announce("The keychain refused it", kind: .error)
-            return
+            return false
         }
         relist()
         announce("Password saved for \(host)")
+        return true
     }
 
     static func removeQuestion(_ login: Kept) -> (title: String, detail: String) {

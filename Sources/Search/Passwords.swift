@@ -219,8 +219,9 @@ final class PasswordsAddForm: KitFlippedView {
         save.identifier = NSUserInterfaceItemIdentifier("passwords.add.save")
         for field in [site, user, password] {
             field.onChange = { [weak self] _ in self?.check() }
+            field.onSubmit = { [weak self] in self?.keep() }
+            field.onCancel = { [weak self] in self?.done() }
         }
-        password.onSubmit = { [weak self] in self?.keep() }
         save.action = { [weak self] in self?.keep() }
         for view in [site, user, password, save] as [NSView] { addSubview(view) }
         check()
@@ -260,9 +261,11 @@ final class PasswordsAddForm: KitFlippedView {
     private func keep() {
         let (host, clear, port) = Vault.address(of: site.text)
         guard !host.isEmpty, !password.text.isEmpty else { return }
-        browser.keep(host: host, user: user.text.trimmingCharacters(in: .whitespaces), password: password.text, clear: clear, port: port)
+        guard browser.keep(host: host, user: user.text.trimmingCharacters(in: .whitespaces), password: password.text, clear: clear, port: port) else { return }
         done()
     }
+
+    override func cancelOperation(_ sender: Any?) { done() }
 }
 
 @MainActor

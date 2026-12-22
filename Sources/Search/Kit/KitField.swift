@@ -5,6 +5,7 @@ final class KitField: KitHoverView, NSTextFieldDelegate {
     let small: Bool
     var onChange: ((String) -> Void)?
     var onSubmit: (() -> Void)?
+    var onCancel: (() -> Void)?
     var isEnabled = true {
         didSet {
             guard isEnabled != oldValue else { return }
@@ -79,6 +80,10 @@ final class KitField: KitHoverView, NSTextFieldDelegate {
     func controlTextDidChange(_ obj: Notification) { onChange?(field.stringValue) }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)), let onCancel {
+            onCancel()
+            return true
+        }
         guard commandSelector == #selector(NSResponder.insertNewline(_:)), let onSubmit else { return false }
         onSubmit()
         return true
