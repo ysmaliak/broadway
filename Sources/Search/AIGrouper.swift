@@ -48,7 +48,6 @@ final class AIGroups {
 
     func available(_ kind: AIGroupEngineKind) -> Bool {
         switch kind {
-        case .auto: return true
         case .thisMac: return standIn != nil || macAvailable()
         case .openRouter: return openRouter.present
         }

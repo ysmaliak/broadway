@@ -2,14 +2,12 @@ import Foundation
 import FoundationModels
 
 enum ProviderError: LocalizedError, Equatable, Sendable {
-    case planOut(String)
     case refused(String)
     case failed(String)
     case cancelled
 
     var errorDescription: String? {
         switch self {
-        case .planOut(let said): return said.isEmpty ? "The account has run out for now" : said
         case .refused(let said), .failed(let said): return said
         case .cancelled: return "Stopped"
         }
@@ -45,13 +43,12 @@ extension AIGroupDecider {
 }
 
 enum AIGroupEngineKind: String, CaseIterable, Identifiable, Sendable {
-    case auto, thisMac, openRouter
+    case thisMac, openRouter
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .auto: return "Automatic"
         case .thisMac: return "This Mac"
         case .openRouter: return "OpenRouter"
         }

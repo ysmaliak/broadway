@@ -171,7 +171,7 @@ final class AIGroupsTests {
                                              url: URL(string: "https://me:pw@www.mail.example.com/u/0/inbox?token=SECRET#frag")))
         let ask = AIGroupAsk(groups: [AIGroupInfo(id: UUID(), name: "Mail", members: [shown])], loose: [shown], fresh: [shown])
 
-        let texts = [AIGroupPrompt.deciding(ask), AIGroupPrompt.jsonDeciding(ask),
+        let texts = [AIGroupPrompt.deciding(ask),
                      AIGroupPrompt.naming(AIGroupNameAsk(tabs: [shown], current: nil, currentEmoji: nil, emoji: true))]
 
         #expect(shown.host == "mail.example.com")

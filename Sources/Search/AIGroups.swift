@@ -297,10 +297,6 @@ enum AIGroupPrompt {
         return lines.joined(separator: "\n")
     }
 
-    static func jsonDeciding(_ ask: AIGroupAsk) -> String {
-        deciding(ask) + "\n\nAnswer with JSON only: {\"placements\": [{\"tab\": \"n1\", \"with\": \"g1\"}]}, one entry for each new tab."
-    }
-
     static let subject = """
     You name a folder of browser tabs after the subject its tabs share: the product, project, film, show, book, \
     place, trip, person or topic, as specific as still fits every tab. Say the subject, never words lifted from one \
@@ -369,10 +365,6 @@ enum AIGroupPrompt {
         if ask.emoji { lines.append("Current emoji: \(ask.currentEmoji ?? "none")") }
         for refused in ask.rejected { lines.append("Not allowed: \(AIGroupText.remote(refused))") }
         return lines.joined(separator: "\n")
-    }
-
-    static func jsonNaming(_ ask: AIGroupNameAsk) -> String {
-        naming(ask) + "\n\nAnswer with JSON only: {\"name\": \"…\", \"emoji\": \"…\", \"keep\": false}. Set keep to true to keep the current name."
     }
 
     static func picks(_ said: [(tab: String, with: String)], labels: Labels) -> [UUID: AIGroupPick] {

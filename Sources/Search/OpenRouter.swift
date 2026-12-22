@@ -46,7 +46,6 @@ enum OpenRouterTrouble: Error, LocalizedError, Equatable {
         if let failure = error as? ProviderError {
             switch failure {
             case .refused(let said): return said.contains("test run") ? .testRun : .refused
-            case .planOut(let said): return said.contains("credit") ? .noCredit : .busy
             case .failed(let said): return said.contains("couldn't be read") ? .nonsense : .unreachable
             default: return .unreachable
             }
@@ -293,10 +292,6 @@ final class OpenRouterKey {
 
     func worked() {
         guard trouble != nil, state == .saved else { return }
-        trouble = nil
-    }
-
-    func forgetTrouble() {
         trouble = nil
     }
 }
