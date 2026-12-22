@@ -159,14 +159,23 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (!pass) return null;
         var scope = pass.form || (pass.closest && pass.closest('form')) || document;
         var all = scope.querySelectorAll('input');
-        var user = null;
+        var user = null, seen = null;
         for (var i = 0; i < all.length; i++) {
           if (all[i] === pass) break;
           var kind = (all[i].type || 'text').toLowerCase();
-          if (kind === 'text' || kind === 'email' || kind === 'tel') user = all[i];
+          if (kind === 'text' || kind === 'email' || kind === 'tel') {
+            user = all[i];
+            if (shown(all[i]) && !aside(all[i])) seen = all[i];
+          }
         }
+        if (user && seen && user !== seen && !user.value && !shown(user)) user = seen;
         return { user: user, pass: pass };
       }
+      function shown(el) {
+        var r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      }
+      function takes(el) { return !el.disabled && !el.readOnly && shown(el); }
 
       // Which boxes a saved account is offered in. Strict on purpose, as
       // Safari's and Chrome's are: an account list under a project's name
@@ -384,7 +393,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         fill: function (user, password) {
           var both = pair();
           if (!both) return false;
-          if (both.user && !both.user.value) put(both.user, user);
+          if (both.user && user && takes(both.user) && (!both.user.value || document.activeElement === both.user)) put(both.user, user);
           put(both.pass, password);
           return true;
         },
