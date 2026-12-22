@@ -505,7 +505,7 @@ public final class MCPRelay {
         var hello: [String: Any] = ["op": "mcp", "agent": Context.agent]
         if let wait = context.environment["BROADWAY_WAIT_PERSON"] { hello["wait_person"] = wait }
         let link = try context.connection()
-        let relay = make(hello: hello, place: context.place, binary: context.binary, overHTTP: false) { context.console.raw($0) }
+        let relay = make(hello: hello, place: context.place, binary: context.binary, overHTTP: false, output: { context.console.raw($0) })
         guard let app = relay.join(link, hello: hello) else {
             var failure = relay.refused ?? Failure("failed", "Broadway wouldn't take the connection")
             if (failure.hint ?? "").isEmpty { failure.hint = "Open Broadway and start this again, or run broadway doctor" }

@@ -67,17 +67,17 @@ struct HTTPRequest {
     }
 
     static func parse(_ buffer: inout Data) throws -> HTTPRequest? {
-        guard let head = try head(buffer) else { return nil }
-        let start = head.start
-        var request = head.request
+        guard let found = try head(buffer) else { return nil }
+        let start = found.start
+        var request = found.request
         let used: Int
-        if let length = head.length {
+        if let length = found.length {
             guard buffer.endIndex - start >= length else { return nil }
             request.body = Data(buffer[start..<(start + length)])
             used = length
         } else {
-            guard let found = try chunked(buffer[start...]) else { return nil }
-            (request.body, used) = found
+            guard let whole = try chunked(buffer[start...]) else { return nil }
+            (request.body, used) = whole
         }
         buffer = Data(buffer[(start + used)...])
         return request

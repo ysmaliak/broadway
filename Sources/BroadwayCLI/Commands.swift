@@ -186,7 +186,7 @@ public enum BroadwayCommand {
         let globals: Globals
         let words: [String]
         do {
-            (globals, words) = arguments.first == "__complete" ? Completions.split(arguments, environment: environment) : try Globals.extract(arguments, environment: environment)
+            (globals, words) = try arguments.first == "__complete" ? Completions.split(arguments, environment: environment) : Globals.extract(arguments, environment: environment)
             console = Console(json: globals.json, quiet: globals.quiet, noColor: globals.noColor, environment: environment)
         } catch {
             let failure = error as? Failure ?? Failure.usage("\(error)")
