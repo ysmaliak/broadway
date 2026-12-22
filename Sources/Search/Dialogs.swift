@@ -451,6 +451,10 @@ extension Browser {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         cancelCapture(for: webView)
         guard let tab = tab(for: webView) else {
+            if let peek = peekTab, peek.built === webView {
+                if !peek.endedOnPurpose(webView), !peek.isBlank { peek.recoverFromCrash() }
+                return
+            }
             _ = anyTab(for: webView)?.endedOnPurpose(webView)
             return
         }

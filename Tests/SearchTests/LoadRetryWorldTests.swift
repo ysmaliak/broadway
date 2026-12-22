@@ -160,6 +160,18 @@ final class LoadRetryWorldTests {
         #expect(server.requests.contains("/page"))
     }
 
+    @Test func aPeekWhosePageDoesNotLoadShowsItsFailure() async throws {
+        let port = try freePort()
+        let from = browser.open(URL(string: "about:blank")!, foreground: true)
+
+        browser.peek(URL(string: "http://127.0.0.1:\(port)/page")!, from: from)
+        let peek = try #require(browser.peekTab)
+
+        #expect(await until { peek.failure != nil })
+        #expect(peek.failure == TroubleKind.refused.message)
+        browser.closePeek()
+    }
+
     @Test func aTabBehindLoadsWhenItComesToTheFront() async throws {
         let port = try freePort()
         let front = browser.open(URL(string: "about:blank")!, foreground: true)
