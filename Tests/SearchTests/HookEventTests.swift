@@ -327,6 +327,23 @@ final class HookEventTests {
         #expect(row["result"] as? String == "Hasn't run yet")
     }
 
+    @Test func hooksListLeavesOutWhatAHookWroteToStandardError() async throws {
+        let program = try lab.program("loud", "echo '{}'")
+        let hook = try #require(HookBook.shared.add(.download, program: program))
+        defer { HookBook.shared.remove(hook.id) }
+        HookBook.shared.note(hook.id, HookResult(at: Date(), problem: "It crashed", said: "token for example.com is 4f2a"), missed: false)
+        let verb = try #require(PersonCommands.find("hooks", "list"))
+        let box = BrowserToolbox()
+        box.browser = browser
+
+        let data = try await verb.run(PersonCall(noun: "hooks", verb: "list", arguments: [:], browser: browser, box: box))
+
+        let rows = try #require(data["hooks"] as? [[String: Any]])
+        let row = try #require(rows.first { $0["program"] as? String == program.path })
+        #expect(row["said"] == nil)
+        #expect(!String(describing: row).contains("4f2a"))
+    }
+
     @Test func pressingTheHooksRowUnfoldsItsHooksAndAddHook() throws {
         let made = try #require(HookBook.shared.add(.link, program: try lab.program("links", "echo '{}'")))
         let open = HookSettings.open

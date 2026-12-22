@@ -587,7 +587,7 @@ enum PersonSettings {
             let book = HookBook.shared
             return ["hooks": book.hooks.map { hook in
                 ["id": PersonCommands.short(hook.id), "event": hook.event.rawValue, "program": hook.path, "on": hook.on,
-                 "result": book.line(hook), "said": book.results[hook.id]?.said ?? ""] as [String: Any]
+                 "result": book.line(hook)] as [String: Any]
             }]
         },
     ]
