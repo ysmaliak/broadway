@@ -105,6 +105,16 @@ final class HookFileTests {
         #expect(book.hooks.first?.minutes == 5)
     }
 
+    @Test func aTimerWithAVeryLargeNumberOfMinutesIsHeldToAWeekAndATickPasses() throws {
+        let file = try write([["id": UUID().uuidString, "event": "timer", "program": "/opt/hooks/tidy", "on": true, "minutes": Int.max]])
+
+        let book = HookBook(file: file)
+        HookClock.reset()
+        HookClock.tick(book: book)
+
+        #expect(book.hooks.first?.minutes == 60 * 24 * 7)
+    }
+
     @Test func aHookWithARelativeProgramIsNotUnderstood() throws {
         let file = try write([["id": UUID().uuidString, "event": "link", "program": "links.sh", "on": true]])
 

@@ -21,6 +21,7 @@ enum HookEvent: String, CaseIterable, Sendable {
 
 struct Hook: Identifiable, Equatable, Sendable {
     static let fewestMinutes = 5
+    static let mostMinutes = 60 * 24 * 7
     static let choiceMinutes = [5, 15, 30, 60]
 
     var id: UUID
@@ -37,7 +38,7 @@ struct Hook: Identifiable, Equatable, Sendable {
         self.path = path
         self.on = on
         self.hash = hash
-        self.minutes = max(minutes, Hook.fewestMinutes)
+        self.minutes = min(max(minutes, Hook.fewestMinutes), Hook.mostMinutes)
         self.off = off
     }
 

@@ -216,7 +216,7 @@ enum HookClock {
     static func tick(now: Date = Date(), book: HookBook = .shared) {
         for hook in book.ready(for: .timer) where !running.contains(hook.id) {
             let since = last[hook.id] ?? started
-            guard now.timeIntervalSince(since) >= Double(hook.minutes * 60) else { continue }
+            guard now.timeIntervalSince(since) >= Double(hook.minutes) * 60 else { continue }
             last[hook.id] = now
             running.insert(hook.id)
             let fields: [String: Any] = ["time": ISO8601DateFormatter().string(from: now), "minutes": hook.minutes]
