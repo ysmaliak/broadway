@@ -226,6 +226,7 @@ An agent on another machine uses Broadway over ssh: `ssh mac broadway open URL`.
 - **A forwarded socket.** With `ssh -L` to `broadway.sock` and `BROADWAY_SOCKET` set, the `broadway` program runs on the agent's machine. Broadway tells such a connection from a local one by its origin, sends files across in pieces (25 MB at most), and answers with paths on the agent's machine.
 - **Who is asking.** The first question from a session says who signed the program that asked, read from the connection itself and never from what the program says.
 - **Only its own tabs.** An agent from another machine never sees the person's tabs (see [What an agent sees of the person's tabs](#what-an-agent-sees-of-the-persons-tabs)).
+- **Quitting.** `broadway quit` and `broadway serve --stop` from another machine end only a hidden Broadway, such as the one `broadway serve` keeps. While Broadway is open on the person's screen they answer `person_only`.
 
 ## Rules for each agent
 

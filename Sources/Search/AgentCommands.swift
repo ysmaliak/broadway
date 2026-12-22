@@ -16,6 +16,37 @@ enum AgentIdle {
     }
 }
 
+@MainActor
+enum AgentQuit {
+    enum Verdict: Equatable {
+        case refused
+        case asks
+        case quits(settled: Bool)
+    }
+
+    @MainActor
+    struct World {
+        var hidden: @MainActor () -> Bool = { NSApp.isHidden }
+        var asks: @MainActor () -> Bool = { LeaveQuit.wouldAsk() }
+        var flush: @MainActor () -> Void = { AgentTally.shared.close() }
+        var end: @MainActor (Bool) -> Void = { settled in
+            if settled { LeaveQuit.settle() }
+            AgentActionLog.settle()
+            NSApp.terminate(nil)
+        }
+    }
+
+    static let asking = "Broadway is asking the person whether to leave a page with changes not saved, and quits if they choose Leave. broadway quit --force quits without asking."
+    static let refusal = PersonRefusal.person("Only the person quits a Broadway that is open on their screen, never a session from another machine", where: "Broadway › Quit Broadway")
+
+    nonisolated static func verdict(force: Bool, remote: Bool, hidden: Bool, asks: Bool) -> Verdict {
+        if hidden { return .quits(settled: true) }
+        if remote { return .refused }
+        if force { return .quits(settled: true) }
+        return asks ? .asks : .quits(settled: false)
+    }
+}
+
 enum AgentCatalog {
     struct Shape {
         var command: String?
@@ -592,13 +623,29 @@ extension AgentSocket {
         return .failure(TabRefusal(code: "no_tab", message: reads ? "No tab to work in" : "You have no tab. Open one with broadway open URL, or name one with --tab ID."))
     }
 
-    private func quit(_ request: [String: Any], on connection: LineConnection) {
-        AgentTally.shared.close()
-        connection.send(["ok": true, "data": ["quit": true]])
+    func quit(_ request: [String: Any], on connection: LineConnection) {
+        let remote = PersonGive.remote(request)
+        let world = quitWorld
+        let verdict = AgentQuit.verdict(force: request["force"] as? Bool == true, remote: remote, hidden: world.hidden(), asks: world.asks())
+        let reply: [String: Any]
+        switch verdict {
+        case .refused: reply = PersonCommands.failure(AgentQuit.refusal)
+        case .asks: reply = ["ok": true, "data": ["quit": false, "asking": true, "message": AgentQuit.asking]]
+        case .quits: reply = ["ok": true, "data": ["quit": true]]
+        }
+        let link = self.link(for: request, create: false)
+        if let link, !link.person {
+            AgentActionLog.write("quit", result: AgentActionLog.result(reply), task: link.id, note: nil)
+        } else if remote {
+            AgentActionLog.write("quit", result: AgentActionLog.result(reply), task: nil, note: nil)
+        }
+        if case .quits = verdict { world.flush() }
+        connection.send(reply)
         connection.close()
-        DispatchQueue.main.async {
-            LeaveQuit.settle()
-            NSApp.terminate(nil)
+        guard verdict != .refused else { return }
+        let settled = verdict == .quits(settled: true)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.quitWorld.end(settled) }
         }
     }
 
