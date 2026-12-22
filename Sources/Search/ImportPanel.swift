@@ -181,10 +181,12 @@ final class ImportModel {
         return added == 1 ? "1 new \(one), \(already.formatted()) already here" : "\(added.formatted()) new \(one)s, \(already.formatted()) already here"
     }
 
-    @MainActor static func passwordsSaid(_ outcome: Result<Chromium.Found, Error>, from name: String, into browser: Browser) -> Said {
+    @MainActor static func passwordsSaid(_ outcome: Result<Chromium.Found, Error>, stored: (kept: Int, here: Int)? = nil,
+                                         from name: String, into browser: Browser) -> Said {
         switch outcome {
         case .success(let found):
-            let (kept, here) = browser.keep(found)
+            let (kept, here) = stored ?? Browser.store(found)
+            browser.noteKept(found)
             ImportRecords.note(name, passwords: kept)
             let skipped = found.skipped > 0 ? ", \(found.skipped.formatted()) skipped with no address" : ""
             let locked = found.undecrypted > 0
@@ -323,20 +325,42 @@ final class ImportModel {
             group.enter()
             DispatchQueue.global(qos: .userInitiated).async {
                 let outcome = Result { try source.read(profile: profile) }
+                let stored = (try? outcome.get()).map(Browser.store)
                 DispatchQueue.main.async {
-                    said[0] = ImportModel.passwordsSaid(outcome, from: source.name, into: browser)
+                    said[0] = ImportModel.passwordsSaid(outcome, stored: stored, from: source.name, into: browser)
                     group.leave()
                 }
             }
         }
-        if marks {
-            let (added, already, kept) = browser.takeBookmarks(from: source, profile: profile, replacing: replaceBookmarks)
-            marksLanded = added + already > 0
-            said[1] = kept
-                ? Said(ok: false, text: "Couldn't read all of \(source.name)'s bookmarks. What came from it before was kept, and \(added.formatted()) are new.")
-                : Said(ok: true, text: added == 0 && already == 0 ? "No bookmarks in \(source.name)"
-                           : already == 0 ? (added == 1 ? "1 bookmark" : "\(added.formatted()) bookmarks")
-                           : (added == 1 ? "1 new bookmark, \(already.formatted()) already here" : "\(added.formatted()) new bookmarks, \(already.formatted()) already here"))
+        let arc = wantsArc && arcCounts[key(source, profile)] != nil
+        if marks || arc {
+            let replacing = replaceBookmarks
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let read = marks ? source.bookmarkRead(profile: profile) : nil
+                let sidebar = arc ? source.arcSidebar(profile: profile) : nil
+                let routing = sidebar == nil ? nil : source.arcRouting()
+                DispatchQueue.main.async { [weak self] in
+                    if let read {
+                        let (added, already, kept) = browser.takeBookmarks(read, from: source, profile: profile, replacing: replacing)
+                        self?.marksLanded = added + already > 0
+                        said[1] = kept
+                            ? Said(ok: false, text: "Couldn't read all of \(source.name)'s bookmarks. What came from it before was kept, and \(added.formatted()) are new.")
+                            : Said(ok: true, text: added == 0 && already == 0 ? "No bookmarks in \(source.name)"
+                                       : already == 0 ? (added == 1 ? "1 bookmark" : "\(added.formatted()) bookmarks")
+                                       : (added == 1 ? "1 new bookmark, \(already.formatted()) already here" : "\(added.formatted()) new bookmarks, \(already.formatted()) already here"))
+                    }
+                    if let sidebar {
+                        let (spaces, pins, tabs, rules, leftOut) = browser.takeArc(sidebar, routing: routing, from: source, profile: profile)
+                        ImportRecords.note(source.name, spaces: spaces, pinned: pins + tabs)
+                        func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
+                        said[4] = Said(ok: true, text: spaces + pins + tabs == 0 ? "Arc's spaces and pins were all here already"
+                                       : "\(count(spaces, "new space")), \(count(pins, "pin")), \(count(tabs, "pinned tab"))")
+                        for (index, line) in ImportModel.ruleLines(added: rules, leftOut: leftOut).enumerated() { said[5 + index] = line }
+                    }
+                    group.leave()
+                }
+            }
         }
         if places {
             group.enter()
@@ -348,14 +372,6 @@ final class ImportModel {
         if !extensions.isEmpty {
             Task { for id in extensions { await Extensions.shared.install(id: id) } }
             said[3] = Said(ok: true, text: extensions.count == 1 ? "1 extension to confirm" : "\(extensions.count) extensions to confirm")
-        }
-        if wantsArc, arcCounts[key(source, profile)] != nil, let sidebar = source.arcSidebar(profile: profile) {
-            let (spaces, pins, tabs, rules, leftOut) = browser.takeArc(sidebar, routing: source.arcRouting(), from: source, profile: profile)
-            ImportRecords.note(source.name, spaces: spaces, pinned: pins + tabs)
-            func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
-            said[4] = Said(ok: true, text: spaces + pins + tabs == 0 ? "Arc's spaces and pins were all here already"
-                           : "\(count(spaces, "new space")), \(count(pins, "pin")), \(count(tabs, "pinned tab"))")
-            for (index, line) in ImportModel.ruleLines(added: rules, leftOut: leftOut).enumerated() { said[5 + index] = line }
         }
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }

@@ -263,6 +263,42 @@ struct ImportFileTests {
     }
 
     @MainActor
+    @Test func bringingBookmarksOverReadsThemOffTheMainThreadAndThenSaysWhatCame() async throws {
+        let browser = makeImportTestBrowser()
+        let bookmarks = browser.bookmarks
+        let previousTop = Store.settings.string(forKey: "bookmarks.top")
+        let previousRecords = Store.settings.data(forKey: "import.records")
+        let (source, root) = try makeChromiumSource(name: "Bring Over \(UUID().uuidString)")
+        defer {
+            if let record = ImportRecords.of(source.name) { _ = bookmarks.withdraw(record.bookmarkIDs) }
+            try? FileManager.default.removeItem(at: root)
+            if let previousTop { Store.settings.set(previousTop, forKey: "bookmarks.top") }
+            else { Store.settings.removeObject(forKey: "bookmarks.top") }
+            if let previousRecords { Store.settings.set(previousRecords, forKey: "import.records") }
+            else { Store.settings.removeObject(forKey: "import.records") }
+            Disk.drain()
+        }
+        let profile = try makeProfile("Default", under: root)
+        let address = "https://bring-over.example/"
+        try writeChromiumBookmarks([chromiumURL("Brought over", address)], to: profile)
+        let model = ImportModel(browser: browser)
+        model.wantsPasswords = false
+        model.wantsHistory = false
+        model.wantsArc = false
+
+        model.bring(from: .chromium(source))
+
+        #expect(model.bringing)
+        #expect(model.brought == nil)
+        #expect(!Bookmarks.urls(bookmarks.roots).map(\.absoluteString).contains(address))
+        for _ in 0..<500 where model.brought == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!model.bringing)
+        #expect(model.marksLanded)
+        #expect(model.brought?.first == ImportModel.Said(ok: true, text: "1 bookmark"))
+        #expect(Bookmarks.urls(bookmarks.roots).map(\.absoluteString).filter { $0 == address }.count == 1)
+    }
+
+    @MainActor
     @Test func replaceWithMissingOrMalformedProfilePreservesEarlierImportAndProvenance() throws {
         let browser = makeImportTestBrowser()
         let bookmarks = browser.bookmarks

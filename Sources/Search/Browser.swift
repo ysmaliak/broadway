@@ -270,7 +270,12 @@ final class Browser: NSObject {
     /// read is added as usual, and `kept` says so.
     @discardableResult
     func takeBookmarks(from source: ImportSource, profile: String? = nil, replacing: Bool = false) -> (added: Int, already: Int, kept: Bool) {
-        let read = source.bookmarkRead(profile: profile)
+        takeBookmarks(source.bookmarkRead(profile: profile), from: source, profile: profile, replacing: replacing)
+    }
+
+    @discardableResult
+    func takeBookmarks(_ read: (nodes: [Bookmark], complete: Bool), from source: ImportSource, profile: String? = nil,
+                       replacing: Bool = false) -> (added: Int, already: Int, kept: Bool) {
         let found = read.nodes
         var kept = false
         if replacing, let earlier = ImportRecords.of(source.name), !earlier.bookmarkIDs.isEmpty {
@@ -1469,6 +1474,12 @@ final class Browser: NSObject {
     /// kept updates it, so bringing the same in again adds nothing twice.
     /// Returns how many were kept.
     func keep(_ found: Chromium.Found) -> (kept: Int, here: Int) {
+        let counts = Browser.store(found)
+        noteKept(found)
+        return counts
+    }
+
+    nonisolated static func store(_ found: Chromium.Found) -> (kept: Int, here: Int) {
         let held = Dictionary(Vault.all().map { ($0.id, $0) }) { first, _ in first }
         var kept = 0, here = 0
         for login in found.logins {
@@ -1480,11 +1491,14 @@ final class Browser: NSObject {
                 kept += 1
             }
         }
+        return (kept, here)
+    }
+
+    func noteKept(_ found: Chromium.Found) {
         var never = Vault.never
         found.never.forEach { never.insert($0) }
         Vault.never = never
         relist()
-        return (kept, here)
     }
 
     /// The other browser's history, into this one's. Off the main thread for
