@@ -26,6 +26,7 @@ enum Resume {
     static let within: TimeInterval = 20
     static let settle = 1000
     static let every = 2000
+    static let writes: TimeInterval = 30
     static let stale: TimeInterval = 15
 
     static func seek(saved: VideoSpot?, armedAt: Date?, page: String?, duration: Double, current: Double, now: Date = Date()) -> Double? {
@@ -90,6 +91,7 @@ enum Resume {
         if (!spot) return;
         last = now;
         spot.kind = 'spot';
+        spot.moment = !!force;
         send(spot);
       }
       function heard(e) {
@@ -142,7 +144,9 @@ final class ResumeRelay: NSObject, WKScriptMessageHandlerWithReply {
             case "spot":
                 let spot = VideoSpot(url: page, time: time, duration: duration, src: body["src"] as? String ?? "",
                                      score: (body["score"] as? NSNumber)?.doubleValue ?? 0, seen: Date())
-                tab.videoSpot = Resume.merge(tab.videoSpot, spot, replaced: body["replaced"] as? Bool == true)
+                let before = tab.videoSpot
+                tab.videoSpot = Resume.merge(before, spot, replaced: body["replaced"] as? Bool == true)
+                if body["moment"] as? Bool == true, tab.videoSpot != before { tab.onSessionChanged?() }
                 replyHandler(nil, nil)
             case "meta":
                 replyHandler(tab.resumeAnswer(page: page, duration: duration, current: time), nil)

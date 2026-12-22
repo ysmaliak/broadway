@@ -704,9 +704,10 @@ final class Tab: Identifiable {
     private let passkeyRelay = PasskeyRelay()
     private let resume = ResumeRelay()
     private let video = VideoRelay()
+    @ObservationIgnored var onSpotChanged: (() -> Void)?
     @ObservationIgnored var videoSpot: VideoSpot? {
         didSet {
-            if videoSpot != oldValue { onSessionChanged?() }
+            if videoSpot != oldValue { onSpotChanged?() }
         }
     }
     @ObservationIgnored private var resumeArm: (spot: VideoSpot, at: Date)?
@@ -2200,6 +2201,7 @@ final class Tab: Identifiable {
         LocalNetworkGuard.shared.forget(tab: id)
         onZoom = nil
         onSessionChanged = nil
+        onSpotChanged = nil
         onLink = nil
         onPick = nil
         onPickEnd = nil

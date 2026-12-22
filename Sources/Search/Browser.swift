@@ -2248,6 +2248,7 @@ final class Browser: NSObject {
     private(set) var hush: NoticeClock?
     @ObservationIgnored private var zoomShown = 100
     @ObservationIgnored private(set) var remembering = false
+    @ObservationIgnored private(set) var rememberingSpot = false
     @ObservationIgnored private var dirtySessionSpaces: Set<UUID> = []
     /// Spaces (see Spaces.swift): every one, the one on screen, and the
     /// rows of tabs of the others.
@@ -3447,6 +3448,18 @@ extension Browser {
             guard let self else { return }
             remembering = false
             writeSession()
+        }
+    }
+
+    func rememberSpot(for tab: Tab) {
+        guard let space = sessionSpace(of: tab) else { return }
+        if space != spaceID { dirtySessionSpaces.insert(space) }
+        guard !rememberingSpot else { return }
+        rememberingSpot = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Resume.writes) { [weak self] in
+            guard let self else { return }
+            rememberingSpot = false
+            if !remembering { writeSession() }
         }
     }
 
@@ -6599,6 +6612,9 @@ extension Browser {
         tab.wantsDownloads = { [weak self] in self?.showDownloads() }
         tab.onSessionChanged = { [weak self, weak tab] in
             if let tab { self?.rememberSession(for: tab) }
+        }
+        tab.onSpotChanged = { [weak self, weak tab] in
+            if let tab { self?.rememberSpot(for: tab) }
         }
         // With two pages up, the keys going to the other one — Tab walked
         // past the last field of this one — make it the focused page, so the
