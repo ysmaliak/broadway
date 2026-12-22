@@ -133,6 +133,88 @@ struct OmniboxViewTests {
         #expect(editor.selectedRange() == NSRange(location: 6, length: 9))
     }
 
+    private func compose(_ text: String, in editor: NSTextView) {
+        editor.setMarkedText(text, selectedRange: NSRange(location: (text as NSString).length, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    private func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                      context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+    }
+
+    @Test func aCompletionLeavesAnOpenCompositionAlone() throws {
+        _ = NSApplication.shared
+        Shared.history.forget()
+        defer { Shared.history.forget() }
+        Shared.history.take(URL(string: "https://gizmo.example/")!, title: "Gizmo", count: 5, last: Date())
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        _ = try #require(browser.placeOffers(for: "gi").ending)
+        let (field, editor, window) = try edited(browser)
+        defer { window.close() }
+
+        compose("gi", in: editor)
+        field.keys.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+
+        #expect(editor.hasMarkedText())
+        #expect(field.stringValue == "gi")
+        #expect(browser.typed == "gi")
+    }
+
+    @Test func aPickedRowWaitsForAnOpenCompositionBeforeItFillsTheField() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let (field, editor, window) = try edited(browser)
+        defer { window.close() }
+        compose("gi", in: editor)
+        browser.offers = [offer("gizmo")]
+        browser.fieldSections = []
+        browser.picked = 0
+
+        field.update(browser: browser, tab: nil, search: nil, prompt: AddressTextField.prompt, live: false)
+
+        #expect(editor.hasMarkedText())
+        #expect(editor.string == "gi")
+    }
+
+    @Test func escapeTabReturnAndTheArrowsBelongToAnOpenComposition() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let (_, editor, window) = try edited(browser)
+        defer { window.close() }
+        compose("gi", in: editor)
+
+        let held = try ([53, 48, 36, 76, 123, 124, 125, 126] as [UInt16]).map { ContentView.inputMethodHolds(try key($0), in: window) }
+        let shiftTab = ContentView.inputMethodHolds(try key(48, .shift), in: window)
+        let commandReturn = ContentView.inputMethodHolds(try key(36, .command), in: window)
+        let controlTab = ContentView.inputMethodHolds(try key(48, .control), in: window)
+        let letter = ContentView.inputMethodHolds(try key(0), in: window)
+
+        #expect(held == Array(repeating: true, count: 8))
+        #expect(shiftTab)
+        #expect(!commandReturn)
+        #expect(!controlTab)
+        #expect(!letter)
+    }
+
+    @Test func noKeyIsHeldBackOnceTheCompositionIsCommitted() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let (_, editor, window) = try edited(browser)
+        defer { window.close() }
+        compose("gi", in: editor)
+
+        editor.unmarkText()
+        let escape = try key(53)
+
+        #expect(!ContentView.composing(window))
+        #expect(!ContentView.inputMethodHolds(escape, in: window))
+    }
+
     private func pageBrowser() -> Browser {
         let browser = Browser(record: WindowRecord())
         browser.open(URL(string: "https://a.example/")!, foreground: true)

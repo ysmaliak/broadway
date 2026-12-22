@@ -1061,7 +1061,7 @@ final class AddressTextField: NSTextField {
         if live, Self.shown.object(forKey: browser) !== self { Self.shown.setObject(self, forKey: browser) }
 
         let want = search ?? browser.completed
-        if want != keys.synced {
+        if want != keys.synced, !composing {
             keys.synced = want
             stringValue = want
             keys.select(from: search == nil ? browser.typed.utf16.count : want.utf16.count, in: self)
@@ -1077,6 +1077,10 @@ final class AddressTextField: NSTextField {
             keys.answered = browser.focusRequest
             if live { DispatchQueue.main.async { [keys] in keys.focus(self) } }
         }
+    }
+
+    var composing: Bool {
+        (currentEditor() as? NSTextView)?.hasMarkedText() == true
     }
 
     func lineFrame(x: CGFloat, width: CGFloat, in height: CGFloat) -> NSRect {
@@ -1158,6 +1162,12 @@ final class AddressFieldKeys: NSObject, NSTextFieldDelegate {
         }
 
         browser.typed = text
+        if (field.currentEditor() as? NSTextView)?.hasMarkedText() == true {
+            browser.stopCompleting()
+            deleting = false
+            synced = text
+            return
+        }
         guard !deleting, let ending = browser.ending else {
             if deleting { browser.stopCompleting() }
             deleting = false

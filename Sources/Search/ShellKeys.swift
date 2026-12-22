@@ -25,6 +25,7 @@ extension ContentView {
                 return event
             }
             if browser.shut { return event }
+            if ContentView.inputMethodHolds(event, in: event.window) { return event }
             if event.keyCode == 53, browser.escapesSide(event) { return nil }
             if event.keyCode == 53, ContentView.pageFillingScreen(event) != nil {
                 if browser.tabSwitcher.active { browser.tabSwitcher.cancel() }
@@ -94,6 +95,17 @@ extension ContentView {
         return text.substring(to: selected.location) == typed
     }
 
+    static func composing(_ window: NSWindow?) -> Bool {
+        (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
+    static let inputMethodKeys: Set<UInt16> = [53, 48, 36, 76, 123, 124, 125, 126]
+
+    static func inputMethodHolds(_ event: NSEvent, in window: NSWindow?) -> Bool {
+        event.type == .keyDown && inputMethodKeys.contains(event.keyCode)
+            && event.modifierFlags.intersection([.command, .control]).isEmpty && composing(window)
+    }
+
     private static func inAddressField(_ window: NSWindow) -> Bool {
         guard let editor = window.firstResponder as? NSTextView else { return false }
         return (editor.delegate as? NSTextField)?.delegate is AddressFieldKeys
@@ -113,6 +125,7 @@ extension ContentView {
 
     private func take(_ event: NSEvent) -> Bool {
         if event.window?.sheetParent != nil || NSApp.modalWindow != nil { return false }
+        if ContentView.inputMethodHolds(event, in: event.window) { return false }
         if Browsers.isCloseKey(event), !Browsers.ownsKeys(event.window) { return false }
         if let popup = Browsers.browser(for: event.window), popup.isPopup {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
