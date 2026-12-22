@@ -7482,7 +7482,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             // A nil target is a new window, not this tab leaving its document.
             if policy == .allow, action.targetFrame?.isMainFrame == true {
                 self?.popupTab(for: webView)?.popupGesture.clear()
-                if let url = action.request.url { self?.anyTab(for: webView)?.leaving(action.navigationType, to: url) }
             }
             if policy == .allow, action.targetFrame?.isMainFrame ?? true, let url = action.request.url {
                 let shy = self?.tab(for: webView)?.shy == true || !webView.configuration.websiteDataStore.isPersistent

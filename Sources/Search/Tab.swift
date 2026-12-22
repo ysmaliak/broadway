@@ -1473,9 +1473,7 @@ final class Tab: Identifiable {
     /// Whether the sign-in worked is only known afterwards: a page that
     /// comes back without a password box took it, one that still has the
     /// box refused it, and only the first is worth remembering.
-    @ObservationIgnored private var sent: (host: String, user: String, password: String, clear: Bool, port: Int?, at: Date, from: URL?, turn: Int)?
-
-    var awaitsSignIn: Bool { sent != nil }
+    @ObservationIgnored private var sent: (host: String, user: String, password: String, clear: Bool, port: Int?, at: Date)?
 
     func sentSignIn(user: String, password: String) {
         // The host now, while the page is still the sign-in page: a moment
@@ -1486,19 +1484,7 @@ final class Tab: Identifiable {
         // A password page with no name on it: the name is the one the step
         // before was sent with.
         let user = user.isEmpty ? givenName() ?? "" : user
-        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", SentSignIn.port(of: pageAddress), Date(),
-                pageAddress, documentTurn)
-    }
-
-    func leaving(_ type: WKNavigationType, to url: URL) {
-        guard sent != nil, SignInWait.ends(type, from: pageAddress, to: url) else { return }
-        endSignInWait()
-    }
-
-    func endSignInWait() {
-        guard sent != nil else { return }
-        sent = nil
-        dropFillMarks()
+        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", SentSignIn.port(of: pageAddress), Date())
     }
 
     /// The page has moved on — a new document has loaded, or the sign-in
@@ -1510,9 +1496,7 @@ final class Tab: Identifiable {
     /// its form the instant you press the button and puts it back if the
     /// server says no — and offering in between is offering a password that
     /// may be wrong.
-    func settleSignIn(navigated: Bool = true) { settleSignIn(navigated: navigated, arrived: navigated) }
-
-    private func settleSignIn(navigated: Bool, arrived: Bool) {
+    func settleSignIn(navigated: Bool = true) {
         guard let sent else { return }
         guard Date().timeIntervalSince(sent.at) < 45 else {
             self.sent = nil
@@ -1524,7 +1508,7 @@ final class Tab: Identifiable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 // Only if nothing newer went out in the meantime.
                 guard let self, self.sent?.at == stamp else { return }
-                self.settleSignIn(navigated: true, arrived: false)
+                self.settleSignIn(navigated: true)
             }
             return
         }
@@ -1534,12 +1518,7 @@ final class Tab: Identifiable {
                 // The box is still there: a refused sign-in, or the second
                 // step of one. Kept for a moment longer, in case the page is
                 // still on its way.
-                if (still as? Bool) == true {
-                    if arrived, self.documentTurn != sent.turn, SignInWait.samePlace(sent.from, self.pageAddress) {
-                        self.endSignInWait()
-                    }
-                    return
-                }
+                if (still as? Bool) == true { return }
                 self.sent = nil
                 self.named = nil
                 self.onCredentials?(self, sent.host, sent.user, sent.password, sent.clear, sent.port)
@@ -1611,7 +1590,6 @@ final class Tab: Identifiable {
 
     func go(to url: URL, known: String? = nil) {
         if InternalPage(url: url) == nil, reach(.address(url)) { return }
-        endSignInWait()
         agentDialog?.answer(ok: false)
         agentDialog = nil
         goingBack = false
