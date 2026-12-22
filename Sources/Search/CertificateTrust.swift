@@ -4,6 +4,12 @@ import ObjectiveC
 import Security
 import WebKit
 
+struct CertificateVerdict: Sendable {
+    var trusted: Bool
+    var problem: Int?
+    var chain: [String]
+}
+
 @MainActor
 enum CertificateTrust {
     enum Outcome: Equatable {
@@ -48,6 +54,12 @@ enum CertificateTrust {
             let data = SecCertificateCopyData(certificate) as Data
             return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         }
+    }
+
+    nonisolated static func verdict(on trust: SecTrust) -> CertificateVerdict {
+        var problem: CFError?
+        let trusted = SecTrustEvaluateWithError(trust, &problem)
+        return CertificateVerdict(trusted: trusted, problem: problem.map { CFErrorGetCode($0) }, chain: trusted ? [] : chain(of: trust))
     }
 
     static func answer(

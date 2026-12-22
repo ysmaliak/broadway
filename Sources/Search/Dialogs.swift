@@ -345,19 +345,59 @@ extension Browser {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        var problem: CFError?
-        let trusted = SecTrustEvaluateWithError(trust, &problem)
-        let host = space.host.lowercased()
-        let pageTab = tab(for: webView).flatMap { ($0.address?.host() ?? $0.pending?.host())?.lowercased() == host ? $0 : nil }
-        let page = pageTab != nil
-        let otherName = OtherName.countsTrust(problem.map { CFErrorGetCode($0) }) && pageTab?.retry.otherNameDue(for: host) == true
+        answerTrust(webView, host: space.host.lowercased(), port: space.port, verdict: { CertificateTrust.verdict(on: trust) }) { outcome in
+            switch outcome {
+            case .system: completionHandler(.performDefaultHandling, nil)
+            case .pass: completionHandler(.useCredential, URLCredential(trust: trust))
+            case .refuse: completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        }
+    }
+
+    private func pageTab(for webView: WKWebView, host: String) -> Tab? {
+        tab(for: webView).flatMap { ($0.address?.host() ?? $0.pending?.host())?.lowercased() == host ? $0 : nil }
+    }
+
+    func answerTrust(
+        _ webView: WKWebView,
+        host: String,
+        port: Int,
+        verdict: @escaping @Sendable () -> CertificateVerdict,
+        done: @escaping (CertificateTrust.Outcome) -> Void
+    ) {
+        let store = webView.configuration.websiteDataStore
+        let asked = pageTab(for: webView, host: host)
+        Task { @MainActor [weak self, weak asked] in
+            let found = await withCheckedContinuation { (continuation: CheckedContinuation<CertificateVerdict, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: verdict()) }
+            }
+            guard let self else {
+                CertificateTrust.answer(store: store, host: host, port: port, chain: found.chain, trusted: found.trusted,
+                                        isPage: false, ask: { $0(false) }, done: done)
+                return
+            }
+            let page = asked.flatMap { self.pageTab(for: webView, host: host) === $0 ? $0 : nil }
+            self.judge(found, webView: webView, store: store, host: host, port: port, pageTab: page, done: done)
+        }
+    }
+
+    private func judge(
+        _ found: CertificateVerdict,
+        webView: WKWebView,
+        store: WKWebsiteDataStore,
+        host: String,
+        port: Int,
+        pageTab: Tab?,
+        done: @escaping (CertificateTrust.Outcome) -> Void
+    ) {
+        let otherName = OtherName.countsTrust(found.problem) && pageTab?.retry.otherNameDue(for: host) == true
         CertificateTrust.answer(
-            store: webView.configuration.websiteDataStore,
+            store: store,
             host: host,
-            port: space.port,
-            chain: trusted ? [] : CertificateTrust.chain(of: trust),
-            trusted: trusted,
-            isPage: page,
+            port: port,
+            chain: found.chain,
+            trusted: found.trusted,
+            isPage: pageTab != nil,
             otherNameDue: otherName,
             ask: { [weak self] reply in
                 guard let self else {
@@ -376,13 +416,7 @@ extension Browser {
                     }
                 }, drop: { reply(false) })
             },
-            done: { outcome in
-                switch outcome {
-                case .system: completionHandler(.performDefaultHandling, nil)
-                case .pass: completionHandler(.useCredential, URLCredential(trust: trust))
-                case .refuse: completionHandler(.cancelAuthenticationChallenge, nil)
-                }
-            }
+            done: done
         )
     }
 
