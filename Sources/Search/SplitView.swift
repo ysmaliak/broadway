@@ -729,11 +729,15 @@ private final class PaneQuestionCardView: NSView {
             browser.focusPane(tab)
         }
         setEnabled(false)
+        question.keys = { [weak self] ok, responder in self?.press(ok: ok, from: responder) ?? false }
         let wait = max(0, 0.5 - Date().timeIntervalSince(question.asked))
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self else { return }
             ready = true
             setEnabled(true)
+            if let field, browser.activeID == tab.id, let window, window.firstResponder === tab.built || window.firstResponder === window {
+                field.focus()
+            }
         }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -763,9 +767,25 @@ private final class PaneQuestionCardView: NSView {
         ok.isEnabled = on
     }
 
+    private func holds(_ responder: NSResponder?) -> Bool {
+        (responder as? NSView)?.isDescendant(of: self) == true
+    }
+
+    func press(ok: Bool, from responder: NSResponder?) -> Bool {
+        let inside = holds(responder)
+        guard inside || responder === tab.built || responder === window else { return false }
+        if ok, inside, responder is KitButton { return false }
+        if ok, (responder as? NSTextView)?.hasMarkedText() == true { return false }
+        guard ready else { return true }
+        answer(ok || question.kind == .alert)
+        return true
+    }
+
     private func answer(_ yes: Bool) {
+        let held = holds(window?.firstResponder)
         browser.focusPane(tab)
         browser.answer(question, ok: yes, text: prompting ? field?.text : nil, silence: silence?.isOn == true)
+        if held, let page = tab.built, page.window === window { window?.makeFirstResponder(page) }
     }
 
     private static func buttonWidth(_ button: KitButton) -> CGFloat {
@@ -879,6 +899,10 @@ private final class PaneQuestionField: KitHoverView, NSTextFieldDelegate {
 
     override func mouseDown(with event: NSEvent) {
         touched?()
+        focus()
+    }
+
+    func focus() {
         window?.makeFirstResponder(input)
     }
 

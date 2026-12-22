@@ -151,6 +151,8 @@ extension ContentView {
             if event.keyCode == 53 { return true }
         }
 
+        if let window, event.window === window, browser.paneKey(event, from: window.firstResponder) { return true }
+
         if event.keyCode == 53 {
             if browser.namesFolder(event) { return false }
             if browser.downloadsOpen {

@@ -86,6 +86,7 @@ final class PaneQuestion: Identifiable {
     let offersSilence: Bool
     private(set) weak var page: WKWebView?
     private var reply: ((Bool, String?) -> Void)?
+    var keys: ((_ ok: Bool, _ responder: NSResponder?) -> Bool)?
 
     init(tab: Tab.ID, host: String, message: String, kind: Kind, page: WKWebView? = nil, offersSilence: Bool = false,
          reply: @escaping (Bool, String?) -> Void) {
@@ -130,6 +131,13 @@ extension Browser {
         let host = frame.securityOrigin.host
         paneQuestions.append(PaneQuestion(tab: tab.id, host: host, message: message, kind: kind, page: webView,
                                           offersSilence: DialogRuns.offersSilence(webView), reply: reply))
+    }
+
+    func paneKey(_ event: NSEvent, from responder: NSResponder?) -> Bool {
+        guard [36, 76, 53].contains(event.keyCode),
+              event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+              let question = paneQuestions.first(where: { $0.tab == activeID }) else { return false }
+        return question.keys?(event.keyCode != 53, responder) ?? false
     }
 
     /// The card's buttons, and the bench.
