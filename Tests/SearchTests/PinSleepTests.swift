@@ -69,6 +69,53 @@ final class PinSleepTests {
         #expect(HoverCards.doing(tab) == nil)
     }
 
+    private func asleep(_ url: String, pictureBytes: Int) -> Tab {
+        let tab = pin(url)
+        tab.pin = nil
+        tab.sleep(picture: Data(count: pictureBytes))
+        return tab
+    }
+
+    @Test func theOldestSleepingPicturesGoWhenTogetherTheyPassTheirRoom() {
+        let pictures = SleepPictures.shared
+        let room = pictures.room
+        defer { pictures.room = room }
+        pictures.room = pictures.bytes + 250
+
+        let tabs = (1...3).map { asleep("https://sleeper.example/\($0)", pictureBytes: 100) }
+        defer { tabs.forEach { $0.close() } }
+
+        #expect(tabs.map(\.hasPicture) == [false, true, true])
+    }
+
+    @Test func aTabWhosePictureWentStillWakesAtItsAddress() throws {
+        let pictures = SleepPictures.shared
+        let room = pictures.room
+        defer { pictures.room = room }
+        pictures.room = pictures.bytes + 150
+        let tabs = (1...2).map { asleep("https://sleeper.example/\($0)", pictureBytes: 100) }
+        defer { tabs.forEach { $0.close() } }
+        try #require(!tabs[0].hasPicture)
+
+        let woke = tabs[0].wake()
+
+        #expect(woke)
+        #expect(!tabs[0].asleep)
+        #expect(tabs[0].address == URL(string: "https://sleeper.example/1"))
+    }
+
+    @Test func aWokenTabsPictureNoLongerCountsAgainstTheRoom() {
+        let pictures = SleepPictures.shared
+        let before = pictures.bytes
+        let tab = asleep("https://sleeper.example/woken", pictureBytes: 100)
+        defer { tab.close() }
+        #expect(pictures.bytes == before + 100)
+
+        tab.wake()
+
+        #expect(pictures.bytes == before)
+    }
+
     @Test func pinInAnotherSpaceMaySleep() {
         let away = pin(site)
         park([away])

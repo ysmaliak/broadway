@@ -262,3 +262,29 @@ extension Browser {
         }
     }
 }
+
+@MainActor
+final class SleepPictures {
+    static let shared = SleepPictures()
+    static let room = 32 << 20
+
+    private struct Held {
+        weak var tab: Tab?
+        var bytes: Int
+    }
+
+    var room = SleepPictures.room
+    private var held: [Held] = []
+
+    var bytes: Int { held.reduce(0) { $0 + ($1.tab == nil ? 0 : $1.bytes) } }
+
+    func kept(_ bytes: Int, by tab: Tab) {
+        held.removeAll { $0.tab == nil || $0.tab === tab }
+        guard bytes > 0 else { return }
+        held.append(Held(tab: tab, bytes: bytes))
+        while held.count > 1, self.bytes > room {
+            held.removeFirst().tab?.dropPicture()
+        }
+    }
+}
+

@@ -858,7 +858,11 @@ final class Tab: Identifiable {
     @ObservationIgnored private var memory: Any?
     @ObservationIgnored var stateKey = UUID().uuidString
     /// The last picture of that page, compressed, for the moment it wakes.
-    @ObservationIgnored private var picture: Data?
+    @ObservationIgnored private var picture: Data? {
+        didSet { SleepPictures.shared.kept(picture?.count ?? 0, by: self) }
+    }
+    var hasPicture: Bool { picture != nil }
+    func dropPicture() { picture = nil }
     /// That picture, over the stage while the page is rebuilt underneath it:
     /// coming back to a tab that slept starts from what you left, not white.
     private(set) var cover: NSImage?
