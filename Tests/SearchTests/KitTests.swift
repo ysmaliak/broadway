@@ -188,6 +188,35 @@ struct KitTests {
         #expect(left < 40 && right > 215)
     }
 
+    @Test func aDisabledKitControlSaysSoToAccessibility() {
+        let button = KitButton(.pill(.secondary), label: "Create") {}
+        let toggle = KitSwitch(isOn: false, label: "Block pop-ups")
+        let choice = KitChoice("Look", options: [.init(title: "Light"), .init(title: "Dark")], picked: 0)
+        let field = KitField(placeholder: "Name")
+        let live = [button.isAccessibilityEnabled(), toggle.isAccessibilityEnabled(), choice.isAccessibilityEnabled(),
+                    field.field.isAccessibilityEnabled()]
+
+        button.isEnabled = false
+        toggle.isEnabled = false
+        choice.isEnabled = false
+        field.isEnabled = false
+
+        #expect(live == [true, true, true, true])
+        #expect(!button.isAccessibilityEnabled())
+        #expect(!toggle.isAccessibilityEnabled())
+        #expect(!choice.isAccessibilityEnabled())
+        #expect((choice.accessibilityChildren() as? [NSView])?.allSatisfy { !$0.isAccessibilityEnabled() } == true)
+        #expect(!field.field.isAccessibilityEnabled())
+    }
+
+    @Test func aKitControlEnabledAgainIsNoLongerDimmedForAccessibility() {
+        let button = KitBroadwayButton("Add")
+        button.isEnabled = false
+
+        button.isEnabled = true
+
+        #expect(button.isAccessibilityEnabled())
+    }
 }
 
 private extension NSColor {
@@ -234,35 +263,5 @@ struct ShortcutNumberBridgeTests {
         #expect(label.superview == nil)
         #expect(symbol.superview === button)
         #expect(symbol.tint == KitPill.ink(.primary))
-    }
-
-    @Test func aDisabledKitControlSaysSoToAccessibility() {
-        let button = KitButton(.pill(.secondary), label: "Create") {}
-        let toggle = KitSwitch(isOn: false, label: "Block pop-ups")
-        let choice = KitChoice("Look", options: [.init(title: "Light"), .init(title: "Dark")], picked: 0)
-        let field = KitField(placeholder: "Name")
-        let live = [button.isAccessibilityEnabled(), toggle.isAccessibilityEnabled(), choice.isAccessibilityEnabled(),
-                    field.field.isAccessibilityEnabled()]
-
-        button.isEnabled = false
-        toggle.isEnabled = false
-        choice.isEnabled = false
-        field.isEnabled = false
-
-        #expect(live == [true, true, true, true])
-        #expect(!button.isAccessibilityEnabled())
-        #expect(!toggle.isAccessibilityEnabled())
-        #expect(!choice.isAccessibilityEnabled())
-        #expect((choice.accessibilityChildren() as? [NSView])?.allSatisfy { !$0.isAccessibilityEnabled() } == true)
-        #expect(!field.field.isAccessibilityEnabled())
-    }
-
-    @Test func aKitControlEnabledAgainIsNoLongerDimmedForAccessibility() {
-        let button = KitBroadwayButton("Add")
-        button.isEnabled = false
-
-        button.isEnabled = true
-
-        #expect(button.isAccessibilityEnabled())
     }
 }

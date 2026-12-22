@@ -36,6 +36,7 @@ final class KitChoice: NSView {
         rebuild()
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
+        setAccessibilityEnabled(isEnabled)
         setAccessibilityLabel(label)
     }
 

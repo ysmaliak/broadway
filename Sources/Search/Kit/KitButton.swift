@@ -45,6 +45,7 @@ class KitButton: KitHoverView {
         addSubview(track)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
+        setAccessibilityEnabled(isEnabled)
         if let label { setAccessibilityLabel(label) }
         restyle()
     }

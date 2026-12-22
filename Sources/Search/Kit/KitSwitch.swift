@@ -57,6 +57,7 @@ final class KitSwitch: KitHoverView {
         layer?.addSublayer(thumb)
         setAccessibilityElement(true)
         setAccessibilityRole(.checkBox)
+        setAccessibilityEnabled(isEnabled)
         setAccessibilitySubrole(.switch)
         if let label { setAccessibilityLabel(label) }
         say()
