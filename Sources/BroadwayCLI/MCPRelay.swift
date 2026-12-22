@@ -89,6 +89,7 @@ public final class MCPRelay {
     private var app: AppLink?
     private var swallow: String?
     var reopen: (() -> AppLink?)?
+    var starts: (() -> AppLink?)?
     var session: String?
     var overHTTP = false
     var lost: ((AppLink) -> Void)?
@@ -157,8 +158,8 @@ public final class MCPRelay {
         }
         if let now, now.send(line) { return true }
         if let now { gone(now) }
-        let greeting = Self.method(line).method == "initialize"
-        guard let fresh = reconnect(replay: !greeting) else {
+        let method = Self.method(line).method
+        guard let fresh = reconnect(replay: method != "initialize", starting: method == "tools/call") else {
             unavailable(line)
             return true
         }
@@ -168,8 +169,8 @@ public final class MCPRelay {
         return true
     }
 
-    private func reconnect(replay: Bool = true) -> AppLink? {
-        guard let fresh = reopen?() else { return nil }
+    private func reconnect(replay: Bool = true, starting: Bool = false) -> AppLink? {
+        guard let fresh = reopen?() ?? (starting ? starts?() : nil) else { return nil }
         lock.lock()
         app = fresh
         swallow = hello == nil || !replay ? nil : helloID
@@ -388,13 +389,25 @@ public final class MCPRelay {
         }
     }
 
-    static func make(hello: [String: Any], place: Place, binary: String, overHTTP: Bool, patience: Double? = nil, output: @escaping (Data) -> Void) -> MCPRelay {
+    static func wake(_ place: Place) -> Link? {
+        guard place.whyNot() == nil else { return nil }
+        return try? place.reach(console: nil)
+    }
+
+    static func make(hello: [String: Any], place: Place, binary: String, overHTTP: Bool, patience: Double? = nil,
+                     wake: @escaping (Place) -> Link? = MCPRelay.wake, output: @escaping (Data) -> Void) -> MCPRelay {
         let relay = MCPRelay(path: binary, arguments: Array(CommandLine.arguments.dropFirst()), output: output)
         relay.overHTTP = overHTTP
         relay.runs = { [weak relay] arguments, answer in answer(script(arguments, session: relay?.session, place: place, binary: binary, http: overHTTP)) }
         relay.reopen = { [weak relay] in
             guard let relay, let fresh = place.connect() else { return nil }
             return relay.join(fresh, hello: hello, patience: patience)
+        }
+        if !overHTTP {
+            relay.starts = { [weak relay] in
+                guard let relay, let fresh = wake(place) else { return nil }
+                return relay.join(fresh, hello: hello, patience: patience)
+            }
         }
         return relay
     }

@@ -199,6 +199,43 @@ final class MCPRelayRunTests {
         #expect(object(out.last)["error"] != nil)
     }
 
+    private func startsAsked(overHTTP: Bool, _ texts: [String]) -> (asked: Int, out: [Data]) {
+        var asked = 0
+        var out: [Data] = []
+        let place = Place(socket: "/nonexistent/broadway.sock", wakes: false, world: nil, bundle: nil, named: false)
+        let relay = MCPRelay.make(hello: ["op": "mcp"], place: place, binary: "/nonexistent/broadway", overHTTP: overHTTP,
+                                  wake: { _ in asked += 1; return nil }, output: { out.append($0) })
+        for text in texts { _ = relay.take(line(text)) { relay.toApp($0) } }
+        return (asked, out)
+    }
+
+    @Test func aToolCallOnStdioAsksForBroadwayToStartAndStillAnswersWhenItDoesNot() {
+        let found = startsAsked(overHTTP: false, [#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"tabs"}}"#])
+
+        #expect(found.asked == 1)
+        #expect(((object(found.out.first)["result"] as? [String: Any])?["isError"] as? Bool) == true)
+    }
+
+    @Test func aPingOrAListOnStdioDoesNotStartBroadway() {
+        let found = startsAsked(overHTTP: false, [#"{"jsonrpc":"2.0","id":6,"method":"tools/list"}"#, #"{"jsonrpc":"2.0","id":7,"method":"ping"}"#])
+
+        #expect(found.asked == 0)
+        #expect(found.out.count == 2)
+    }
+
+    @Test func aToolCallOverHTTPNeverStartsBroadway() {
+        let found = startsAsked(overHTTP: true, [#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"tabs"}}"#])
+
+        #expect(found.asked == 0)
+        #expect(found.out.count == 1)
+    }
+
+    @Test func aNamedSocketIsNeverAReasonToStartBroadway() {
+        let named = Place(socket: "/nonexistent/broadway.sock", wakes: false, world: nil, bundle: nil, named: true)
+
+        #expect(MCPRelay.wake(named) == nil)
+    }
+
     @Test func aScriptsAnswerIsFencedWhenItReadSites() {
         var outcome = ScriptRun.Outcome()
         outcome.printed = "Moss Oolong\n"
