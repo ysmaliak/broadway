@@ -117,6 +117,7 @@ final class AgentLeadTabTests {
         let far = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
         try #require(far > top.frame.maxY)
 
+        scroll.contentView.setBoundsOrigin(.zero)
         let before = top.faceStates.first?["looping"] as? Bool
         scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: far))
         let away = top.faceStates.first?["looping"] as? Bool
