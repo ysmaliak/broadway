@@ -157,7 +157,7 @@ struct FilesTests {
         let items = [item("a.pdf", "example.com"), item("b.pdf", "example.org"), item("c.pdf", "")]
 
         list.show(items)
-        list.show(FileItem.found(items, matching: "a"))
+        list.show(FileItem.found(items, matching: "a.pdf"))
         list.show(items)
 
         #expect(asked() == 3)
