@@ -2647,6 +2647,11 @@ extension Browser {
         floating.flatMap { id in (tabs + parkedTabs).first { $0.id == id } }
     }
 
+    func benchFloat(_ tab: Tab) {
+        floating = tab.id
+        tab.floating = true
+    }
+
     private func ownFloater() {
         floater.onReturnLabel = { [weak self] in
             guard let self, let tab = self.floatingTab else { return "Back to Tab" }
@@ -6592,7 +6597,11 @@ extension Browser {
         if floater.showing { floater.drop() }
         let left = leftAs
         leftAs = nil
-        guard let tab = floatingTab else { return }
+        guard let tab = floatingTab else {
+            floating = nil
+            floatFrame = nil
+            return
+        }
         let id = tab.id
         floating = nil
         // One landing at a time: one still settling elsewhere is uncovered now.

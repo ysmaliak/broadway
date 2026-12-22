@@ -668,6 +668,7 @@ extension Browser {
         if spaceID == id { switchSpace(to: Space.firstID) }
         spacePictures.discard(id)
         StackedFolds.shared.forget(id)
+        bringHome(from: parked[id]?.tabs ?? [])
         for tab in parked.removeValue(forKey: id)?.tabs ?? [] { tab.close() }
         let shared = spaces[at].sharesSignIns == true
         spaces.remove(at: at)
@@ -690,6 +691,7 @@ extension Browser {
     /// case they are turned on again.
     func leaveSpaces() {
         enter(Space.firstID)
+        bringHome(from: parkedTabs)
         for (_, row) in parked { for tab in row.tabs { tab.close() } }
         parked = [:]
         spacePictures.clear()
@@ -917,7 +919,13 @@ extension Browser {
     /// A space deleted in another window: this window's row there goes.
     func forget(space id: UUID) {
         spacePictures.discard(id)
+        bringHome(from: parked[id]?.tabs ?? [])
         for tab in parked.removeValue(forKey: id)?.tabs ?? [] { tab.close() }
         record.rows[id.uuidString] = nil
+    }
+
+    func bringHome(from leaving: [Tab]) {
+        if let out = floating, leaving.contains(where: { $0.id == out }) { land(covering: false) }
+        if let out = pictured, leaving.contains(where: { $0.id == out }) { unpicture() }
     }
 }
