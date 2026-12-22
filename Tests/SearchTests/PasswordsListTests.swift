@@ -83,4 +83,41 @@ final class PasswordsListTests {
         #expect(log.kinds.isEmpty)
         #expect(pressed.closed)
     }
+
+    private func shown(_ logins: [Kept]) -> PasswordsList {
+        let list = PasswordsList(browser: browser)
+        list.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        list.show([Browser.SiteRow(host: "shop.example", logins: logins)])
+        return list
+    }
+
+    @Test func anAccountRowsMenuShowsCopiesAndRemovesWithoutThePointer() {
+        let list = shown([Kept(host: "shop.example", user: "ada")])
+
+        let menu = KitMenu.make(list.menuItems(for: list.sites[0].logins[0]))
+
+        #expect(menu.items.map(\.title) == ["Show Password", "Copy Password", "Change Password on Site", "", "Remove Password…"])
+    }
+
+    @Test func anAccountRowsButtonsStayInTheTreeWithThePointerAway() {
+        let cell = PasswordsAccountCell(account: PasswordsAccountItem(login: Kept(host: "shop.example", user: "ada")), copy: {}, forget: {})
+        cell.frame = NSRect(x: 0, y: 0, width: 600, height: 30)
+
+        cell.layout()
+
+        let quick = cell.subviews.compactMap { $0 as? PasswordsQuick }
+        #expect(quick.map(\.title).sorted() == ["Copy", "Remove…", "Show"])
+        #expect(quick.allSatisfy { !$0.isHidden })
+    }
+
+    @Test func pressingASiteRowOpensIt() {
+        let list = shown([Kept(host: "shop.example", user: "ada"), Kept(host: "shop.example", user: "grace")])
+        let cell = PasswordsSiteCell(site: list.sites[0], open: false)
+        list.addSubview(cell)
+
+        let pressed = cell.accessibilityPerformPress()
+
+        #expect(pressed)
+        #expect(list.isItemExpanded(list.sites[0]))
+    }
 }

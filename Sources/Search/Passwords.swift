@@ -385,10 +385,24 @@ final class PasswordsList: NSOutlineView, NSOutlineViewDataSource, NSOutlineView
     }
 
     func menuItems(for item: Any?) -> [KitMenuItem] {
-        let host = (item as? PasswordsSiteItem)?.host ?? (item as? PasswordsAccountItem)?.login.host
-        guard let host, let page = Self.changePage(for: host) else { return [] }
+        let account = item as? PasswordsAccountItem
+        let host = (item as? PasswordsSiteItem)?.host ?? account?.login.host
         let browser = browser
-        return [.action(Self.changeTitle) { _ = browser.open(page, foreground: true) }]
+        var items: [KitMenuItem] = []
+        if let account {
+            items.append(.action(account.shown ? "Hide Password" : "Show Password") {
+                if account.shown { account.conceal() } else { account.reveal() }
+            })
+            items.append(.action("Copy Password") { browser.copy(account.login) })
+        }
+        if let host, let page = Self.changePage(for: host) {
+            items.append(.action(Self.changeTitle) { _ = browser.open(page, foreground: true) })
+        }
+        if let account {
+            items.append(.separator)
+            items.append(.action("Remove Password\u{2026}") { browser.forget(account.login) })
+        }
+        return items
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -503,6 +517,14 @@ final class PasswordsSiteCell: NSTableCellView {
 
     override var isFlipped: Bool { true }
 
+    override func accessibilityPerformPress() -> Bool {
+        var above = superview
+        while let view = above, !(view is PasswordsList) { above = view.superview }
+        guard let list = above as? PasswordsList else { return false }
+        list.toggle(site)
+        return true
+    }
+
     private func say() {
         let logins = site.logins
         if logins.count > 1 {
@@ -606,7 +628,7 @@ final class PasswordsAccountCell: NSTableCellView {
         let quick = hovering || shown
         var right = bounds.width + KitPageRow.overhang(forget)
         for button in [forget, copy, show] {
-            button.isHidden = !quick
+            button.alphaValue = quick ? 1 : 0
             let size = button.intrinsicContentSize
             right -= size.width
             button.frame = kitSnap(NSRect(x: right, y: (height - size.height) / 2, width: size.width, height: size.height))

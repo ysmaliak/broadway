@@ -38,7 +38,7 @@ final class PasswordsChangeTests {
         let accountMenu = KitMenu.make(list.menuItems(for: site.logins[0]))
 
         #expect(siteMenu.items.map(\.title) == ["Change Password on Site"])
-        #expect(accountMenu.items.map(\.title) == ["Change Password on Site"])
+        #expect(accountMenu.items.map(\.title).contains("Change Password on Site"))
     }
 
     @Test func choosingItOpensTheChangePageInANewTab() throws {
