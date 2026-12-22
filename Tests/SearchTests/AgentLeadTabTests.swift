@@ -93,6 +93,19 @@ final class AgentLeadTabTests {
         listed(area).compactMap { $0 as? AgentRowView }
     }
 
+    @Test func aRowForATabWithNoTitleYetIsNamedByItsHostAndSaysWhatTheAgentDoes() {
+        let link = AgentLinks.shared.join(.named("untitled"), name: "Courier")
+        let tab = agentTab(link, "", acting: "Reading the page")
+
+        let row = AgentRowView(browser: browser, tab: tab)
+
+        #expect(row.accessibilityLabel() == "example.com")
+        #expect(row.accessibilityValue() as? String == "Reading the page")
+        tab.agentActing = nil
+        row.refresh()
+        #expect(row.toolTip == "example.com")
+    }
+
     @Test func everyAgentStartsFoldedUnderItsHeading() throws {
         let links = AgentLinks.shared
         let claude = links.join(.named("claude"), name: "Claude Code")

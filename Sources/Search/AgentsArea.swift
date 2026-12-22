@@ -1805,7 +1805,7 @@ final class AgentRowView: KitHoverView {
         mark.icon = tab.icon
         mark.letter = tab.monogram
         mark.ink = ink
-        title.text = tab.title.isEmpty ? (tab.pageAddress?.host() ?? "New Tab") : tab.title
+        title.text = Browser.agentTabName(tab)
         let tone: KitTone = live ? .strong : hovering ? .ink : .title
         title.color = tone.base
         title.opacity = tone.opacity
@@ -1833,8 +1833,10 @@ final class AgentRowView: KitHoverView {
         } else {
             dot.isHidden = true
         }
-        toolTip = tab.agentActing ?? tab.title
-        setAccessibilityLabel(tab.title)
+        let name = Browser.agentTabName(tab)
+        toolTip = tab.agentActing ?? name
+        setAccessibilityLabel(name)
+        setAccessibilityValue(tab.agentActing)
         needsLayout = true
     }
 
