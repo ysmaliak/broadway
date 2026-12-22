@@ -58,6 +58,57 @@ struct LiveHistoryTests {
             + page.kitSubviews(of: SettingsFooter.self).compactMap { $0.accessibilityLabel() }
     }
 
+    private func written(_ folder: URL) throws -> Date {
+        let path = folder.appendingPathComponent("history.json").path
+        return try #require(try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date)
+    }
+
+    @Test func aPageThatKeepsChangingItsTitleDoesNotRewriteTheFileEachTime() async throws {
+        let folder = try folder()
+        let history = history(in: folder)
+        let url = try #require(URL(string: "https://example.com/ticker"))
+        history.record(url, title: "Ticker 0")
+        history.flush()
+        let before = try written(folder)
+
+        for tick in 1...20 {
+            history.retitle(url, "Ticker \(tick)")
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        let after = try written(folder)
+
+        #expect(after == before)
+    }
+
+    @Test func aVisitAfterATitleChangeIsStillWrittenWithinTheShortPause() async throws {
+        let folder = try folder()
+        let history = history(in: folder)
+        let url = try #require(URL(string: "https://example.com/ticker"))
+        history.record(url, title: "Ticker 0")
+        history.flush()
+        let before = try written(folder)
+        history.retitle(url, "Ticker 1")
+
+        history.record(try #require(URL(string: "https://example.com/next")), title: "Next")
+        try await Task.sleep(for: .milliseconds(2500))
+        let after = try written(folder)
+
+        #expect(after > before)
+    }
+
+    @Test func theRecentListShowsANewTitleWithoutBeingSortedAgain() throws {
+        let history = history(in: try folder())
+        let url = try #require(URL(string: "https://example.com/ticker"))
+        history.record(url, title: "Ticker 0")
+        let before = history.recent().map(\.title)
+
+        history.retitle(url, "Ticker 1")
+
+        #expect(before == ["Ticker 0"])
+        #expect(history.recent().map(\.title) == ["Ticker 1"])
+        #expect(history.frequent(limit: 5, skipping: []).map(\.title) == ["Ticker 1"])
+    }
+
     @Test func twoSpacesWithDifferentHistoriesGiveDifferentSuggestions() throws {
         let history = history(in: try folder())
         visit(history, "https://github.com/acme/web/pull/12", times: 3, in: work)

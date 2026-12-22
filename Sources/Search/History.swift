@@ -111,6 +111,8 @@ final class History {
     @ObservationIgnored private var recentCache: [Trace]?
     @ObservationIgnored private var frequentCache: [Trace]?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var saveWaitsLong = false
+    static let titlePause: Duration = .seconds(30)
     /// Visits counted at most: far more than anyone makes, and room to add.
     static let mostVisits = 1_000_000_000
     nonisolated static let mostKept = 2_000
@@ -326,9 +328,23 @@ final class History {
     func retitle(_ url: URL, _ title: String) {
         let key = History.identity(for: url)
         guard !title.isEmpty, var seen = visits[key], seen.title != title else { return }
+        let settled = !seen.title.isEmpty
+        let kept = (recent: recentCache, frequent: frequentCache)
         seen.title = title
         visits[key] = seen
-        save()
+        if settled {
+            recentCache = kept.recent.map { History.retitled($0, key, title) }
+            frequentCache = kept.frequent.map { History.retitled($0, key, title) }
+        }
+        save(slow: true)
+    }
+
+    private static func retitled(_ traces: [Trace], _ key: String, _ title: String) -> [Trace] {
+        guard let index = traces.firstIndex(where: { $0.key == key }) else { return traces }
+        let old = traces[index]
+        var list = traces
+        list[index] = Trace(key: old.key, address: old.address, title: title, url: old.url, last: old.last, count: old.count)
+        return list
     }
 
     func forget() {
@@ -880,16 +896,20 @@ final class History {
     }
 
     /// Coalesced: a busy minute of browsing writes the file once, not thirty
-    private func save(now: Bool = false) {
+    private func save(now: Bool = false, slow: Bool = false) {
         if now {
             saveTask?.cancel()
             saveTask = nil
             writeSnapshot(now: true)
             return
         }
-        guard saveTask == nil else { return }
+        if saveTask != nil {
+            guard saveWaitsLong, !slow else { return }
+            saveTask?.cancel()
+        }
+        saveWaitsLong = slow
         saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1500))
+            try? await Task.sleep(for: slow ? History.titlePause : .milliseconds(1500))
             guard !Task.isCancelled, let self else { return }
             self.saveTask = nil
             self.writeSnapshot()
