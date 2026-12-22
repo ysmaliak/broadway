@@ -11,7 +11,7 @@ class KitButton: KitHoverView {
 
     var action: (() -> Void)?
     var look: Look { didSet { if look != oldValue { restyle() } } }
-    var isEnabled = true { didSet { if isEnabled != oldValue { alphaValue = isEnabled ? 1 : 0.45; paint() } } }
+    var isEnabled = true { didSet { if isEnabled != oldValue { alphaValue = isEnabled ? 1 : 0.45; setAccessibilityEnabled(isEnabled); paint() } } }
     var content: NSView? { didSet { place(replacing: oldValue) } }
     var padding: CGFloat = 0 { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }
     var height: CGFloat? { didSet { invalidateIntrinsicContentSize() } }

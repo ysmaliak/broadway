@@ -14,7 +14,7 @@ final class KitChoice: NSView {
     var options: [Option] { didSet { rebuild() } }
     var picked: Int { didSet { if picked != oldValue { moved(from: oldValue) } } }
     var pick: ((Int) -> Void)?
-    var isEnabled = true { didSet { alphaValue = isEnabled ? 1 : 0.45 } }
+    var isEnabled = true { didSet { alphaValue = isEnabled ? 1 : 0.45; setAccessibilityEnabled(isEnabled) } }
 
     private let track = KitGlass()
     private let thumb = KitGlass()
@@ -241,6 +241,7 @@ final class KitChoice: NSView {
         override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
         override func accessibilityLabel() -> String? { option.title }
         override func accessibilityValue() -> Any? { owner?.picked == index ? 1 : 0 }
+        override func isAccessibilityEnabled() -> Bool { owner?.isEnabled ?? true }
         override func accessibilityPerformPress() -> Bool {
             guard let owner, owner.isEnabled, owner.picked != index else { return false }
             owner.choose(index)

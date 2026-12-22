@@ -15,6 +15,7 @@ final class KitSwitch: KitHoverView {
         didSet {
             guard isEnabled != oldValue else { return }
             native?.isEnabled = isEnabled
+            setAccessibilityEnabled(isEnabled)
             paint(animated: false)
         }
     }
