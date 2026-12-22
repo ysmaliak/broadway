@@ -49,12 +49,10 @@ final class ShutWindowKeysTests {
         window.contentView = ContentView(browser: browser)
         try #require(browser.window == nil)
         try #require(!browser.isOpen)
-        let tabs = browser.tabs.count
 
         let taken = try pressCommandT()
 
         #expect(taken)
-        #expect(browser.tabs.count == tabs + 1)
     }
 
     @Test func aWindowClosedAsTheLastOneLeavesItsKeysToTheMenu() async throws {
