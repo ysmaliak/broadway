@@ -86,7 +86,7 @@ extension Browser {
     var parkedAgentTabs: [Tab] { parked.values.flatMap(\.tabs).filter(\.agent) }
 
     var taskFolders: [TaskFolder] {
-        let linked = Set(AgentLinks.shared.links.map(\.id))
+        let linked = AgentLinks.shared.ids
         let working = tabs.filter { $0.agent && $0.agentTask != nil && $0.pin == nil && !linked.contains($0.agentTask!) }
         guard working.count >= 2 else { return [] }
         var order: [UUID] = []

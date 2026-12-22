@@ -354,7 +354,7 @@ extension Browser {
     }
 
     var linkedTabs: Set<Tab.ID> {
-        let ids = Set(AgentLinks.shared.links.map(\.id))
+        let ids = AgentLinks.shared.ids
         guard !ids.isEmpty else { return [] }
         return Set(tabs.filter { $0.agent && $0.agentTask.map(ids.contains) == true }.map(\.id))
     }

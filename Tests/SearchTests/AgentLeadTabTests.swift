@@ -128,6 +128,22 @@ final class AgentLeadTabTests {
         #expect(back == true)
     }
 
+    @Test func whatAnAgentIsDoingLeavesTheTabListAloneAndANewSessionRedrawsIt() {
+        let link = AgentLinks.shared.join(.named("courier"), name: "Courier")
+        _ = agentTab(link, "Shop")
+        var fired = 0
+        let reads = KitReads(now: true) { fired += 1 }
+        reads.track { _ = SideScene.live(self.browser) }
+
+        AgentLinks.shared.did(link.id, "Clicking Send")
+        let afterPhrase = fired
+        AgentLinks.shared.join(.named("ledger"), name: "Ledger")
+
+        #expect(AgentLinks.shared.link(link.id)?.last == "Clicking Send")
+        #expect(afterPhrase == 0)
+        #expect(fired == 1)
+    }
+
     @Test func everyAgentStartsFoldedUnderItsHeading() throws {
         let links = AgentLinks.shared
         let claude = links.join(.named("claude"), name: "Claude Code")

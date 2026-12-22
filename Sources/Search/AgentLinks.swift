@@ -119,7 +119,13 @@ final class AgentLinks {
     nonisolated static let accents = 6
     nonisolated static let summaryLimit = 200
 
-    private(set) var links: [AgentLink] = []
+    private(set) var links: [AgentLink] = [] {
+        didSet {
+            let now = Set(links.map(\.id))
+            if now != ids { ids = now }
+        }
+    }
+    private(set) var ids: Set<UUID> = []
     @ObservationIgnored private var heardAt: [UUID: Date] = [:]
     @ObservationIgnored private var tabs: [UUID: String] = [:]
     @ObservationIgnored private var lastTabs: [UUID: String] = [:]
