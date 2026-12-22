@@ -208,7 +208,7 @@ final class Passkeys: NSObject {
         guard var waiting = conditional[key], waiting.token == token else { return }
         waiting.offered = offered
         conditional[key] = waiting
-        Passkeys.log.notice("\(offered.count, privacy: .public) offered under the field for \(waiting.rp, privacy: .public)")
+        Passkeys.log.notice("\(offered.count, privacy: .public) offered under the field")
         Passkeys.changed(waiting.web)
     }
 
@@ -225,7 +225,7 @@ final class Passkeys: NSObject {
         Passkeys.changed(web)
         Passkeys.asked += 1
         Passkeys.last = ["kind": "get", "rp": waiting.rp, "origin": waiting.origin, "requests": 1, "conditional": true]
-        Passkeys.log.notice("picked under the field for \(waiting.rp, privacy: .public)")
+        Passkeys.log.notice("picked under the field")
         if Store.testing {
             var reply = Passkeys.rehearsal("get", rp: waiting.rp, origin: waiting.origin, challenge: waiting.clientData.challenge)
             if waiting.body["prf"] is [String: Any] {
@@ -337,7 +337,7 @@ final class Passkeys: NSObject {
         Passkeys.asked += 1
         Passkeys.last = ["kind": kind, "rp": rp, "origin": origin, "requests": requests.count,
                          "topOrigin": clientData.topOrigin ?? "", "crossOrigin": clientData.crossOrigin == .crossOrigin]
-        Passkeys.log.notice("\(kind, privacy: .public) for \(rp, privacy: .public) from \(origin, privacy: .public)")
+        Passkeys.log.notice("\(kind, privacy: .public) with \(requests.count, privacy: .public) requests")
         // A test run never shows the sheet: it would open on the screen of
         // whoever is working beside it. It gets a credential made up on the
         // spot instead, so the checks above and the page's side are still
@@ -748,7 +748,7 @@ extension Passkeys: ASAuthorizationControllerDelegate, ASAuthorizationController
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
         guard controller === self.controller else { return }
-        Passkeys.log.notice("failed: \(String(describing: error), privacy: .public)")
+        Passkeys.log.notice("failed: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
         // A credential it already holds is what a site is told; anything else
         // — no, the sheet closed, the time ran out — a site may not tell apart.
         if (error as NSError).domain == ASAuthorizationError.errorDomain, (error as NSError).code == 1006 {

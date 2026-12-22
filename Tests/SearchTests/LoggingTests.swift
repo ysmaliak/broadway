@@ -19,4 +19,16 @@ struct LoggingTests {
         #expect(loggers.count >= 10)
         #expect(Set(loggers) == ["\"com.ysmaliak.broadway\""])
     }
+
+    @Test func passkeyLogLinesCarryNoSiteName() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Search/Passkeys.swift")
+        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").filter { $0.contains("Passkeys.log.") }
+        let naming = lines.filter { line in
+            ["rp", "origin", "describing", "url", "host", "user", "name"].contains { line.contains("\\(\($0)") || line.contains(".\($0)") || line.contains("\($0):") }
+        }
+
+        #expect(lines.count >= 6)
+        #expect(naming.isEmpty)
+    }
 }
