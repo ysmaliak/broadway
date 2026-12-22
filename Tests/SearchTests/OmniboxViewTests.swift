@@ -215,6 +215,51 @@ struct OmniboxViewTests {
         #expect(!ContentView.inputMethodHolds(escape, in: window))
     }
 
+    @Test func aKeyTheInputMethodPassesOnGoesBackToBroadwaysOwnKeys() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        var taken: [UInt16] = []
+        ContentView.keyHooks[ObjectIdentifier(browser)] = { event in
+            taken.append(event.keyCode)
+            return nil
+        }
+        defer {
+            ContentView.keyHooks[ObjectIdentifier(browser)] = nil
+            ContentView.passedToInputMethod = nil
+        }
+        let tab = try key(48)
+        ContentView.passedToInputMethod = (tab.timestamp, tab.keyCode)
+
+        let first = ContentView.takesBackFromInputMethod(tab, for: browser)
+        let again = ContentView.takesBackFromInputMethod(tab, for: browser)
+
+        #expect(first)
+        #expect(!again)
+        #expect(taken == [48])
+    }
+
+    @Test func aKeyThatNeverWentToTheInputMethodIsLeftToTheField() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        var taken: [UInt16] = []
+        ContentView.keyHooks[ObjectIdentifier(browser)] = { event in
+            taken.append(event.keyCode)
+            return nil
+        }
+        defer {
+            ContentView.keyHooks[ObjectIdentifier(browser)] = nil
+            ContentView.passedToInputMethod = nil
+        }
+        let escape = try key(53)
+        ContentView.passedToInputMethod = (escape.timestamp + 1, escape.keyCode)
+
+        #expect(!ContentView.takesBackFromInputMethod(escape, for: browser))
+        #expect(!ContentView.takesBackFromInputMethod(nil, for: browser))
+        #expect(taken.isEmpty)
+    }
+
     private func pageBrowser() -> Browser {
         let browser = Browser(record: WindowRecord())
         browser.open(URL(string: "https://a.example/")!, foreground: true)

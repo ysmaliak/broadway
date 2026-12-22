@@ -25,7 +25,10 @@ extension ContentView {
                 return event
             }
             if browser.shut, Browsers.browser(for: event.window)?.isPopup != true { return event }
-            if ContentView.inputMethodHolds(event, in: event.window) { return event }
+            if ContentView.inputMethodHolds(event, in: event.window) {
+                ContentView.passedToInputMethod = (event.timestamp, event.keyCode)
+                return event
+            }
             if event.keyCode == 53, browser.escapesSide(event) { return nil }
             if event.keyCode == 53, ContentView.pageFillingScreen(event) != nil {
                 if browser.tabSwitcher.active { browser.tabSwitcher.cancel() }
@@ -105,6 +108,16 @@ extension ContentView {
     static func inputMethodHolds(_ event: NSEvent, in window: NSWindow?) -> Bool {
         event.type == .keyDown && inputMethodKeys.contains(event.keyCode)
             && event.modifierFlags.intersection([.command, .control]).isEmpty && composing(window)
+    }
+
+    static var passedToInputMethod: (stamp: TimeInterval, key: UInt16)?
+
+    static func takesBackFromInputMethod(_ event: NSEvent?, for browser: Browser) -> Bool {
+        guard let event, event.type == .keyDown, let passed = passedToInputMethod,
+              passed.stamp == event.timestamp, passed.key == event.keyCode,
+              let hook = keyHooks[ObjectIdentifier(browser)] else { return false }
+        passedToInputMethod = nil
+        return hook(event) == nil
     }
 
     private static func inAddressField(_ window: NSWindow) -> Bool {

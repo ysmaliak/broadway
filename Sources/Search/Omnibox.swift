@@ -1224,6 +1224,9 @@ final class AddressFieldKeys: NSObject, NSTextFieldDelegate {
              #selector(NSResponder.deleteWordForward(_:)):
             deleting = true
             return false
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)),
+             #selector(NSResponder.cancelOperation(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+            return ContentView.takesBackFromInputMethod(NSApp.currentEvent, for: browser)
         default:
             return false
         }
