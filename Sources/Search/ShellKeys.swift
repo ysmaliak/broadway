@@ -143,7 +143,7 @@ extension ContentView {
                     return true
                 }
             }
-            if browser.prefs.switcherKeys, let action = TabSwitcher.Action(event), let id = browser.tabSwitcher.selectedID {
+            if browser.prefs.switcherKeys, let action = TabSwitcher.Action(event, hold: ShortcutStore.shared.recentHold), let id = browser.tabSwitcher.selectedID {
                 if !event.isARepeat { browser.act(action, onCard: id) }
                 return true
             }

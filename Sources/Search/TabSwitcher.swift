@@ -13,9 +13,9 @@ final class TabSwitcher {
         case reload
         case mute
 
-        init?(_ event: NSEvent) {
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard flags == .control else { return nil }
+        init?(_ event: NSEvent, hold: NSEvent.ModifierFlags) {
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard flags == hold else { return nil }
             switch event.shortcutCharacters {
             case "w": self = .close
             case "r": self = .reload
@@ -386,6 +386,7 @@ final class TabSwitcherView: NSView {
         var height = 12 + CGFloat(rows) * cardHeight + CGFloat(rows - 1) * 8
         var legendSize = NSSize.zero
         if keys {
+            legend.show(hold: ShortcutStore.shared.recentHoldSymbols)
             legendSize = legend.fitting(pixel: pixel)
             widest = max(widest, legendSize.width)
             height += 8 + 2
@@ -479,6 +480,14 @@ private final class SwitcherPanel: KitBox {
 private final class SwitcherLegend: NSView {
     private static let keys = [("W", "Close"), ("R", "Reload"), ("M", "Mute")]
     private var labels: [(key: KitLabel, name: KitLabel)] = []
+    private var hold = "⌃"
+
+    func show(hold: String) {
+        guard hold != self.hold else { return }
+        self.hold = hold
+        for (label, key) in zip(labels, Self.keys) { label.key.text = hold + key.0 }
+        setAccessibilityLabel(Self.keys.flatMap { [hold + $0.0, $0.1] }.joined(separator: ", "))
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)

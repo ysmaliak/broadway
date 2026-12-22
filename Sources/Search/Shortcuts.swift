@@ -485,6 +485,11 @@ final class ShortcutStore {
         key(for: Command.recentTabs)?.flags.intersection([.command, .option, .control]) ?? .control
     }
 
+    var recentHoldSymbols: String {
+        let hold = recentHold
+        return (hold.contains(.control) ? "⌃" : "") + (hold.contains(.option) ? "⌥" : "") + (hold.contains(.command) ? "⌘" : "")
+    }
+
     /// Whether the switcher's modifiers are all still down.
     func recentHeld(_ flags: NSEvent.ModifierFlags) -> Bool {
         flags.intersection(.deviceIndependentFlagsMask).isSuperset(of: recentHold)
