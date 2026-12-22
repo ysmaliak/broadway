@@ -110,6 +110,13 @@ final class Onboarding {
         guard !Store.testing else { return }
         NSWorkspace.shared.open(url)
     }
+    @ObservationIgnored var openInAnotherBrowser: (URL) -> Bool = { url in
+        guard !Store.testing else { return false }
+        let others = LinkChooser.installedBrowsers(for: url)
+        guard let other = others.first(where: { $0.bundleID.lowercased() == "com.apple.safari" }) ?? others.first else { return false }
+        NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: other.path), configuration: NSWorkspace.OpenConfiguration())
+        return true
+    }
 
     init(settings: UserDefaults = Store.settings) {
         self.settings = settings
@@ -241,6 +248,7 @@ final class Onboarding {
 
     func openKeysPage() {
         opened.append(AIGroupWords.keysPage)
+        if isDefault(), openInAnotherBrowser(AIGroupWords.keysPage) { return }
         openLink(AIGroupWords.keysPage)
     }
 

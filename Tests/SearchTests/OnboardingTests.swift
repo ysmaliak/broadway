@@ -687,6 +687,42 @@ final class OnboardingTests {
         #expect(onboarding.step == .key)
     }
 
+    private func keyPageOpens(isDefault: Bool, another: Bool) -> (plain: Int, outside: Int) {
+        var plain = 0
+        var outside = 0
+        let onboarding = made(isDefault: isDefault)
+        onboarding.openLink = { _ in plain += 1 }
+        onboarding.openInAnotherBrowser = { _ in
+            outside += 1
+            return another
+        }
+        atSteps(onboarding)
+        onboarding.go(.key)
+        onboarding.openKeysPage()
+        return (plain, outside)
+    }
+
+    @Test func getAKeyOpensInAnotherBrowserWhenBroadwayIsTheDefault() {
+        let opens = keyPageOpens(isDefault: true, another: true)
+
+        #expect(opens.outside == 1)
+        #expect(opens.plain == 0)
+    }
+
+    @Test func getAKeyOpensThePlainWayWhenBroadwayIsNotTheDefault() {
+        let opens = keyPageOpens(isDefault: false, another: true)
+
+        #expect(opens.outside == 0)
+        #expect(opens.plain == 1)
+    }
+
+    @Test func getAKeyFallsBackToThePlainWayWhenThereIsNoOtherBrowser() {
+        let opens = keyPageOpens(isDefault: true, another: false)
+
+        #expect(opens.outside == 1)
+        #expect(opens.plain == 1)
+    }
+
     @Test func theKeyStepNamesFolderNamesAmongWhatIsSent() {
         #expect(AIGroupWords.stepLine(mac: true).contains("Only tab titles, site names, folder names and searches are sent."))
         #expect(AIGroupWords.stepLine(mac: false).contains("Only tab titles, site names, folder names and searches go to OpenRouter."))
