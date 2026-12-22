@@ -6,9 +6,11 @@ import Testing
 private final class FakeReader: ReplyReader {
     var pages: [URL: String] = [:]
     var reads = 0
+    var spaces: [UUID?] = []
 
-    func text(of url: URL) async -> String? {
+    func text(of url: URL, space: UUID?) async -> String? {
         reads += 1
+        spaces.append(space)
         return pages[url]
     }
 }
@@ -90,6 +92,33 @@ final class EyeOnThingsTests {
         #expect(watches.rows(at: now).first?.url == url)
     }
 
+    @Test func aWatchIsReadInTheSpaceItWasStartedIn() async {
+        let url = URL(string: "https://mail.example/t")!
+        let space = UUID()
+        let watches = ReplyWatches(file: folder.appendingPathComponent("replies.json"))
+        let reader = FakeReader()
+        watches.reader = reader
+        watches.add(url: url, title: "Thread", text: "Anna\nBen", space: space)
+
+        await watches.check()
+
+        #expect(reader.spaces == [space])
+    }
+
+    @Test func aWatchSavedBeforeSpacesWereKeptStillLoads() throws {
+        let file = folder.appendingPathComponent("replies.json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let saved = """
+        [{"id":"7E6C1B0A-58F0-4A53-9D0A-2B0E5C6C1F11","url":"https://mail.example/t","title":"Thread","lines":["aa"],"started":"2026-11-02T08:00:00Z","unreadable":false}]
+        """
+        try Data(saved.utf8).write(to: file)
+
+        let watches = ReplyWatches(file: file)
+
+        #expect(watches.watches.map(\.title) == ["Thread"])
+        #expect(watches.watches.first?.space == nil)
+    }
+
     @Test func aPageThatWontReadSaysSoAndKeepsWatching() async {
         let watches = ReplyWatches(file: folder.appendingPathComponent("replies.json"))
         watches.reader = FakeReader()
@@ -131,8 +160,8 @@ final class EyeOnThingsTests {
         let asked = Asked()
         let reader = TabReplyReader { asked.count += 1; return nil }
 
-        let first = await reader.text(of: url)
-        let second = await reader.text(of: url)
+        let first = await reader.text(of: url, space: nil)
+        let second = await reader.text(of: url, space: nil)
 
         #expect(first == nil)
         #expect(second == nil)

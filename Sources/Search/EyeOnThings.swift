@@ -39,11 +39,12 @@ struct ReplyWatch: Codable, Equatable, Identifiable, Sendable {
     var started: Date
     var replied: Date?
     var unreadable = false
+    var space: UUID?
 }
 
 @MainActor
 protocol ReplyReader: AnyObject {
-    func text(of url: URL) async -> String?
+    func text(of url: URL, space: UUID?) async -> String?
 }
 
 @MainActor
@@ -54,12 +55,15 @@ final class TabReplyReader: ReplyReader {
         self.window = window
     }
 
-    func text(of url: URL) async -> String? {
+    func text(of url: URL, space: UUID?) async -> String? {
         guard let browser = window() else { return nil }
-        let tab = browser.benchOpen(url)
+        let home = space.flatMap { id in
+            browser.showsSpaces && id != browser.spaceID && browser.spaces.contains { $0.id == id } ? id : nil
+        }
+        let tab = home.map { browser.benchOpen(url, space: $0) } ?? browser.benchOpen(url)
         tab.agent = true
         Bench.shared.house(tab)
-        defer { browser.close(tab) }
+        defer { browser.closeAgentTab(tab) }
         tab.web.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
         for _ in 0..<100 {
             try? await Task.sleep(for: .milliseconds(200))
@@ -133,9 +137,9 @@ final class ReplyWatches {
         timer = made
     }
 
-    func add(url: URL, title: String, text: String, now: Date = Date()) {
+    func add(url: URL, title: String, text: String, space: UUID? = nil, now: Date = Date()) {
         watches.removeAll { $0.url == url }
-        watches.append(ReplyWatch(url: url, title: title, lines: ReplyCheck.lines(in: text), started: now))
+        watches.append(ReplyWatch(url: url, title: title, lines: ReplyCheck.lines(in: text), started: now, space: space))
         write()
         startClock()
     }
@@ -152,7 +156,7 @@ final class ReplyWatches {
         defer { checking = false }
         watches.removeAll { now.timeIntervalSince($0.replied ?? $0.started) > ($0.replied == nil ? Self.lasts : Self.rowLasts) }
         for watch in watches where watch.replied == nil {
-            let text = await reader.text(of: watch.url)
+            let text = await reader.text(of: watch.url, space: watch.space)
             guard let index = watches.firstIndex(where: { $0.id == watch.id }) else { continue }
             let found = text.map { ReplyCheck.change(old: watch.lines, new: ReplyCheck.lines(in: $0)) } ?? .notTheSamePage
             watches[index].unreadable = found == .notTheSamePage
@@ -182,12 +186,13 @@ extension Browser {
             announce("Broadway can't watch this tab")
             return
         }
+        let space = spaceOf(tab)
         Task {
             guard let read = await AIPage.read(tab) else {
                 announce("There's nothing to watch on this page")
                 return
             }
-            ReplyWatches.shared.add(url: url, title: ReplyWatches.title(tab.title), text: read.text)
+            ReplyWatches.shared.add(url: url, title: ReplyWatches.title(tab.title), text: read.text, space: space)
             announce("Watching for a reply")
         }
     }
