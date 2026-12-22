@@ -61,6 +61,18 @@ struct BrowserDiscoveryTests {
         #expect(Chromium.Unavailable(source: source, error: missing.error).message.contains("data folder was not found"))
     }
 
+    @Test func anotherReadFailureIsSaidInTwoStoppedSentences() {
+        let source = Chromium.Source(name: "Fixture", folder: "", service: "", account: "", app: "")
+        let failure = NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError,
+                              userInfo: [NSLocalizedDescriptionKey: "The file is damaged"])
+
+        let message = Chromium.Unavailable(source: source, error: failure).message
+
+        #expect(message.hasPrefix("Broadway couldn't read Fixture's data in "))
+        #expect(message.hasSuffix(". The file is damaged."))
+        #expect(!message.contains(":"))
+    }
+
     @Test func deniedFolderKeepsPermissionErrorAndRecoversAfterAccessIsRestored() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

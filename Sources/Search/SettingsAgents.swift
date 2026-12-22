@@ -76,7 +76,7 @@ extension SettingsPageView {
         let tally = AgentTally.shared.tally
         let calls = tally.rows.values.reduce(0) { $0 + $1.calls }
         let failures = tally.rows.values.reduce(0) { $0 + $1.failed }
-        let activity = calls == 0 ? "No agent calls counted" : "\(calls) calls · \(failures) failed"
+        let activity = AgentTally.said(calls: calls, failed: failures)
         section("Local activity", footer: "This summary stays on this Mac and follows Clear Browsing Data") {
             _ = line("Agent calls", activity, symbol: "clock.arrow.circlepath", id: "agents.activity",
                      control: button("Clear…") { [weak self] in
@@ -155,5 +155,12 @@ extension SettingsPageView {
         made.orientation = .horizontal
         made.spacing = 6
         return made
+    }
+}
+
+extension AgentTally {
+    static func said(calls: Int, failed: Int) -> String {
+        if calls == 0 { return "No agent calls counted" }
+        return "\(calls == 1 ? "1 call" : "\(calls) calls") · \(failed) failed"
     }
 }

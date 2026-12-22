@@ -216,7 +216,7 @@ enum Chromium {
             if Self.permissionDenied(failure) {
                 return "macOS hasn't allowed Broadway to read \(source.name)'s data in \(looked). Choose its data folder in Settings › General › Bring Things Over to allow access for this session."
             }
-            return "Broadway couldn't read \(source.name)'s data in \(looked): \(failure.localizedDescription)"
+            return "Broadway couldn't read \(source.name)'s data in \(looked). \(failure.localizedDescription.fullStopped)"
         }
 
         private static func permissionDenied(_ error: NSError) -> Bool {

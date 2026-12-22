@@ -5,6 +5,18 @@ import Testing
 
 @MainActor
 struct AgentTallyTests {
+    @Test func oneCallIsCountedInTheSingular() {
+        #expect(AgentTally.said(calls: 1, failed: 0) == "1 call · 0 failed")
+    }
+
+    @Test func severalCallsAreCountedInThePlural() {
+        #expect(AgentTally.said(calls: 12, failed: 1) == "12 calls · 1 failed")
+    }
+
+    @Test func noCallsSaySo() {
+        #expect(AgentTally.said(calls: 0, failed: 0) == "No agent calls counted")
+    }
+
     @Test func aTallyClosedForQuitIsWholeOnDiskAndNeverOverwritesANewerOne() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tally-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
