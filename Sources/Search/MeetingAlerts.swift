@@ -258,6 +258,7 @@ final class MeetingAlerts {
     var arm: ((Date?) -> Void)?
     var present: (([Meeting]) -> Void)?
     var installed: (String) -> Bool = { Store.testing ? false : MeetingJoin.installed($0) }
+    var open: (URL) -> Bool = { link in Browsers.all.contains { $0.onMeeting(link) } }
 
     let meetings: Meetings
     let prefs: MeetingAlertPrefs
@@ -342,7 +343,7 @@ final class MeetingAlerts {
         snoozed = snoozed.filter { $0.value > now.addingTimeInterval(-Self.horizon) }
         let plan = MeetingAlertRules.plan(events, at: now, lead: prefs.lead.seconds, skip: prefs.skipped,
                                           dismissed: dismissed, snoozed: snoozed)
-        show(plan.due)
+        show(plan.due.filter { $0.link.map(open) != true })
         var next = plan.next
         if let readAt {
             let again = readAt.addingTimeInterval(Self.reread)
