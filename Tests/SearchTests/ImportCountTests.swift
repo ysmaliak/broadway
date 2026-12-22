@@ -21,6 +21,37 @@ struct ImportCountTests {
         #expect(local == nil)
     }
 
+    private func keepingRecords() -> String {
+        let previous = Store.settings.data(forKey: "import.records")
+        addTeardownBlock {
+            if let previous { Store.settings.set(previous, forKey: "import.records") }
+            else { Store.settings.removeObject(forKey: "import.records") }
+        }
+        return "Fixture \(UUID().uuidString)"
+    }
+
+    @Test func aNotedImportIsReadBackAfterTheRecordsWereAlreadyRead() {
+        let name = keepingRecords()
+        let before = ImportRecords.of(name)
+
+        ImportRecords.note(name, bookmarks: [UUID()], bookmarks: 1, places: 2)
+
+        #expect(before == nil)
+        #expect(ImportRecords.of(name)?.bookmarks == 1)
+        #expect(ImportRecords.of(name)?.places == 2)
+    }
+
+    @Test func recordsWrittenStraightToTheStoreAreReadFresh() {
+        let name = keepingRecords()
+        ImportRecords.note(name, places: 2)
+        let warm = ImportRecords.of(name)
+
+        Store.settings.removeObject(forKey: "import.records")
+
+        #expect(warm?.places == 2)
+        #expect(ImportRecords.of(name) == nil)
+    }
+
     @Test func anyPasswordsFileBroughtInIsNamedWithTheReminderToDeleteIt() {
         let csv = URL(fileURLWithPath: "/tmp/passwords.csv")
 

@@ -50,11 +50,20 @@ enum ImportRecords {
         all = records
     }
 
+    private static var decoded: (data: Data, records: [String: ImportRecord])?
+
     private static var all: [String: ImportRecord] {
         get {
-            Store.settings.data(forKey: key)
-                .flatMap { try? JSONDecoder().decode([String: ImportRecord].self, from: $0) } ?? [:]
+            guard let data = Store.settings.data(forKey: key) else { return [:] }
+            if let decoded, decoded.data == data { return decoded.records }
+            let records = (try? JSONDecoder().decode([String: ImportRecord].self, from: data)) ?? [:]
+            decoded = (data, records)
+            return records
         }
-        set { Store.settings.set(try? JSONEncoder().encode(newValue), forKey: key) }
+        set {
+            let data = try? JSONEncoder().encode(newValue)
+            Store.settings.set(data, forKey: key)
+            decoded = data.map { ($0, newValue) }
+        }
     }
 }
