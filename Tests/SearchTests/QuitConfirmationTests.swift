@@ -80,64 +80,6 @@ final class QuitConfirmationTests {
         window.close()
     }
 
-    @Test func theQuitQuestionSaysHowManyDownloadsItStops() {
-        #expect(DownloadQuit.sentence(0) == nil)
-        #expect(DownloadQuit.sentence(1) == "Quitting now stops a download")
-        #expect(DownloadQuit.sentence(3) == "Quitting now stops 3 downloads")
-    }
-
-    @Test func quittingWithADownloadRunningAsksOnceAndWaitsForTheAnswer() {
-        let loot = Loot()
-        let fetches = Fetches(loot: loot)
-        fetches.benchStage("running", loot: loot)
-        defer {
-            fetches.benchStage("empty", loot: loot)
-            DownloadQuit.unsettle()
-            Ask.testing = nil
-        }
-        DownloadQuit.unsettle()
-
-        Ask.testing = false
-        let refused = DownloadQuit.shouldWait(fetches)
-        let asked = Ask.asked.last
-        Ask.testing = true
-        let agreed = DownloadQuit.shouldWait(fetches)
-        Ask.testing = false
-        let again = DownloadQuit.shouldWait(fetches)
-
-        #expect(refused)
-        #expect(asked == DownloadQuit.title)
-        #expect(!agreed)
-        #expect(!again)
-    }
-
-    @Test func quittingWithNoDownloadAsksNothingAboutDownloads() {
-        let fetches = Fetches(loot: Loot())
-        defer { Ask.testing = nil }
-        DownloadQuit.unsettle()
-        Ask.testing = false
-        let before = Ask.asked.count
-
-        #expect(!DownloadQuit.shouldWait(fetches))
-        #expect(Ask.asked.count == before)
-    }
-
-    @Test func aRestartAlreadyAgreedToAsksNothingMoreAboutDownloads() {
-        let loot = Loot()
-        let fetches = Fetches(loot: loot)
-        fetches.benchStage("running", loot: loot)
-        defer {
-            fetches.benchStage("empty", loot: loot)
-            DownloadQuit.unsettle()
-            Ask.testing = nil
-        }
-        Ask.testing = false
-
-        DownloadQuit.settle()
-
-        #expect(!DownloadQuit.shouldWait(fetches))
-    }
-
     private func answer(_ title: String? = nil, whileAsking: (() -> Void)? = nil) -> Bool {
         var answered = false
         let fallback = Timer(timeInterval: 2, repeats: false) { _ in

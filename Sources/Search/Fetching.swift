@@ -602,35 +602,6 @@ final class Fetches {
         return removals[id]
     }
 
-    var stoppedByQuit: Int {
-        RestartLoss.counted(entries) + running.values.filter { item in !entries.contains { $0 === item.entry } }.count
-    }
-
-    var stopping: Bool { !running.isEmpty }
-
-    @discardableResult
-    func stopEverything() -> Bool {
-        for entry in entries {
-            switch entry.state {
-            case .downloading: break
-            case .pausing: _ = upgradeStopToCancel(entry)
-            case .resuming: removeStarting(entry)
-            case .paused, .failed: removeStopped(entry)
-            }
-        }
-        let fetches = self
-        for item in Array(running.values) where item.stopAction == nil {
-            guard let operation = beginFinderStop(item.download) else { continue }
-            operation.download.cancel { resumeData in
-                DispatchQueue.main.async {
-                    guard let ended = fetches.stopped(operation, resumeData: resumeData) else { return }
-                    ended.owner.relinquish(operation.download)
-                }
-            }
-        }
-        return stopping
-    }
-
     private func remove(_ entry: FetchEntry, reason: String? = nil) {
         if let reason { rememberRemoval(entry, reason: reason) }
         entries.removeAll { $0 === entry }

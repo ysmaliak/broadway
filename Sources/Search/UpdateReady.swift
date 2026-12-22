@@ -69,7 +69,6 @@ enum UpdateRestart {
             Ask.sure(RestartLoss.title, detail: sentence, confirm: "Restart", cancel: "Not Now", returnCancels: true,
                      over: window ?? Browsers.front?.window) {
                 if loss.typed { LeaveQuit.settle() }
-                if loss.downloads > 0 { DownloadQuit.settle() }
                 install()
             }
         }

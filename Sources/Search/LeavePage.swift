@@ -98,7 +98,6 @@ enum LeaveQuit {
 
     static func settle() {
         passed = true
-        DownloadQuit.settle()
     }
 
     static func shouldWait() -> Bool {

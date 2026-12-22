@@ -19,14 +19,12 @@ final class Links: NSObject, NSApplicationDelegate {
     /// A first quit waits for an import worker to remove its temporary files.
     /// AppKit calls us again when that cleanup has finished.
     private var terminationPending = false
-    private var terminationWaited = false
 
     @MainActor private static var askingToQuit = false
 
     @MainActor static func shouldQuit() -> Bool {
         guard !askingToQuit else { return false }
         guard Store.settings.bool(forKey: Preferences.confirmQuitKey) else { return true }
-        guard !DownloadQuit.asks(Shared.fetches) else { return true }
         askingToQuit = true
         defer { askingToQuit = false }
         let alert = NSAlert()
@@ -48,14 +46,12 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Quitting closes every window on the way out; that isn't a window
     /// closed for good, whose tabs would go (see Browsers.closing).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if MainActor.assumeIsolated({ LeaveQuit.shouldWait() || DownloadQuit.shouldWait() }) { return .terminateCancel }
+        if MainActor.assumeIsolated({ LeaveQuit.shouldWait() }) { return .terminateCancel }
         let waiting = MainActor.assumeIsolated {
             Browsers.quitting = true
-            let imports = Browser.cancelAllFileImports()
-            let downloads = Shared.fetches.stopEverything()
-            return imports || downloads
+            return Browser.cancelAllFileImports()
         }
-        guard waiting, !terminationWaited else {
+        guard waiting else {
             terminationPending = false
             return .terminateNow
         }
@@ -65,11 +61,10 @@ final class Links: NSObject, NSApplicationDelegate {
                 // Five seconds at most: an import stuck on a slow disk
                 // doesn't keep Search from quitting.
                 let until = Date().addingTimeInterval(5)
-                while Browser.hasActiveFileImports || Shared.fetches.stopping, Date() < until {
+                while Browser.hasActiveFileImports, Date() < until {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 self.terminationPending = false
-                self.terminationWaited = true
                 sender.terminate(nil)
             }
         }
@@ -385,56 +380,5 @@ final class Links: NSObject, NSApplicationDelegate {
             }
         }
         group.notify(queue: .main) { done(worked) }
-    }
-}
-
-@MainActor
-enum DownloadQuit {
-    static let title = "Quit Broadway?"
-    private static var passed = false
-    private static var asking = false
-
-    static func sentence(_ downloads: Int) -> String? {
-        guard downloads > 0 else { return nil }
-        return "Quitting now " + (downloads == 1 ? "stops a download" : "stops \(downloads) downloads")
-    }
-
-    static func settle() {
-        passed = true
-    }
-
-    static func unsettle() {
-        passed = false
-    }
-
-    static func asks(_ fetches: Fetches) -> Bool {
-        guard !passed, fetches.stoppedByQuit > 0 else { return false }
-        return !Store.testing || Ask.testing != nil
-    }
-
-    static func shouldWait(_ fetches: Fetches = Shared.fetches, quit: @escaping () -> Void = { NSApp.terminate(nil) }) -> Bool {
-        if asking { return true }
-        guard asks(fetches), let sentence = sentence(fetches.stoppedByQuit) else { return false }
-        if let yes = Ask.rehearsed(title) {
-            passed = yes
-            return !yes
-        }
-        let alert = Ask.question(title, detail: sentence, confirm: "Quit", cancel: "Not Now", returnCancels: true)
-        let escape = Ask.escapeCancels(alert)
-        guard let window = Browsers.front?.window ?? Links.window else {
-            let yes = alert.runModal() == .alertFirstButtonReturn
-            if let escape { NSEvent.removeMonitor(escape) }
-            passed = yes
-            return !yes
-        }
-        asking = true
-        alert.beginSheetModal(for: window) { answer in
-            if let escape { NSEvent.removeMonitor(escape) }
-            asking = false
-            guard answer == .alertFirstButtonReturn else { return }
-            passed = true
-            quit()
-        }
-        return true
     }
 }
