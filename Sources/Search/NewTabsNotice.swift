@@ -95,7 +95,7 @@ final class NewTabsNoticeView {
             NoticeMotion.change(note)
         }
         note.label.text = text
-        note.setAccessibilityLabel(text)
+        note.setAccessibilityLabel(note.spokenWords)
         note.invalidateIntrinsicContentSize()
         note.needsLayout = true
     }

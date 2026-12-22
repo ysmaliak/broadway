@@ -2130,7 +2130,7 @@ final class Browser: NSObject {
         }
         clock.view = view
         hush = clock
-        if speak { self.speak(text) }
+        if speak { self.speak(announcedAction.map { "\(text), \($0)" } ?? text) }
     }
 
     /// For a change the screen already shows: VoiceOver hears it, and

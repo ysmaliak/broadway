@@ -285,6 +285,45 @@ struct NoticeTests {
         #expect(browser.announcedUndo == nil)
     }
 
+    @Test func voiceOverPressingTheNoticeRunsItsUndo() {
+        let browser = Browser(record: WindowRecord())
+        let view = AnnouncementView(browser: browser)
+        var undid = 0
+        watched { browser.announce("Closed 3 tabs", undo: { undid += 1 }) }
+        view.sync()
+
+        let pressed = view.note.accessibilityPerformPress()
+
+        #expect(pressed)
+        #expect(undid == 1)
+    }
+
+    @Test func voiceOverHearsTheActionANoticeOffers() {
+        let browser = Browser(record: WindowRecord())
+        let view = AnnouncementView(browser: browser)
+        watched { browser.announce("Closed 3 tabs", undo: {}) }
+        view.sync()
+        let stack = BarStack(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        stack.show([.init(view: view.note, kind: .action)])
+        stack.layoutSubtreeIfNeeded()
+
+        #expect(view.note.accessibilityLabel() == "Closed 3 tabs, Undo")
+        #expect(view.note.accessibilityRole() == .button)
+        #expect(view.note.label.text == "Closed 3 tabs")
+        browser.dismissAnnounced()
+    }
+
+    @Test func aNoticeWithNothingToPressIsReadAsText() {
+        let browser = Browser(record: WindowRecord())
+        let view = AnnouncementView(browser: browser)
+        watched { browser.announce("Copied") }
+        view.sync()
+
+        #expect(view.note.accessibilityLabel() == "Copied")
+        #expect(view.note.accessibilityRole() == .staticText)
+        browser.dismissAnnounced()
+    }
+
     @Test func aSavedFileLeavesWithoutASecondFinderButton() throws {
         let browser = Browser(record: WindowRecord())
         let view = AnnouncementView(browser: browser)

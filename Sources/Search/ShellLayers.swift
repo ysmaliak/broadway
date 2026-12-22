@@ -260,7 +260,7 @@ final class BarStack: KitFlippedView {
             let x = area.midX - size.width / 2
             if let shrinks = bar.view as? BarShrinks, let words = shrinks.barWords {
                 bar.view.toolTip = shrinks.cutsOwnWords || size.width < shrinks.intrinsicContentSize.width - 0.5 ? words : nil
-                bar.view.setAccessibilityLabel(words)
+                bar.view.setAccessibilityLabel((bar.view as? CapsuleNote)?.spokenWords ?? words)
             }
             let frame = kitSnap(CGRect(x: x, y: y, width: size.width, height: size.height))
             let was = bar.view.frame
@@ -321,6 +321,10 @@ final class CapsuleNote: KitFlippedView, BarShrinks {
 
     var leastWidth: CGFloat { 30 + trailingWidth }
     var barWords: String? { label.text }
+    var spokenWords: String {
+        guard shownTrailing, let trailing else { return label.text }
+        return "\(label.text), \(trailing.text)"
+    }
     var cutsOwnWords: Bool { ceil(label.measure(width: .greatestFiniteMagnitude).width) > Self.widest }
 
     override var intrinsicContentSize: NSSize {
@@ -352,6 +356,18 @@ final class CapsuleNote: KitFlippedView, BarShrinks {
     override func mouseUp(with event: NSEvent) {
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         onPress?()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onPress else { return false }
+        onPress()
+        return true
+    }
+}
+
+extension Browser {
+    var announcedAction: String? {
+        announcedUndo != nil ? "Undo" : announcedFile != nil ? "Show in Finder" : nil
     }
 }
 
@@ -386,8 +402,10 @@ final class AnnouncementView {
             NoticeMotion.change(note)
         }
         note.label.text = text
-        note.trailing?.text = browser.announcedUndo != nil ? "Undo" : browser.announcedFile != nil ? "Show in Finder" : ""
-        note.setAccessibilityLabel(note.label.text)
+        note.trailing?.text = browser.announcedAction ?? ""
+        let acts = browser.announcedAction != nil || browser.hints.showing == text
+        note.setAccessibilityRole(acts ? .button : .staticText)
+        note.setAccessibilityLabel(note.spokenWords)
         note.invalidateIntrinsicContentSize()
         note.needsLayout = true
     }
