@@ -34,9 +34,13 @@ class KitHoverView: NSView {
     }
 
     static var pointerStandIn: (window: NSWindow, point: NSPoint)?
+    static var pointerReads = 0
 
     static func pointer(in window: NSWindow) -> NSPoint {
-        if Store.testing, let standIn = pointerStandIn, standIn.window === window { return standIn.point }
+        if Store.testing {
+            pointerReads += 1
+            if let standIn = pointerStandIn, standIn.window === window { return standIn.point }
+        }
         return window.mouseLocationOutsideOfEventStream
     }
 
@@ -62,8 +66,19 @@ class KitHoverView: NSView {
         if inside != hovering { hovering = inside }
     }
 
+    func settleHover(at pointer: NSPoint, hushed above: Bool) {
+        guard window != nil, !inert else { return }
+        guard !above, !isHiddenOrHasHiddenAncestor else { return hovering = false }
+        let inside = pointerInside(pointer)
+        if inside != hovering { hovering = inside }
+    }
+
     private func pointerInside(_ window: NSWindow) -> Bool {
-        let point = convert(Self.pointer(in: window), from: nil)
+        pointerInside(Self.pointer(in: window))
+    }
+
+    private func pointerInside(_ pointer: NSPoint) -> Bool {
+        let point = convert(pointer, from: nil)
         return bounds.contains(point) && (!clipsHover || visibleRect.contains(point)) && !isHiddenOrHasHiddenAncestor
     }
 

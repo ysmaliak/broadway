@@ -877,12 +877,14 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     }
 
     private func settleHover(headings scrolled: Bool = false) {
-        guard preview == nil, carry == nil, !isHidden else { return }
-        for view in rows.values { view.settleHover() }
-        for view in pins.values { view.settleHover() }
+        guard preview == nil, carry == nil, !isHidden, let window else { return }
+        let pointer = KitHoverView.pointer(in: window)
+        let hushed = sequence(first: self as NSView, next: \.superview).contains { ($0 as? KitHoverHush)?.hushesHover == true }
+        for view in rows.values { view.settleHover(at: pointer, hushed: hushed) }
+        for view in pins.values { view.settleHover(at: pointer, hushed: hushed) }
         guard scrolled else { return }
-        for view in headings.values { view.settleHover() }
-        for view in tasks.values { view.settleHover() }
+        for view in headings.values { view.settleHover(at: pointer, hushed: hushed) }
+        for view in tasks.values { view.settleHover(at: pointer, hushed: hushed) }
     }
 
     private var waitingToShow = false
@@ -3030,6 +3032,13 @@ extension SidePageView {
         parent === listDocument ? rect : parent.convert(rect, to: listDocument)
     }
 
+    fileprivate func move(of parent: NSView) -> NSPoint? {
+        if parent === listDocument { return .zero }
+        guard parent.isFlipped == listDocument.isFlipped else { return nil }
+        let unit = parent.convert(NSRect(x: 0, y: 0, width: 1, height: 1), to: listDocument)
+        return abs(unit.width - 1) < 0.001 && abs(unit.height - 1) < 0.001 ? unit.origin : nil
+    }
+
     fileprivate var nearNow: ClosedRange<CGFloat> { sight(listScroll.contentView.bounds.minY, listViewportNow) }
 
     fileprivate func sightNow(screens: CGFloat) -> ClosedRange<CGFloat> {
@@ -3054,9 +3063,15 @@ extension SidePageView {
         guard recycles, !arranging, !plans.isEmpty else { return false }
         let middle = (sight.lowerBound + sight.upperBound) / 2
         var wanted: [(plan: SideRowPlan, away: CGFloat)] = []
+        var moves: [ObjectIdentifier: NSPoint] = [:]
+        var turned = Set<ObjectIdentifier>()
         for (id, plan) in plans where rows[id] == nil {
             guard let parent = plan.parent, parent.window != nil else { continue }
-            let rect = doc(plan.frame, in: parent)
+            let key = ObjectIdentifier(parent)
+            if moves[key] == nil, !turned.contains(key) {
+                if let shift = move(of: parent) { moves[key] = shift } else { turned.insert(key) }
+            }
+            let rect = moves[key].map { plan.frame.offsetBy(dx: $0.x, dy: $0.y) } ?? doc(plan.frame, in: parent)
             guard Self.meets(rect, sight) else { continue }
             wanted.append((plan, abs(rect.midY - middle)))
         }
@@ -4138,7 +4153,10 @@ extension SidePageView {
     }
 
     private func waitForQuiet() {
-        quietTimer?.invalidate()
+        if let quietTimer, quietTimer.isValid {
+            quietTimer.fireDate = Date(timeIntervalSinceNow: SelectedShortcut.quiet + 0.02)
+            return
+        }
         let made = Timer(timeInterval: SelectedShortcut.quiet + 0.02, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.quietTimer = nil

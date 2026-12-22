@@ -101,6 +101,64 @@ final class HiddenSideHoverTests {
         #expect(!row.hovering)
     }
 
+    @Test func afterAScrollOnlyTheRowUnderThePointerHovers() async throws {
+        let (window, spot, list) = try await longList()
+        let root = try #require(window.contentView)
+        let stride = try step(in: root)
+
+        scroll(list, by: stride)
+
+        let lit = rows(in: root, card: false).filter(\.hovering)
+        #expect(lit.count == 1)
+        #expect(lit.allSatisfy { $0.convert($0.bounds, to: root).contains(spot) }, "the lit row is the one now under the pointer")
+    }
+
+    @Test func aScrollTickReadsThePointerOnce() async throws {
+        let (window, _, list) = try await longList()
+        let root = try #require(window.contentView)
+        #expect(rows(in: root, card: false).count >= 8)
+
+        KitHoverView.pointerReads = 0
+        scroll(list, by: 2)
+
+        #expect(KitHoverView.pointerReads == 1)
+    }
+
+    private func longList() async throws -> (NSWindow, NSPoint, NSScrollView) {
+        let (browser, window) = try await scene()
+        for index in 4..<40 {
+            browser.newTab()
+            browser.tabs.last?.restore(url: URL(string: "https://example.com/garden-\(index)")!, title: "garden \(index)")
+        }
+        browser.select(browser.tabs[1])
+        try await settle(window)
+        let root = try #require(window.contentView)
+        let row = try #require(sorted(rows(in: root, card: false), in: root).dropFirst(5).first)
+        let list = try #require(row.enclosingScrollView)
+        let spot = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: root)
+        point(at: spot, in: window)
+        #expect(row.hovering)
+        return (window, spot, list)
+    }
+
+    private func sorted(_ rows: [TabRowView], in root: NSView) -> [TabRowView] {
+        rows.sorted { $0.convert($0.bounds, to: root).midY > $1.convert($1.bounds, to: root).midY }
+    }
+
+    private func step(in root: NSView) throws -> CGFloat {
+        let ordered = sorted(rows(in: root, card: false), in: root)
+        let first = try #require(ordered.dropFirst(5).first)
+        let second = try #require(ordered.dropFirst(6).first)
+        return abs(first.convert(first.bounds, to: root).midY - second.convert(second.bounds, to: root).midY)
+    }
+
+    private func scroll(_ list: NSScrollView, by distance: CGFloat) {
+        let clip = list.contentView
+        let target = NSRect(origin: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + distance), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(target).origin)
+        list.reflectScrolledClipView(clip)
+    }
+
     private func expectQuiet(at spot: NSPoint, in window: NSWindow, browser: Browser) async throws {
         let root = try #require(window.contentView)
         #expect(!hitsSidebar(at: spot, in: window), "a press at \(spot) goes to the page, not the hidden sidebar")
