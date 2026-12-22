@@ -38,4 +38,31 @@ struct ExtensionQuestionWordsTests {
         #expect(detail.contains("Duration: until you revoke it in Settings › Extensions or remove the extension."))
         #expect(detail.contains("Private windows stay off unless you allow them separately."))
     }
+
+    @Test func anUpdateThatWantsMoreAccessAsksToUpdateNotToAdd() {
+        let words = Extensions.words(for: .updating, name: "Notes", wants: ["Read and change your history"])
+
+        #expect(words.title == "Update “Notes”?")
+        #expect(words.yes == "Update")
+        #expect(words.no == "Keep Old Version")
+        #expect(words.detail.hasPrefix("The new version asks for more access than the one you have.\n\nScope:\nIt will be able to:\n• Read and change your history"))
+    }
+
+    @Test func aReloadThatWantsMoreAccessAsksToReload() {
+        let words = Extensions.words(for: .reloading, name: "Notes", wants: [])
+
+        #expect(words.title == "Reload “Notes”?")
+        #expect(words.yes == "Reload")
+        #expect(words.no == "Cancel")
+        #expect(words.detail.hasPrefix("The new version asks for more access than the one you have.\n\nScope:\nIt doesn't ask for anything special"))
+    }
+
+    @Test func aNewExtensionIsStillAskedAboutAsAnAddition() {
+        let words = Extensions.words(for: .adding, name: "Notes", wants: [])
+
+        #expect(words.title == "Add “Notes” to Broadway?")
+        #expect(words.yes == "Add Extension")
+        #expect(words.no == "Cancel")
+        #expect(words.detail.hasPrefix("Scope:\n"))
+    }
 }

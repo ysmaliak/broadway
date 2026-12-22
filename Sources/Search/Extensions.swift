@@ -823,8 +823,8 @@ final class Extensions: NSObject {
                 let permissions = Extensions.grants(found, in: resource)
                 wants = permissions
                 if !Set(permissions).isSubset(of: Set(original.permissions)) {
-                    let name = [found.displayName ?? original.name, found.version].compactMap { $0 }.joined(separator: " ")
-                    guard await ask(install: name, wants: Extensions.describe(found, in: resource), icon: found.icon(for: CGSize(width: 64, height: 64))) else {
+                    guard await ask(install: found.displayName ?? original.name, wants: Extensions.describe(found, in: resource),
+                                    icon: found.icon(for: CGSize(width: 64, height: 64)), as: .reloading) else {
                         browser?.announce("\(original.name) wasn't reloaded, because it asks for more than before", kind: .error)
                         return
                     }
@@ -1294,7 +1294,7 @@ final class Extensions: NSObject {
             // allowed when it was added or last asked about.
             let wants = Set(Extensions.grants(found, in: staged))
             if !wants.isSubset(of: Set(current.permissions)) {
-                guard await ask(install: "An update to \(item.name)", wants: Extensions.describe(found, in: staged), icon: found.icon(for: CGSize(width: 64, height: 64)), updating: true) else {
+                guard await ask(install: item.name, wants: Extensions.describe(found, in: staged), icon: found.icon(for: CGSize(width: 64, height: 64)), as: .updating) else {
                     return
                 }
             }
@@ -1557,13 +1557,33 @@ final class Extensions: NSObject {
         return abilities(names.sorted().map(sentence(for:)).filter { seen.insert($0).inserted })
     }
 
-    func ask(install name: String, wants: [String], icon: NSImage?, updating: Bool = false) async -> Bool {
+    enum Admission { case adding, updating, reloading }
+
+    struct AdmissionWords: Equatable {
+        var title: String
+        var detail: String
+        var yes: String
+        var no: String
+    }
+
+    static func words(for admission: Admission, name: String, wants: [String]) -> AdmissionWords {
         let scope = wants.isEmpty ? "It doesn't ask for anything special" : Extensions.abilities(wants)
-        return await ask(
-            "Add “\(name)” to Broadway?",
-            detail: "Scope:\n\(scope)\n\nIt applies across all browser spaces. Private windows stay off unless you allow them separately.\nDuration: it can use this access while enabled. Turn it off or remove it in Settings › Extensions.",
-            icon: icon, yes: "Add Extension", no: "Cancel", updating: updating
-        )
+        let rest = "Scope:\n\(scope)\n\nIt applies across all browser spaces. Private windows stay off unless you allow them separately.\nDuration: it can use this access while enabled. Turn it off or remove it in Settings › Extensions."
+        switch admission {
+        case .adding:
+            return AdmissionWords(title: "Add “\(name)” to Broadway?", detail: rest, yes: "Add Extension", no: "Cancel")
+        case .updating:
+            return AdmissionWords(title: "Update “\(name)”?", detail: "The new version asks for more access than the one you have.\n\n" + rest,
+                                  yes: "Update", no: "Keep Old Version")
+        case .reloading:
+            return AdmissionWords(title: "Reload “\(name)”?", detail: "The new version asks for more access than the one you have.\n\n" + rest,
+                                  yes: "Reload", no: "Cancel")
+        }
+    }
+
+    func ask(install name: String, wants: [String], icon: NSImage?, as admission: Admission = .adding) async -> Bool {
+        let words = Extensions.words(for: admission, name: name, wants: wants)
+        return await ask(words.title, detail: words.detail, icon: icon, yes: words.yes, no: words.no, updating: admission == .updating)
     }
 
     /// Recording the screen: asked once, naming the extension; the Mac's own

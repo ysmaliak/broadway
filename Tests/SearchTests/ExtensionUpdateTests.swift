@@ -11,7 +11,7 @@ struct ExtensionUpdateTests {
         let extensions = Extensions.shared
         #expect(extensions.answerForTests == nil)
         #expect(!NSApp.windows.contains { $0.isVisible && $0.canBecomeMain })
-        let deferred = await extensions.ask(install: "Synthetic update", wants: ["Read history"], icon: nil, updating: true)
+        let deferred = await extensions.ask(install: "Synthetic update", wants: ["Read history"], icon: nil, as: .updating)
         #expect(!deferred)
 
         let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 600, height: 400),
@@ -19,7 +19,7 @@ struct ExtensionUpdateTests {
         window.isReleasedWhenClosed = false
         window.orderBack(nil)
         defer { window.close() }
-        let retry = Task { await extensions.ask(install: "Synthetic update", wants: ["Read history"], icon: nil, updating: true) }
+        let retry = Task { await extensions.ask(install: "Synthetic update", wants: ["Read history"], icon: nil, as: .updating) }
         for _ in 0..<100 {
             if window.attachedSheet != nil { break }
             try await Task.sleep(for: .milliseconds(20))
@@ -29,8 +29,8 @@ struct ExtensionUpdateTests {
             (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons(in: $0) }
         }
         let controls = buttons(in: try #require(sheet.contentView))
-        let cancel = try #require(controls.first { $0.title == "Cancel" })
-        let confirm = try #require(controls.first { $0.title == "Add Extension" })
+        let cancel = try #require(controls.first { $0.title == "Keep Old Version" })
+        let confirm = try #require(controls.first { $0.title == "Update" })
         #expect(sheet.defaultButtonCell === cancel.cell, "Return must cancel the update")
         #expect(confirm.keyEquivalent == "")
         cancel.performClick(nil)
