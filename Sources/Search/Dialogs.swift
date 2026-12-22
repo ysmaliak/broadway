@@ -492,6 +492,7 @@ extension Browser {
     /// one thing worth offering, is what the failure view is for.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         cancelCapture(for: webView)
+        if floatingTab?.built === webView, CallFloat.shared.owner !== self { land(covering: false) }
         guard let tab = tab(for: webView) else {
             if let peek = peekTab, peek.built === webView {
                 if !peek.endedOnPurpose(webView), !peek.isBlank { peek.recoverFromCrash() }
