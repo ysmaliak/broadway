@@ -404,8 +404,8 @@ enum Browsers {
         if Front.shared.browser === browser {
             Front.shared.set(all.last { $0.isOpen && !$0.keepsNothing } ?? all.last { $0.isOpen && !$0.isPopup } ?? all.last { !$0.keepsNothing })
         }
-        if browser.inScene { SceneSlot.shared.refresh() }
         if owned, let heir = all.first(where: { !$0.keepsNothing }) { heir.takeFiles() }
+        if browser.inScene { SceneSlot.shared.refresh() }
         if wasPrimary, let next = primary { next.becomePrimary() }
         save(now: true)
     }
