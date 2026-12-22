@@ -24,7 +24,8 @@ extension Builtins {
                 A page with changes not saved asks the person first, as when they quit Broadway themselves. A hidden Broadway quits at once.
                 --force  quit without that question
                 """,
-                examples: ["broadway quit", "broadway quit --force"]) { context, words in
+                examples: ["broadway quit", "broadway quit --force"],
+                options: [("--force", "quit without asking about a page with changes not saved")]) { context, words in
             let unknown = words.filter { $0 != "--force" }
             if let first = unknown.first { throw Failure.usage("quit doesn't take \(first)") }
             guard context.place.connect() != nil else {
@@ -43,7 +44,8 @@ extension Builtins {
                 --allow-sleep  let this Mac sleep as usual
                 --stop         quit a served Broadway, and leave one that nobody serves open
                 """,
-                examples: ["broadway serve", "broadway serve --no-person", "broadway serve --stop"]) { context, words in
+                examples: ["broadway serve", "broadway serve --no-person", "broadway serve --stop"],
+                options: [("--no-person", "nobody is there: what needs a person fails at once"), ("--allow-sleep", "let this Mac sleep as usual"), ("--stop", "quit a served Broadway")]) { context, words in
             if let first = words.first(where: { $0 != "--stop" && $0 != "--no-person" && $0 != KeepAwake.flag }) { throw Failure.usage("serve doesn't take \(first)") }
             if words.contains("--stop") {
                 guard let asked = context.place.connect() else {
@@ -82,7 +84,8 @@ extension Builtins {
                 --any-address       allow any other address
                 --allow-sleep       let this Mac sleep as usual while it listens
                 """,
-                examples: ["broadway mcp", "broadway mcp --listen", "broadway mcp --listen 127.0.0.1:2929"]) { context, words in
+                examples: ["broadway mcp", "broadway mcp --listen", "broadway mcp --listen 127.0.0.1:2929"],
+                options: [("--listen", "serve MCP over HTTP at HOST:PORT"), ("--any-address", "allow any other address"), ("--allow-sleep", "let this Mac sleep as usual while it listens")]) { context, words in
             if words.contains(where: { $0 == "--listen" || $0.hasPrefix("--listen=") }) { return try Listener.run(words, context: context) }
             return try MCPRelay.run(words, context: context)
         },

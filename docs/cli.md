@@ -241,7 +241,7 @@ Broadway no longer runs tasks itself. `broadway task`, a bare sentence such as `
 | `agents listen on\|off\|status`, `agents token create\|list\|revoke` | run `mcp --listen` from login, and the bots' tokens. Both work without Broadway running |
 | `setup`, `remove`, `doctor` | install, remove and check the command, completions and skills, for Claude Code, Codex, Cursor, opencode and Gemini CLI. `doctor --calls` prints how often each agent command was called and failed, by error code, counted on this Mac only. It keeps no addresses, page text or arguments, and clearing history, sign-ins or the cache empties it |
 | `watch [--only LIST] [--count N] [--seconds S]` | one line for each thing that happens to tabs, spaces, downloads or approvals, until stopped |
-| `completions fish\|zsh\|bash` | print a completion script |
+| `completions fish\|zsh\|bash` | print a completion script. Tab completes commands, verbs, options, tab ids after `--tab`, spaces and settings, and file paths where a file is wanted, such as after `-o` |
 
 Broadway started by a command opens hidden, with no window and no focus. A hidden Broadway that nobody serves quits after half an hour idle.
 

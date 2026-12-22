@@ -645,7 +645,8 @@ extension Builtins {
     static let setupCommands: [Builtin] = [
         Builtin(name: "setup", usage: "broadway setup [command] [completions] [claude] [codex] [cursor] [opencode] [gemini] [--refresh]", summary: "Put broadway on your PATH, with completions and agent skills", group: "Setup",
                 details: "Links ~/.local/bin/broadway to this app's copy, writes fish, bash and zsh completions, and installs a skill for Claude Code and Codex where they are present, and for Cursor, opencode and Gemini CLI in their own skills folders when their folders are there. Cursor gets no copy of its own when it already reads broadway's skill in ~/.claude/skills or ~/.codex/skills. The skill is short and sends agents to broadway guide. It also adds a Stop and a SessionEnd hook, in ~/.claude/settings.json and ~/.codex/hooks.json, that run broadway agents idle --hook so the agent's card reads finished when its turn ends, and its session ends and its tabs close when the agent's own session ends. It adds only its own entries and keeps the rest of each file as it was. It leaves files that aren't its own alone. broadway remove undoes it. Broadway runs this by itself when agents are turned on, and again for an agent it finds for the first time. When nothing is at ~/.local/bin/broadway, the run when agents are turned on also links the command there, unless Broadway is running from its disk image or a download folder. It never moves or replaces what is already there.\n--refresh  only rewrite skills broadway wrote that are older than this Broadway, and bring broadway's own hook entries up to date where they are already there. It creates no skill and adds no hook. Broadway runs it at each launch.",
-                examples: ["broadway setup", "broadway setup completions", "broadway setup claude codex --refresh"]) { context, words in
+                examples: ["broadway setup", "broadway setup completions", "broadway setup claude codex --refresh"],
+                options: [("--refresh", "only bring broadway's own skills and hooks up to date")]) { context, words in
             let refreshing = words.contains("--refresh")
             let parts = try wanted(words.filter { $0 != "--refresh" }, verb: "setup")
             let paths = Setup.Paths(home: context.home)
@@ -658,7 +659,8 @@ extension Builtins {
         },
         Builtin(name: "doctor", usage: "broadway doctor [--calls] [failures [COUNT]]", summary: "Check each piece of the setup and say what is wrong", group: "Setup",
                 details: "It never starts Broadway. Exits 1 if something broadway can't work without is wrong.\nfailures  print the last steps of failed page loads and downloads that Broadway kept on this Mac, newest last, 100 unless COUNT says otherwise. The log keeps up to 500 lines with no addresses, file names or paths in them, and clearing history, sign-ins or the cache empties it.\n--calls  print how often each agent command was called and how often it failed, by error code, counted on this Mac. It keeps no addresses, page text or arguments, and clearing history, sign-ins or the cache empties it.",
-                examples: ["broadway doctor", "broadway doctor --json", "broadway doctor --calls", "broadway doctor failures", "broadway doctor failures 20"]) { context, words in
+                examples: ["broadway doctor", "broadway doctor --json", "broadway doctor --calls", "broadway doctor failures", "broadway doctor failures 20"],
+                options: [("--calls", "how often each command was called and how it failed"), ("failures", "the last steps of failed page loads and downloads")]) { context, words in
             if let first = words.first, ["--calls", "--failures"].contains(first) {
                 if let extra = words.dropFirst().first { throw Failure.usage("doctor --calls doesn't take \(extra)", hint: "broadway doctor --calls --json") }
                 return calls(context)

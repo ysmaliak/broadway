@@ -3,7 +3,18 @@ import Foundation
 enum Completions {
     static let fish = """
     # broadway completions, written by broadway setup
-    complete -c broadway -f -a '(broadway __complete (commandline -opc)[2..-1] -- (commandline -ct))'
+    function __broadway_complete
+        set -l current (commandline -ct)
+        set -l found (broadway __complete +files (commandline -opc)[2..-1] -- $current 2>/dev/null)
+        if test "$found[1]" = +files
+            __fish_complete_path $current
+            return
+        end
+        for line in $found
+            echo $line
+        end
+    end
+    complete -c broadway -f -a '(__broadway_complete)'
 
     """
 
@@ -12,7 +23,11 @@ enum Completions {
     _broadway() {
       local line
       local -a items
-      for line in ${(f)"$(broadway __complete ${words[2,CURRENT-1]} -- ${words[CURRENT]} 2>/dev/null)"}; do
+      for line in ${(f)"$(broadway __complete +files ${words[2,CURRENT-1]} -- ${words[CURRENT]} 2>/dev/null)"}; do
+        if [[ $line == "+files" ]]; then
+          _files
+          return
+        fi
         items+=("${${line%%$'\\t'*}//:/\\\\:}:${line#*$'\\t'}")
       done
       _describe 'broadway' items
@@ -55,6 +70,7 @@ enum Completions {
             if first == "completions" { found = [("fish", ""), ("zsh", ""), ("bash", "")] }
             if first == "watch" { found = [("--only", "any of \(Watch.kinds.joined(separator: ","))"), ("--count", "stop after this many"), ("--seconds", "stop after this long")] }
             if ["setup", "remove"].contains(first) { found = Setup.parts.map { ($0, "") } }
+            if let builtin = Builtins.find(first) { found += builtin.options }
         } else {
             found = commands(catalog)
         }
@@ -83,7 +99,44 @@ enum Completions {
         let named = Set(command.positional.map(\.name))
         var found = command.listed.filter { !named.contains($0.name) }.map { ("--\($0.name)", $0.description) }
         if command.tabbed { found.append(("--tab", "the tab to work in")) }
+        if let offered = actions[verb.fullName], typed.dropFirst(2).allSatisfy({ $0.hasPrefix("-") }) { found = offered + found }
         return found
+    }
+
+    static let actions: [String: [(String, String)]] = [
+        "agents token": [("create", "make a bot's token"), ("list", "the bots that have a token"), ("revoke", "stop a bot's token")],
+        "agents listen": [("on", "listen from login"), ("off", "stop listening from login"), ("status", "where it listens and how a client connects")],
+    ]
+
+    static let valued: Set<String> = ["--tab", "-o", "--output", "--out", "--timeout", "--world", "--socket"]
+    static let fileFlags: Set<String> = ["-o", "--output", "--out", "--secret-file", "--socket"]
+    static let filesMark = "+files"
+
+    static func separator(_ words: [String]) -> Int? {
+        if words.count >= 2, words[words.count - 2] == "--" { return words.count - 2 }
+        return words.last == "--" ? words.count - 1 : nil
+    }
+
+    static func split(_ arguments: [String], environment: [String: String]) -> (Globals, [String]) {
+        let cut = separator(arguments) ?? arguments.count
+        var head = Array(arguments[..<cut])
+        let open = head.last.flatMap { valued.contains($0) ? $0 : nil }
+        if open != nil { head.removeLast() }
+        var read = (try? Globals.extract(head, environment: environment)) ?? (Globals(), head)
+        read.0.help = false
+        read.0.version = false
+        return (read.0, read.1 + (open.map { [$0] } ?? []) + Array(arguments[cut...]))
+    }
+
+    static func wantsFile(_ typed: [String], current: String) -> Bool {
+        if let last = typed.last, fileFlags.contains(last) { return true }
+        guard let first = typed.first, !current.hasPrefix("-"), typed.last?.hasPrefix("-") != true else { return false }
+        switch first {
+        case "run": return true
+        case "upload": return typed.count > 1
+        case "skills": return typed.count == 2 && typed[1] == "new"
+        default: return false
+        }
     }
 
     static let dynamic: [String: String] = ["space": "space", "tab": "tab", "setting": "setting", "shortcut": "shortcut", "folder": "folder"]
@@ -120,9 +173,12 @@ enum Completions {
     }
 
     static func found(_ words: [String], context: Context) -> [(String, String)] {
-        let split = words.firstIndex(of: "--") ?? words.count
+        let marks = words.first == filesMark
+        let words = Array(words.dropFirst(marks ? 1 : 0))
+        let split = separator(words) ?? words.count
         let current = split + 1 < words.count ? words[split + 1] : ""
         let typed = Array(words[..<split])
+        if wantsFile(typed, current: current) { return marks ? [(filesMark, "")] : [] }
         var found = candidates(typed, current: current, catalog: needsCatalog(typed) ? context.catalog(within: 0.25) : Catalog(nil))
         if let kind = wants(typed) { found = values(kind, context: context).filter { $0.0.hasPrefix(current) } + found }
         return found

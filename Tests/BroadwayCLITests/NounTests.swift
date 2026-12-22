@@ -195,6 +195,77 @@ struct NounTests {
         #expect(flags == ["--space"])
     }
 
+    @Test func aValueFlagBeforeTheSeparatorKeepsItsPlaceSoItsValuesAreAskedFor() {
+        let (globals, words) = Completions.split(["__complete", "snapshot", "--tab", "--", ""], environment: [:])
+        let typed = Array(words.dropFirst().prefix { $0 != "--" })
+
+        #expect(words == ["__complete", "snapshot", "--tab", "--", ""])
+        #expect(globals.tab == nil)
+        #expect(Completions.wants(typed) == "tab")
+    }
+
+    @Test func globalOptionsEarlierInTheLineStillComeOutOfACompletion() {
+        let (globals, words) = Completions.split(["__complete", "--world", "probe", "tabs", "--help", "--", "mo"], environment: [:])
+
+        #expect(globals.world == "probe")
+        #expect(!globals.help)
+        #expect(words == ["__complete", "tabs", "--", "mo"])
+    }
+
+    @Test func theSeparatorIsTheLastOneAndTheWordAfterItMayBeTwoDashes() {
+        #expect(Completions.separator(["serve", "--", "--"]) == 1)
+        #expect(Completions.separator(["type", "@e1", "--", "--json", "--", ""]) == 4)
+        #expect(Completions.separator(["tabs", "--"]) == 1)
+        #expect(Completions.separator(["tabs"]) == nil)
+    }
+
+    @Test func builtInCommandsOfferTheirOptions() {
+        func offered(_ name: String) -> [String] { Completions.candidates([name], current: "--", catalog: Catalog(nil)).map(\.0) }
+
+        #expect(offered("serve").contains("--stop"))
+        #expect(offered("serve").contains("--no-person"))
+        #expect(offered("quit").contains("--force"))
+        #expect(offered("mcp").contains("--listen"))
+        #expect(offered("doctor").contains("--calls"))
+        #expect(offered("setup").contains("--refresh"))
+        #expect(!offered("remove").contains("--refresh"))
+    }
+
+    @Test func theLocalAgentsVerbsOfferTheirActionsUntilOneIsGiven() {
+        let token = Completions.candidates(["agents", "token"], current: "", catalog: Catalog(nil)).map(\.0)
+        let listen = Completions.candidates(["agents", "listen"], current: "o", catalog: Catalog(nil)).map(\.0)
+        let after = Completions.candidates(["agents", "token", "create"], current: "", catalog: Catalog(nil)).map(\.0)
+
+        #expect(Array(token.prefix(3)) == ["create", "list", "revoke"])
+        #expect(listen == ["on", "off"])
+        #expect(!after.contains("create"))
+        #expect(after.contains("--out"))
+    }
+
+    @Test func aFileIsWantedAfterAnOutputFlagAScriptAnUploadsTargetAndANewSkill() {
+        #expect(Completions.wantsFile(["shot", "-o"], current: ""))
+        #expect(Completions.wantsFile(["type", "Password", "--secret-file"], current: "~/"))
+        #expect(Completions.wantsFile(["run"], current: "steps"))
+        #expect(Completions.wantsFile(["upload", "@e3"], current: ""))
+        #expect(Completions.wantsFile(["skills", "new"], current: ""))
+        #expect(!Completions.wantsFile(["upload"], current: ""))
+        #expect(!Completions.wantsFile(["run"], current: "--t"))
+        #expect(!Completions.wantsFile(["tabs", "move"], current: ""))
+    }
+
+    @Test func aWantedFileIsSaidOnlyToAScriptThatAsksAndTheOthersGetNothing() throws {
+        let (globals, _) = try Globals.extract([], environment: [:])
+        let place = Place(socket: "/nonexistent/broadway.sock", wakes: false, world: nil, bundle: nil, named: false)
+        let context = Context(globals: globals, console: Console(json: true, quiet: true, noColor: true, environment: [:]), place: place, environment: [:], binary: "/nonexistent/broadway")
+
+        #expect(Completions.found(["+files", "shot", "-o", "--", ""], context: context).map(\.0) == ["+files"])
+        #expect(Completions.found(["shot", "-o", "--", ""], context: context).isEmpty)
+        #expect(Completions.found(["+files", "tabs", "--", "mo"], context: context).map(\.0) == ["move"])
+        #expect(Completions.fish.contains("__complete +files"))
+        #expect(Completions.zsh.contains("__complete +files"))
+        #expect(!Completions.bash.contains("+files"))
+    }
+
     @Test func completionsHideWhatOnlyThePersonCanDo() {
         #expect(!Completions.candidates(["shields"], current: "", catalog: Catalog(nil)).map(\.0).contains("off"))
     }

@@ -146,6 +146,7 @@ struct Builtin {
     var details: String = ""
     var examples: [String] = []
     var hidden = false
+    var options: [(String, String)] = []
     var run: (Context, [String]) throws -> Exit
 }
 
@@ -185,7 +186,7 @@ public enum BroadwayCommand {
         let globals: Globals
         let words: [String]
         do {
-            (globals, words) = try Globals.extract(arguments, environment: environment)
+            (globals, words) = arguments.first == "__complete" ? Completions.split(arguments, environment: environment) : try Globals.extract(arguments, environment: environment)
             console = Console(json: globals.json, quiet: globals.quiet, noColor: globals.noColor, environment: environment)
         } catch {
             let failure = error as? Failure ?? Failure.usage("\(error)")
