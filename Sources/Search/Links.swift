@@ -77,6 +77,7 @@ final class Links: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             Shared.history.flush()
             AgentTally.shared.close()
+            SpaceLookEditorView.saveBeforeQuit()
         }
         // Every window, and windows.json (see Windows.swift).
         Browsers.flush()

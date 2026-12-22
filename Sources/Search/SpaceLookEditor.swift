@@ -414,9 +414,17 @@ final class SpaceLookEditorView: NSView {
         save()
     }
 
+    static weak var waitingToSave: SpaceLookEditorView?
+
+    static func saveBeforeQuit() {
+        guard let editor = waitingToSave, editor.unsaved != nil else { return }
+        editor.save()
+    }
+
     private func save() {
         unsaved?.cancel()
         unsaved = nil
+        if Self.waitingToSave === self { Self.waitingToSave = nil }
         savedAt = CACurrentMediaTime()
         saves += 1
         browser.setSpaceLook(browser.space.id, to: look, lasting: true)
@@ -426,6 +434,7 @@ final class SpaceLookEditorView: NSView {
         unsaved?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.save() }
         unsaved = work
+        Self.waitingToSave = self
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.savePause, execute: work)
     }
 

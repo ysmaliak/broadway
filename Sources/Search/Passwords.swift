@@ -669,6 +669,10 @@ final class PasswordsQuick: NSButton {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func fire() { press?() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        alphaValue == 0 ? nil : super.hitTest(point)
+    }
 }
 
 final class PagePill: KitBroadwayButton {}

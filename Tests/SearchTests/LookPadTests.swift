@@ -156,6 +156,20 @@ final class LookPadTests {
         #expect(editor.saves == 1)
     }
 
+    @Test func aLookStillWaitingToBeSavedIsSavedBeforeQuit() throws {
+        let (editor, window, _) = editorInAWindow()
+        defer { window.close() }
+        let well = try #require(editor.kitSubviews(of: NSColorWell.self).first)
+        drag(well, ticks: 3)
+        let before = editor.saves
+
+        SpaceLookEditorView.saveBeforeQuit()
+        SpaceLookEditorView.saveBeforeQuit()
+
+        #expect(before == 0)
+        #expect(editor.saves == 1)
+    }
+
     @Test func heldArrowKeysOnThePadSaveTheLookOnceAtTheEnd() async throws {
         let (editor, window, _) = editorInAWindow()
         let pad = try #require(editor.kitSubviews(of: LookPadView.self).first)
