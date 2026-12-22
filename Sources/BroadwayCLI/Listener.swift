@@ -236,16 +236,14 @@ final class Listener {
             _ = refuse(connection, 403, "That origin may not call Broadway")
             return nil
         }
+        if let token = Self.bearer(request.header("authorization")), let bot = book.bot(for: token) { return bot }
         if throttle.blocked(connection.peer) {
             _ = refuse(connection, 429, "Too many tries without a good token", [("Retry-After", String(Int(throttle.window)))])
             return nil
         }
-        guard let token = Self.bearer(request.header("authorization")), let bot = book.bot(for: token) else {
-            throttle.failed(connection.peer)
-            _ = refuse(connection, 401, "Broadway needs a bot's token", [("WWW-Authenticate", "Bearer realm=\"broadway\"")])
-            return nil
-        }
-        return bot
+        throttle.failed(connection.peer)
+        _ = refuse(connection, 401, "Broadway needs a bot's token", [("WWW-Authenticate", "Bearer realm=\"broadway\"")])
+        return nil
     }
 
     func handle(_ request: HTTPRequest, bot: AgentToken, on connection: HTTPConnection) -> Bool {

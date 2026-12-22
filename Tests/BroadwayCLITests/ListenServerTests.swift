@@ -87,6 +87,21 @@ final class ListenServerTests {
         #expect(statuses.last == 429)
     }
 
+    @Test func aBotWithAGoodTokenIsServedWhileItsAddressIsThrottled() throws {
+        let token = try world.tokens.create("Courier")
+        let stranger = try world.caller()
+        var statuses: [Int] = []
+        for _ in 0..<11 {
+            stranger.send("POST", token: AgentTokens.make(), body: ListenWorld.initialize)
+            statuses.append(stranger.reply()?.status ?? 0)
+        }
+
+        let session = world.open(try world.caller(), token: token)
+
+        #expect(statuses.last == 429)
+        #expect(session != nil)
+    }
+
     @Test func initializeOpensASessionThatDeclaresTheBot() throws {
         let token = try world.tokens.create("Courier")
         let caller = try world.caller()
