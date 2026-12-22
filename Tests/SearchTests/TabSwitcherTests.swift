@@ -34,15 +34,19 @@ struct TabSwitcherTests {
     }
 
     @Test func aCardKeyIsTheSwitchersOwnModifierWithTheLetter() throws {
-        #expect(TabSwitcher.Action(try pressW(.option), hold: .option) == .close)
-        #expect(TabSwitcher.Action(try pressW(.control), hold: .control) == .close)
-        #expect(TabSwitcher.Action(try pressW([.command, .option]), hold: [.command, .option]) == .close)
+        let option = try pressW(.option), control = try pressW(.control), both = try pressW([.command, .option])
+
+        #expect(TabSwitcher.Action(option, hold: .option) == .close)
+        #expect(TabSwitcher.Action(control, hold: .control) == .close)
+        #expect(TabSwitcher.Action(both, hold: [.command, .option]) == .close)
     }
 
     @Test func aLetterWithAnotherModifierThanTheSwitchersIsNoCardKey() throws {
-        #expect(TabSwitcher.Action(try pressW(.control), hold: .option) == nil)
-        #expect(TabSwitcher.Action(try pressW([.control, .shift]), hold: .control) == nil)
-        #expect(TabSwitcher.Action(try pressW([.control, .option]), hold: .option) == nil)
+        let control = try pressW(.control), shifted = try pressW([.control, .shift]), both = try pressW([.control, .option])
+
+        #expect(TabSwitcher.Action(control, hold: .option) == nil)
+        #expect(TabSwitcher.Action(shifted, hold: .control) == nil)
+        #expect(TabSwitcher.Action(both, hold: .option) == nil)
     }
 
     @Test func theLegendsModifierFollowsTheSwitchersKey() {
