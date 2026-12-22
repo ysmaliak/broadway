@@ -41,12 +41,23 @@ extension Builtins {
                 Stays in the foreground, so it suits a LaunchAgent. While it runs, Broadway doesn't quit after half an hour idle, and this Mac doesn't go to sleep on its own.
                 --no-person    nobody is there: what needs a person fails at once
                 --allow-sleep  let this Mac sleep as usual
-                --stop         quit a served Broadway
+                --stop         quit a served Broadway, and leave one that nobody serves open
                 """,
                 examples: ["broadway serve", "broadway serve --no-person", "broadway serve --stop"]) { context, words in
             if let first = words.first(where: { $0 != "--stop" && $0 != "--no-person" && $0 != KeepAwake.flag }) { throw Failure.usage("serve doesn't take \(first)") }
             if words.contains("--stop") {
-                guard context.place.connect() != nil else { return .done }
+                guard let asked = context.place.connect() else {
+                    context.console.success("serve", ["quit": false, "running": false])
+                    return .done
+                }
+                guard asked.send(["op": "status"]), let found = asked.object() else { throw Failure("not_running", "Broadway went away") }
+                Darwin.close(asked.fd)
+                if let failure = Context.failure(found) { throw failure }
+                guard found["serving"] as? Bool == true else {
+                    if !context.console.json { context.console.line("Broadway isn't being served") }
+                    context.console.success("serve", ["quit": false, "running": true, "serving": false])
+                    return .done
+                }
                 let data = try context.ask(["op": "quit", "force": true])
                 context.console.success("serve", data)
                 return .done

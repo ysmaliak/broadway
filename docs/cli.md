@@ -235,7 +235,7 @@ Broadway no longer runs tasks itself. `broadway task`, a bare sentence such as `
 | --- | --- |
 | `status` | whether Broadway is running, and what it is doing. Never starts it |
 | `quit [--force]` | quit. A page with changes not saved asks the person first, as when they quit Broadway themselves, and the answer then says `asking` and that Broadway quits if they choose Leave. `--force` quits without that question, and a hidden Broadway quits at once. From another machine it is refused with `person_only` while Broadway is open on the person's screen. A quit an agent's session asked for is one line in the action log |
-| `serve [--no-person] [--allow-sleep]`, `serve --stop` | keep a hidden Broadway open for agents, in the foreground, which suits a LaunchAgent. While it runs, the Mac doesn't go to sleep on its own unless `--allow-sleep` |
+| `serve [--no-person] [--allow-sleep]`, `serve --stop` | keep a hidden Broadway open for agents, in the foreground, which suits a LaunchAgent. While it runs, the Mac doesn't go to sleep on its own unless `--allow-sleep`. `serve --stop` quits a Broadway that is being served, and leaves one that nobody serves open with `serving` false in the answer |
 | `mcp` | the browser as an MCP server on stdio |
 | `mcp --listen [HOST:PORT] [--any-address] [--allow-sleep]` | the browser as an MCP server over HTTP for bots on other machines, on the tailnet, port 2929. See [remote.md](remote.md) |
 | `agents listen on\|off\|status`, `agents token create\|list\|revoke` | run `mcp --listen` from login, and the bots' tokens. Both work without Broadway running |

@@ -1,6 +1,65 @@
+import Darwin
 import Foundation
 import Testing
 @testable import BroadwayCLI
+
+private final class StatusPeer {
+    let path: String
+    private let serving: Bool
+    private var fd: Int32 = -1
+    private let lock = NSLock()
+    private var heard: [String] = []
+
+    init(path: String, serving: Bool) {
+        self.path = path
+        self.serving = serving
+    }
+
+    var ops: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return heard
+    }
+
+    func start() {
+        fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        _ = UnixAddress.call(fd, path) { Darwin.bind($0, $1, $2) }
+        listen(fd, 8)
+        let server = fd
+        Thread { [self] in
+            while true {
+                let client = accept(server, nil, nil)
+                if client < 0 { return }
+                Thread { self.serve(client) }.start()
+            }
+        }.start()
+    }
+
+    func stop() {
+        shutdown(fd, SHUT_RDWR)
+        close(fd)
+        unlink(path)
+    }
+
+    private func serve(_ client: Int32) {
+        defer { close(client) }
+        var buffer = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while !buffer.contains(0x0A) {
+            let count = read(client, &chunk, chunk.count)
+            if count <= 0 { return }
+            buffer.append(contentsOf: chunk[0..<count])
+        }
+        guard let object = (try? JSONSerialization.jsonObject(with: buffer)) as? [String: Any], let op = object["op"] as? String else { return }
+        lock.lock()
+        heard.append(op)
+        lock.unlock()
+        let reply: [String: Any] = op == "quit" ? ["ok": true, "data": ["quit": true]] : ["ok": true, "version": "1", "serving": serving]
+        guard var data = try? JSONSerialization.data(withJSONObject: reply) else { return }
+        data.append(0x0A)
+        data.withUnsafeBytes { _ = write(client, $0.baseAddress, $0.count) }
+    }
+}
 
 @Suite(.timeLimit(.minutes(5)))
 struct EdgeCommandTests {
@@ -55,5 +114,34 @@ struct EdgeCommandTests {
         #expect(!doctor.details.contains("--failures"))
         #expect(doctor.examples.contains("broadway doctor --calls"))
         #expect(!doctor.examples.contains("broadway doctor --failures"))
+    }
+
+    private func stopping(serving: Bool) throws -> [String] {
+        let folder = "/tmp/bw-" + UUID().uuidString.prefix(8).lowercased()
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let peer = StatusPeer(path: folder + "/broadway.sock", serving: serving)
+        peer.start()
+        defer { peer.stop() }
+        let serve = try #require(Builtins.find("serve"))
+
+        let ended = try serve.run(try context(["serve", "--stop"], socket: peer.path), ["--stop"])
+
+        #expect(ended == .done)
+        return peer.ops
+    }
+
+    @Test func serveStopLeavesABroadwayThatNobodyServesRunning() throws {
+        #expect(try stopping(serving: false) == ["status"])
+    }
+
+    @Test func serveStopQuitsABroadwayThatIsBeingServed() throws {
+        #expect(try stopping(serving: true) == ["status", "quit"])
+    }
+
+    @Test func serveStopWithNoBroadwayRunningIsDone() throws {
+        let serve = try #require(Builtins.find("serve"))
+
+        #expect(try serve.run(try context(["serve", "--stop"]), ["--stop"]) == .done)
     }
 }
