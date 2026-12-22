@@ -90,6 +90,41 @@ struct ScreenPermissionTests {
         #expect(Store.settings.object(forKey: "capture.https://screen.example|1") == nil)
     }
 
+    @Test func aLocalNetworkQuestionDroppedInAPrivateTabIsNotKeptAsARefusal() async throws {
+        let (browser, tab, _) = try await fixture(shy: true)
+        defer { browser.closeAll() }
+        let page = try #require(URL(string: "https://screen.example/"))
+        let site = try #require(LocalNetwork.origin(page))
+        var replies: [Bool] = []
+
+        browser.askLocalNetwork(from: tab.web, tab: tab, page: page, target: URL(string: "http://192.0.2.10/")!) { replies.append($0) }
+        try await until { browser.asking != nil || !replies.isEmpty }
+        let asked = browser.asking?.wants
+        browser.cancelCapture()
+
+        #expect(asked == LocalNetwork.kind)
+        #expect(replies == [false])
+        #expect(LocalNetworkGuard.shared.answer(for: site, tab: tab.id, shy: true) == nil)
+    }
+
+    @Test(arguments: ["no", "once", "always"])
+    func aLocalNetworkAnswerInAPrivateTabIsKeptForTheTab(choice: String) async throws {
+        let (browser, tab, _) = try await fixture(shy: true)
+        defer { browser.closeAll() }
+        let page = try #require(URL(string: "https://screen.example/"))
+        let site = try #require(LocalNetwork.origin(page))
+        var replies: [Bool] = []
+
+        browser.askLocalNetwork(from: tab.web, tab: tab, page: page, target: URL(string: "http://192.0.2.10/")!) { replies.append($0) }
+        try await until { browser.asking != nil || !replies.isEmpty }
+        try await Task.sleep(nanoseconds: 550_000_000)
+        if choice == "no" { browser.denyCapture() } else if choice == "once" { browser.allowCaptureOnce() } else { browser.allowCapture() }
+
+        #expect(replies == [choice != "no"])
+        #expect(LocalNetworkGuard.shared.answer(for: site, tab: tab.id, shy: true) == (choice != "no"))
+        #expect(Store.settings.object(forKey: LocalNetwork.key(site)) == nil)
+    }
+
     @Test func aNewTabGetsItsOwnCaptureRequestAfterTheOldOneIsCanceled() async throws {
         let (browser, tab, frame) = try await fixture()
         defer { browser.closeAll() }

@@ -1723,6 +1723,7 @@ final class Browser: NSObject {
 
     private(set) var asking: CaptureAsk?
     @ObservationIgnored private var decide: ((WKPermissionDecision) -> Void)?
+    @ObservationIgnored private var rememberPrivately: ((Bool) -> Void)?
     /// WebKit's screen-sharing answers: deny (0), screen (1), window (2).
     @ObservationIgnored private var decideDisplay: ((Int) -> Void)?
     @ObservationIgnored private weak var displayTab: Tab?
@@ -2586,6 +2587,7 @@ extension Browser {
         cancelDisplay()
         let pending = decide
         decide = nil
+        rememberPrivately = nil
         askedAbout = []
         captureTab = nil
         captureWebView = nil
@@ -2612,6 +2614,8 @@ extension Browser {
             captureTab?.recordPermission(asking.wants, allowed: decision == .grant, hook: false)
         }
         if keep { askedAbout.forEach { Store.settings.set(decision == .grant, forKey: "capture." + $0) } }
+        rememberPrivately?(decision == .grant)
+        rememberPrivately = nil
         self.decide = nil
         askedAbout = []
         captureTab = nil
@@ -8539,15 +8543,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                   tab.built === webView, tab.documentTurn == documentTurn,
                   !permissionBusy else { return then(false) }
             decide = { decision in
-                let allowed = decision == .grant
-                if shy {
-                    LocalNetworkGuard.shared.remember(allowed, origin: site, tab: id, shy: true)
-                } else {
+                if !shy {
                     LocalNetworkGuard.shared.refitAll()
                     SiteNotifications.shared.changed()
                 }
-                then(allowed)
+                then(decision == .grant)
             }
+            rememberPrivately = shy ? { LocalNetworkGuard.shared.remember($0, origin: site, tab: id, shy: true) } : nil
             askedAbout = shy ? [] : ["\(site)|\(LocalNetwork.kind)"]
             showCapture(CaptureAsk(host: page.host(percentEncoded: false) ?? site, wants: LocalNetwork.kind,
                                    origin: site, tabID: tab.id, documentTurn: documentTurn, requestID: requestID,
