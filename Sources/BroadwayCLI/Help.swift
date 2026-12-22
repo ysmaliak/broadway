@@ -39,11 +39,14 @@ public enum Help {
         out.append(style.bold("Options"))
         out += columns([("--json", "one JSON envelope on stdout: ok, command, data, error"),
                         ("--tab ID", "the tab to work in, else the last one you named or opened"),
-                        ("-o, --output FILE", "write the result to a file"),
+                        ("-o, --output, --out FILE", "write the result to a file"),
                         ("-q, --quiet", "no progress on stderr"),
                         ("--no-color", "plain text, as NO_COLOR does"),
-                        ("--timeout SEC", "give up after this long with exit 4. A command waits 10 minutes at most by default."),
-                        ("--world NAME", "a test world of Broadway instead of the real one")])
+                        ("--timeout SEC", "give up after this long with exit 4. Without it a command waits 10 minutes at most, batch 110 seconds a step, and run 5 minutes past its own time."),
+                        ("--world NAME", "a test world of Broadway instead of the real one"),
+                        ("--socket PATH", "the socket of the Broadway to reach, as BROADWAY_SOCKET does"),
+                        ("-h, --help", "help for the command"),
+                        ("-V, --version", "the version")])
         out.append("")
         out.append(style.dim("Commands that may ask the person also take --wait-person MIN and --no-person"))
         out.append(style.dim("exit: 0 done · 1 failed · 2 command mistake · 3 needs you · 4 no answer in time · 130 stopped"))

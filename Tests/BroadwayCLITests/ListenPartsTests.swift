@@ -345,6 +345,16 @@ final class ListenPartsTests {
         #expect(ListenAgent.helper("/usr/local/bin/broadway") == "/usr/local/bin/broadway")
     }
 
+    @Test func aWordListenOnDoesNotTakeIsRefusedInTheWordsThePersonTyped() {
+        var typed: Failure?
+        var served: Failure?
+        do { _ = try Listener.Options.parse(["127.0.0.1:2929"], for: "agents listen on") } catch { typed = error as? Failure }
+        do { _ = try Listener.Options.parse(["127.0.0.1:2929"]) } catch { served = error as? Failure }
+
+        #expect(typed?.message == "agents listen on doesn't take 127.0.0.1:2929")
+        #expect(served?.message == "mcp --listen doesn't take 127.0.0.1:2929")
+    }
+
     @Test func listenOnCarriesTheSocketNamedByTheEnvironment() throws {
         let environment = ["BROADWAY_SOCKET": folder + "/named.sock"]
         let binary = "/Applications/Broadway.app/Contents/Helpers/broadway"

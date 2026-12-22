@@ -224,7 +224,7 @@ enum AgentLocal {
         let console = context.console
         switch action {
         case "on":
-            let options = try Listener.Options.parse(rest)
+            let options = try Listener.Options.parse(rest, for: "agents listen on")
             var data = try ListenAgent.on(options, at: place, launch: launch)
             let until = Date().addingTimeInterval(patience)
             var status = ListenAgent.status(at: place)

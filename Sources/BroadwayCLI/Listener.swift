@@ -7,7 +7,7 @@ final class Listener {
         var anyAddress = false
         var allowSleep = false
 
-        static func parse(_ words: [String]) throws -> Options {
+        static func parse(_ words: [String], for command: String = "mcp --listen") throws -> Options {
             var found = Options()
             var index = 0
             while index < words.count {
@@ -25,7 +25,7 @@ final class Listener {
                 } else if word == KeepAwake.flag {
                     found.allowSleep = true
                 } else {
-                    throw Failure.usage("mcp --listen doesn't take \(word)")
+                    throw Failure.usage("\(command) doesn't take \(word)")
                 }
             }
             if let asked = found.asked {

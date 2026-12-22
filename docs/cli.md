@@ -2,7 +2,7 @@
 
 `broadway` drives Broadway from a terminal, for people, scripts and coding agents. It talks to the running app over a local socket and starts it hidden when it isn't running. `broadway mcp` serves the same browser tools to MCP clients that can't run a command line.
 
-Set it up from Settings › Agents › The broadway command, or run `Broadway.app/Contents/Helpers/broadway setup`. Setup links `~/.local/bin/broadway` to the app's copy, writes completions for fish, zsh and bash, and installs a skill for Claude Code and Codex where they are present. It also installs the skill for Gemini CLI in `~/.gemini/skills/broadway`, for opencode in `~/.config/opencode/skills/broadway`, and for Cursor in `~/.cursor/skills/broadway`, each only when that agent's own folder (`~/.gemini`, `~/.config/opencode`, `~/.cursor`) is there. Cursor also reads `~/.claude/skills` and `~/.codex/skills`, so it gets no second copy when Broadway's skill is already in one of those. These skills keep their marks under `metadata`, as the Agent Skills format asks, and make no folder for an agent that isn't installed. Setup writes no MCP entry into any agent's settings, since the skill sends agents to the command. It writes nothing to the shared `~/.agents/skills` folder, which is no single agent's own folder. Each agent's own folder is enough, and a second copy there would only shadow it. A `skills` folder that setup made is noted in the skill, so `broadway remove` takes that folder away only when setup made it and it is empty. Each file it writes carries a mark, so `broadway remove` takes only its own. For Claude Code and Codex it also adds a Stop and a SessionEnd hook, to `~/.claude/settings.json` and `~/.codex/hooks.json`, so an agent's card reads finished when its turn ends, and its session ends and its tabs close when the agent's session ends (see [agents.md](agents.md)). It splices in only its own entries, which it knows by the words `broadway agents idle --hook`, and keeps every other byte of those files. Running it twice changes nothing, and `broadway remove` takes its entries out and leaves the rest as it was. A file that isn't plain JSON is left alone. `broadway doctor` checks the setup, the hooks included.
+Set it up from Settings › Agents › The broadway command, or run `Broadway.app/Contents/Helpers/broadway setup`. Setup links `~/.local/bin/broadway` to the app's copy, and leaves a link there that points at another program, or a file, as it is. It writes completions for fish, zsh and bash, and installs a skill for Claude Code and Codex where they are present. It also installs the skill for Gemini CLI in `~/.gemini/skills/broadway`, for opencode in `~/.config/opencode/skills/broadway`, and for Cursor in `~/.cursor/skills/broadway`, each only when that agent's own folder (`~/.gemini`, `~/.config/opencode`, `~/.cursor`) is there. Cursor also reads `~/.claude/skills` and `~/.codex/skills`, so it gets no second copy when Broadway's skill is already in one of those. These skills keep their marks under `metadata`, as the Agent Skills format asks, and make no folder for an agent that isn't installed. Setup writes no MCP entry into any agent's settings, since the skill sends agents to the command. It writes nothing to the shared `~/.agents/skills` folder, which is no single agent's own folder. Each agent's own folder is enough, and a second copy there would only shadow it. A `skills` folder that setup made is noted in the skill, so `broadway remove` takes that folder away only when setup made it and it is empty. Each file it writes carries a mark, so `broadway remove` takes only its own. For Claude Code and Codex it also adds a Stop and a SessionEnd hook, to `~/.claude/settings.json` and `~/.codex/hooks.json`, so an agent's card reads finished when its turn ends, and its session ends and its tabs close when the agent's session ends (see [agents.md](agents.md)). It splices in only its own entries, which it knows by the words `broadway agents idle --hook`, and keeps every other byte of those files. Running it twice changes nothing, and `broadway remove` takes its entries out and leaves the rest as it was. A file that isn't plain JSON is left alone. `broadway doctor` checks the setup, the hooks included.
 
 `broadway help` lists every command, `broadway help COMMAND` explains one, and `broadway guide` is the short guide for agents. The guide and the skill are described [below](#the-guide-and-the-skill).
 
@@ -37,10 +37,12 @@ These work on every command:
 | `--json` | one JSON envelope on stdout, success or not |
 | `--tab ID` | the tab to work in (also `BROADWAY_TAB`) |
 | `--wait-person MIN`, `--no-person` | on commands that may ask the person: wait longer for their yes, or fail at once |
-| `-o FILE`, `--output FILE` | write the result to a file |
+| `-o FILE`, `--output FILE`, `--out FILE` | write the result to a file. A leading `~` is your home folder |
 | `-q`, `--quiet` | less on stderr |
 | `--no-color` | plain text |
-| `--timeout SEC` | give up after this long |
+| `--timeout SEC` | give up after this long, with exit 4. Without it a command waits 10 minutes at most, `batch` 110 seconds a step and a minute more, and `run` 5 minutes past its own time |
+| `--world NAME` | a test world of Broadway instead of the real one |
+| `--socket PATH` | the socket of the Broadway to reach (also `BROADWAY_SOCKET`). A command with a named socket never starts Broadway |
 | `-h`, `--help` | help for the command |
 | `-V`, `--version` | the version |
 
@@ -223,7 +225,7 @@ Each code is set where the failure happens. `retry_safe` true means nothing land
 | `session_ended` | your session ended, by `agents done`, its hook or 20 minutes without a command, and the tab you named closed or is the person's now | yes |
 | `no_answer`, `failed` | the page didn't answer, anything else | no for actions |
 
-Every error carries a `hint` with the next command to run. Messages are one sentence.
+An error carries a `hint` with the next step, mostly the command to run. A few usage errors whose message already says what to type have an empty `hint`. Messages are one sentence.
 
 ## Tasks
 
@@ -239,7 +241,7 @@ Broadway no longer runs tasks itself. `broadway task`, a bare sentence such as `
 | `mcp` | the browser as an MCP server on stdio |
 | `mcp --listen [HOST:PORT] [--any-address] [--allow-sleep]` | the browser as an MCP server over HTTP for bots on other machines, on the tailnet, port 2929. See [remote.md](remote.md) |
 | `agents listen on\|off\|status`, `agents token create\|list\|revoke` | run `mcp --listen` from login, and the bots' tokens. Both work without Broadway running |
-| `setup`, `remove`, `doctor` | install, remove and check the command, completions and skills, for Claude Code, Codex, Cursor, opencode and Gemini CLI. `doctor --calls` prints how often each agent command was called and failed, by error code, counted on this Mac only. It keeps no addresses, page text or arguments, and clearing history, sign-ins or the cache empties it |
+| `setup`, `remove`, `doctor` | install, remove and check the command, completions and skills, for Claude Code, Codex, Cursor, opencode and Gemini CLI. `doctor failures [COUNT]` prints the last steps of failed page loads and downloads that Broadway kept on this Mac, newest last, 100 unless COUNT says otherwise, with no addresses, file names or paths. `doctor --calls` prints how often each agent command was called and failed, by error code, counted on this Mac only. It keeps no addresses, page text or arguments, and clearing history, sign-ins or the cache empties it |
 | `watch [--only LIST] [--count N] [--seconds S]` | one line for each thing that happens to tabs, spaces, downloads or approvals, until stopped |
 | `completions fish\|zsh\|bash` | print a completion script. Tab completes commands, verbs, options, tab ids after `--tab`, spaces and settings, and file paths where a file is wanted, such as after `-o` |
 
@@ -297,7 +299,7 @@ Agents that learned 0.3 keep working:
 
 ## Commands by noun
 
-`broadway NOUN VERB`, as `gh` has it. A noun alone runs its first verb where that makes sense (`broadway tabs`, `broadway bookmarks`, `broadway spaces`). `find`, `zoom`, `pdf` and `translate` are short for `page find`, `page zoom`, `page pdf` and `page translate`. `agent` is short for `agents`.
+`broadway NOUN VERB`, as `gh` has it. A noun alone runs its first verb where that makes sense (`broadway tabs`, `broadway bookmarks`, `broadway spaces`). `zoom`, `pdf`, `translate`, `back`, `forward` and `reload` are short for `page zoom`, `page pdf`, `page translate`, `page back`, `page forward` and `page reload`. `broadway find` is the browser command that gives refs, and `page find` counts words on the page. `agent` is short for `agents`.
 
 The **C** column is how the command is gated. The classes are explained under [Who may do what](#who-may-do-what).
 
