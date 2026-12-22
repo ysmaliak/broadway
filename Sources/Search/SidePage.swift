@@ -235,6 +235,16 @@ final class SideRowStandIn: NSAccessibilityElement {
     override func accessibilityPerformPress() -> Bool { page?.pressStandIn(id) ?? false }
 }
 
+struct ScenePass {
+    struct Sections {
+        let found: [(group: PullGroup, tabs: [Tab])]?
+    }
+
+    var visible: [UUID: [Tab]] = [:]
+    var sections: [UUID: Sections] = [:]
+    var tallies: [UUID: Int]?
+}
+
 struct SideRowPlan {
     let tab: Tab
     let frame: NSRect
@@ -298,6 +308,9 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private lazy var reads = KitReads(now: true) { [weak self] in self?.changed() }
     private var arranging = false
     private var arrangingScene: SideScene?
+    private var pass: ScenePass?
+    static var keepsPass = true
+    private(set) var visibleAsks: [UUID: Int] = [:]
     var preview: SidePreview? {
         didSet {
             if preview?.signature != oldValue?.signature || preview?.rest.list != oldValue?.rest.list { needsLayout = true }
@@ -716,12 +729,20 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         group.live && !group.collapsed && LiveFolders.shared.folder(group.id).flatMap(LiveQuiet.note) != nil ? rowHeight + Self.gap : 0
     }
 
+    fileprivate func visible(_ group: TabGroup) -> [Tab] {
+        if let held = pass?.visible[group.id] { return held }
+        let found = scene.visible(group)
+        pass?.visible[group.id] = found
+        if arranging { visibleAsks[group.id, default: 0] += 1 }
+        return found
+    }
+
     private func folderHeight(_ group: TabGroup, depth: Int) -> CGFloat {
         let scene = scene
         let children = group.collapsed ? [] : scene.groups.filter { $0.parent == group.id }
         var total = GroupHeadingView.height + (depth == 0 ? 2 * Metrics.folderPad : 0) + noteHeight(group)
         total += children.reduce(0) { $0 + folderHeight($1, depth: depth + 1) + Self.gap }
-        total += CGFloat(scene.visible(group).filter { !leaving($0) }.count) * (rowHeight + Self.gap)
+        total += CGFloat(visible(group).filter { !leaving($0) }.count) * (rowHeight + Self.gap)
         if let sections = stateSections(group) {
             total += CGFloat(sections.count) * (StateHeadingView.height + Self.gap) + CGFloat(sections.count - 1) * StateHeadingView.gap
         }
@@ -925,6 +946,8 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         itemDocs = []
         let made = preview.map { SideScene.parked($0.row, prefs: prefs) } ?? SideScene.live(browser)
         arrangingScene = made
+        pass = Self.keepsPass ? ScenePass() : nil
+        visibleAsks = [:]
         leadsBlank = made.loose.contains(where: \.isBlank)
         if !animating {
             let present = Set(made.tabs.map(\.id))
@@ -933,7 +956,10 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
                 view.recycle()
             }
         }
-        defer { arrangingScene = nil }
+        defer {
+            arrangingScene = nil
+            pass = nil
+        }
         let lit = made.lit
         let numbers = made.numbers
         gapRect = nil
@@ -1728,7 +1754,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
         let sections = stateSections(group)
         var of: [Tab.ID: PullGroup] = [:]
         for section in sections ?? [] { for tab in section.tabs { of[tab.id] = section.group } }
-        let listed = scene.visible(group)
+        let listed = visible(group)
         let members = sections == nil ? listed : listed.enumerated().sorted { one, other in
             let (a, b) = ((of[one.element.id] ?? .open).rank, (of[other.element.id] ?? .open).rank)
             return a != b ? a < b : one.offset < other.offset
@@ -3115,8 +3141,11 @@ extension SidePageView {
 
     fileprivate func stateSections(_ group: TabGroup) -> [(group: PullGroup, tabs: [Tab])]? {
         guard group.live, Browser.groupsByStatus(group) else { return nil }
+        if let held = pass?.sections[group.id] { return held.found }
         let drawn = preview == nil ? browser.drawnTabs(in: group) : scene.tabs.filter { $0.pin == nil && $0.groupID == group.id }
-        return Browser.statusSections(drawn, in: group, grouped: true)
+        let found = Browser.statusSections(drawn, in: group, grouped: true)
+        pass?.sections[group.id] = ScenePass.Sections(found: found)
+        return found
     }
 
     fileprivate func foldRise(_ was: SideLaid?) -> CGFloat {
@@ -3136,10 +3165,24 @@ extension SidePageView {
     }
 
     func tally(_ id: UUID) -> Int {
-        scene.tabs.filter { tab in
-            guard tab.pin == nil, let own = tab.groupID else { return false }
-            return own == id || FolderTree.ancestors(of: own, in: scene.groups).contains { $0.id == id }
-        }.count
+        guard pass != nil else {
+            return scene.tabs.filter { tab in
+                guard tab.pin == nil, let own = tab.groupID else { return false }
+                return own == id || FolderTree.ancestors(of: own, in: scene.groups).contains { $0.id == id }
+            }.count
+        }
+        if let held = pass?.tallies { return held[id] ?? 0 }
+        let scene = scene
+        var families: [UUID: Set<UUID>] = [:]
+        var counted: [UUID: Int] = [:]
+        for tab in scene.tabs where tab.pin == nil {
+            guard let own = tab.groupID else { continue }
+            let family = families[own] ?? Set([own] + FolderTree.ancestors(of: own, in: scene.groups).map(\.id))
+            families[own] = family
+            for member in family { counted[member, default: 0] += 1 }
+        }
+        pass?.tallies = counted
+        return counted[id] ?? 0
     }
 
     fileprivate func paintCard(_ plate: KitPlate, _ id: UUID, animated: Bool) {
@@ -3231,7 +3274,7 @@ extension SidePageView {
     @discardableResult
     fileprivate func seed(_ plate: KitPlate, for group: TabGroup, x: CGFloat, width: CGFloat) -> Bool {
         guard animating, plate.frame == .zero, let parent = plate.superview else { return false }
-        let founders = scene.visible(group).compactMap { tab -> NSRect? in
+        let founders = visible(group).compactMap { tab -> NSRect? in
             guard let was = laidBefore[tab.id], was.block != .folder(group.id), let from = was.parent, from.window != nil else { return nil }
             return parent.convert(was.frame, from: from)
         }
