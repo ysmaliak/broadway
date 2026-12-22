@@ -152,6 +152,50 @@ struct BookmarkOutlineTests {
         #expect(counts(page) == ["1 bookmark"])
     }
 
+    private func searched(_ bookmarks: Bookmarks, _ browser: Browser) -> BookmarksPageView {
+        let pages = (0..<1000).map { Bookmark(title: "Page \($0)", url: "https://example.com/\($0)") }
+        _ = bookmarks.insert(.folder("Many", pages), into: nil)
+        let page = page(over: bookmarks, browser)
+        page.body.search("example")
+        page.layoutSubtreeIfNeeded()
+        return page
+    }
+
+    private func foundRows(_ page: BookmarksPageView) -> [String] {
+        page.body.kitSubviews(of: BookmarkFoundRow.self).filter { !$0.isHidden }.compactMap { $0.accessibilityLabel() }
+    }
+
+    @Test func aSearchBuildsOnlyTheResultRowsInView() {
+        _ = NSApplication.shared
+        let bookmarks = Bookmarks()
+        emptied(bookmarks)
+        defer { emptied(bookmarks) }
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+
+        let rows = foundRows(searched(bookmarks, browser))
+
+        #expect(rows.contains("Page 0"))
+        #expect(rows.count > 5 && rows.count < 40)
+    }
+
+    @Test func scrollingTheResultsShowsTheBookmarksAtThatPlace() throws {
+        _ = NSApplication.shared
+        let bookmarks = Bookmarks()
+        emptied(bookmarks)
+        defer { emptied(bookmarks) }
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let page = searched(bookmarks, browser)
+        let scroll = try #require(page.body.kitSubviews(of: BookmarkScroll.self).first { $0.inner is BookmarkFoundList })
+
+        scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: 500 * (BookmarkFoundRow.height + BookmarkFoundList.spacing)))
+
+        let rows = foundRows(page)
+        #expect(rows.contains("Page 500") && !rows.contains("Page 0"))
+        #expect(rows.count > 5 && rows.count < 40)
+    }
+
     @Test func theDropdownListsALoneFolderUnderItsName() {
         let folder = Bookmark.folder("Only", [])
         let site = Bookmark.site("Site", URL(string: "https://example.com")!)

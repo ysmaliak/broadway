@@ -1889,6 +1889,7 @@ final class BookmarksBody: KitFlippedView {
     private let foundScroll: BookmarkScroll
     private let nothing = KitEmptyView("Nothing matches", line: "No bookmark by that name or address", symbol: "magnifyingglass")
     private(set) var query = ""
+    private var hits: [(node: Bookmark, path: [String])] = []
     private var watch: AnyCancellable?
 
     init(browser: Browser, bookmarks: Bookmarks, asTab: Bool) {
@@ -1911,7 +1912,7 @@ final class BookmarksBody: KitFlippedView {
         for view in [field, none, tree, foundScroll, nothing] as [NSView] { addSubview(view) }
         field.onChange = { [weak self] in self?.search($0) }
         field.onSubmit = { [weak self] in self?.openFirst() }
-        watch = kitObserve(initial: false, { [weak bookmarks] in bookmarks?.roots }) { [weak self] _ in self?.needsLayout = true }
+        watch = kitObserve(initial: false, { [weak bookmarks] in bookmarks?.roots }) { [weak self] _ in self?.find() }
     }
 
     @available(*, unavailable)
@@ -1922,6 +1923,12 @@ final class BookmarksBody: KitFlippedView {
         let was = query.isEmpty
         query = text
         if was != text.isEmpty { layer?.kitTransition(Motion.kitSettle) }
+        find()
+    }
+
+    private func find() {
+        hits = bookmarks.isEmpty || query.isEmpty ? [] : bookmarks.matches(query)
+        found.hits = hits
         needsLayout = true
     }
 
@@ -1951,7 +1958,6 @@ final class BookmarksBody: KitFlippedView {
     override func layout() {
         super.layout()
         let empty = bookmarks.isEmpty
-        let hits = empty || query.isEmpty ? [] : bookmarks.matches(query)
         let fieldHeight = field.intrinsicContentSize.height
         field.frame = NSRect(x: 0, y: 0, width: bounds.width, height: fieldHeight)
         let gap = KitPlatePage.fieldGap
@@ -1964,8 +1970,8 @@ final class BookmarksBody: KitFlippedView {
         none.frame = KitPageRow.emptyFrame(for: none, in: self, fieldHeight: fieldHeight)
         tree.frame = capped
         if !foundScroll.isHidden {
-            found.hits = hits.map { ($0.node, $0.path) }
             foundScroll.frame = capped
+            found.needsLayout = true
         }
         nothing.frame = KitPageRow.emptyFrame(for: nothing, in: self, fieldHeight: fieldHeight)
     }
@@ -2018,38 +2024,89 @@ final class BookmarksFoot: KitFlippedView {
 }
 
 final class BookmarkFoundList: KitFlippedView {
-    var hits: [(node: Bookmark, path: [String])] = [] { didSet { rebuild() } }
+    var hits: [(node: Bookmark, path: [String])] = [] {
+        didSet {
+            guard !hits.elementsEqual(oldValue, by: { $0.node == $1.node && $0.path == $1.path }) else { return }
+            stale = true
+            invalidateIntrinsicContentSize()
+            needsLayout = true
+            (enclosingScrollView as? BookmarkScroll)?.needsLayout = true
+        }
+    }
     var open: ((URL) -> Void)?
     var show: ((Bookmark) -> Void)?
-    private var rows: [BookmarkFoundRow] = []
+    private var rows: [Int: BookmarkFoundRow] = [:]
+    private var spare: [BookmarkFoundRow] = []
+    private var stale = false
     static let spacing: CGFloat = 8
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: rows.isEmpty ? 0 : CGFloat(rows.count) * BookmarkFoundRow.height + CGFloat(rows.count - 1) * Self.spacing)
+        NSSize(width: NSView.noIntrinsicMetric, height: hits.isEmpty ? 0 : CGFloat(hits.count) * BookmarkFoundRow.height + CGFloat(hits.count - 1) * Self.spacing)
     }
 
-    private func rebuild() {
-        while rows.count > hits.count { rows.removeLast().removeFromSuperview() }
-        while rows.count < hits.count {
-            let row = BookmarkFoundRow()
-            rows.append(row)
-            addSubview(row)
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        guard let clip = enclosingScrollView?.contentView else { return }
+        clip.postsBoundsChangedNotifications = true
+        clip.postsFrameChangedNotifications = true
+        center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
+        center.addObserver(self, selector: #selector(scrolled), name: NSView.frameDidChangeNotification, object: clip)
+    }
+
+    @objc private func scrolled() { place() }
+
+    private var band: Range<Int> {
+        guard !hits.isEmpty else { return 0..<0 }
+        let seen = enclosingScrollView.map { convert($0.contentView.bounds, from: $0.contentView) } ?? bounds
+        guard seen.height > 0 else { return 0..<0 }
+        let pitch = BookmarkFoundRow.height + Self.spacing
+        let first = max(0, Int(floor(seen.minY / pitch)))
+        let last = min(hits.count - 1, Int(floor(seen.maxY / pitch)))
+        return first <= last ? first..<(last + 1) : 0..<0
+    }
+
+    private func place() {
+        let wanted = band
+        for (index, row) in rows where !wanted.contains(index) {
+            rows[index] = nil
+            row.isHidden = true
+            spare.append(row)
         }
-        for (row, hit) in zip(rows, hits) {
-            let url = hit.node.url.flatMap(URL.init(string:))
-            row.set(node: hit.node, path: hit.path, open: url.map { url in { [weak self] in self?.open?(url) } },
-                    show: { [weak self] in self?.show?(hit.node) })
+        for index in wanted {
+            let frame = NSRect(x: 0, y: CGFloat(index) * (BookmarkFoundRow.height + Self.spacing), width: bounds.width, height: BookmarkFoundRow.height)
+            if let row = rows[index] {
+                if stale { fill(row, hits[index]) }
+                if row.frame != frame { row.frame = frame }
+                continue
+            }
+            let row = spare.popLast() ?? made()
+            rows[index] = row
+            fill(row, hits[index])
+            row.frame = frame
+            row.isHidden = false
+            row.settleHover()
         }
-        invalidateIntrinsicContentSize()
-        needsLayout = true
-        (enclosingScrollView as? BookmarkScroll)?.needsLayout = true
+        stale = false
+    }
+
+    private func made() -> BookmarkFoundRow {
+        let row = BookmarkFoundRow()
+        addSubview(row)
+        return row
+    }
+
+    private func fill(_ row: BookmarkFoundRow, _ hit: (node: Bookmark, path: [String])) {
+        let url = hit.node.url.flatMap(URL.init(string:))
+        row.set(node: hit.node, path: hit.path, open: url.map { url in { [weak self] in self?.open?(url) } },
+                show: { [weak self] in self?.show?(hit.node) })
     }
 
     override func layout() {
         super.layout()
-        for (index, row) in rows.enumerated() {
-            row.frame = NSRect(x: 0, y: CGFloat(index) * (BookmarkFoundRow.height + Self.spacing), width: bounds.width, height: BookmarkFoundRow.height)
-        }
+        place()
     }
 }
 
