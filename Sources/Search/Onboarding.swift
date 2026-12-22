@@ -93,6 +93,13 @@ final class Onboarding {
     @ObservationIgnored var sources: () -> [String] = {
         ImportSource.offered(found: ImportSource.installed().map(\.name), safari: ImportSource.safari)
     }
+    @ObservationIgnored private var looked: [String]?
+    var found: [String] {
+        if let looked { return looked }
+        let names = sources()
+        looked = names
+        return names
+    }
     @ObservationIgnored var defaultBrowser: () -> String? = { Store.testing ? nil : ImportSource.defaultBrowserName() }
     @ObservationIgnored private var arrived = false
     @ObservationIgnored var keys: OpenRouterKey = .shared
@@ -152,7 +159,8 @@ final class Onboarding {
         name = browser.space.name
         look = SpaceLook.opening(for: browser.space.look)
         side = browser.prefs.sidePosition
-        source = ImportSource.firstPick(in: sources(), defaultBrowser: defaultBrowser())
+        looked = nil
+        source = ImportSource.firstPick(in: found, defaultBrowser: defaultBrowser())
         runs += 1
         phase = .intro
         stage?.raise(self)
@@ -181,7 +189,8 @@ final class Onboarding {
         name = browser.space.name
         look = SpaceLook.opening(for: browser.space.look)
         side = browser.prefs.sidePosition
-        source = ImportSource.firstPick(in: sources(), defaultBrowser: defaultBrowser())
+        looked = nil
+        source = ImportSource.firstPick(in: found, defaultBrowser: defaultBrowser())
         runs += 1
         phase = .steps
     }

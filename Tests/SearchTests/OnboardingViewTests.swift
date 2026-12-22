@@ -268,6 +268,27 @@ final class OnboardingViewTests {
         #expect(browser.prefs.sidePosition == .left)
     }
 
+    @Test func theLastStepLooksForBrowsersOnceForItsStartAndItsPicture() {
+        var looks = 0
+        let onboarding = made()
+        onboarding.sources = {
+            looks += 1
+            return ["Chrome", "Arc"]
+        }
+
+        onboarding.open(at: .bring, in: browser)
+        let view = placed(onboarding)
+
+        #expect(looks == 1)
+        #expect(view.kitSubviews(of: OnboardingChoice.self).count == 2)
+    }
+
+    @Test func aKnownBrowsersAppIsNamedWithoutLookingThroughItsData() {
+        #expect(ImportSource.appName(named: "Firefox") == "Firefox.app")
+        #expect(ImportSource.appName(named: "Chrome") == Chromium.known.first { $0.name == "Chrome" }?.app)
+        #expect(ImportSource.appName(named: "No Such Browser") == nil)
+    }
+
     @Test func theLastStepOffersEachBrowserFoundAndNamesTheChosenOne() throws {
         let onboarding = made(sources: ["Chrome", "Arc", "Brave"])
         onboarding.open(at: .bring, in: browser)

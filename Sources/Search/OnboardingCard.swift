@@ -10,11 +10,16 @@ extension ImportSource {
         }
     }
 
+    static func appName(named name: String) -> String? {
+        if let source = Chromium.known.first(where: { $0.name == name }) { return ImportSource.chromium(source).appName }
+        return Mozilla.known.first { $0.name == name }.map { ImportSource.mozilla($0).appName }
+    }
+
     static func icon(named name: String) -> NSImage? {
         if name == safariName { return safari ? NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: safariApp).resolvingSymlinksInPath().path) : nil }
-        guard let source = installed().first(where: { $0.name == name }) else { return nil }
+        guard let app = appName(named: name) else { return nil }
         for folder in ["/Applications", NSHomeDirectory() + "/Applications"] {
-            let path = folder + "/" + source.appName
+            let path = folder + "/" + app
             if FileManager.default.fileExists(atPath: path) { return NSWorkspace.shared.icon(forFile: path) }
         }
         return nil
@@ -473,7 +478,7 @@ final class OnboardingStageView: KitFlippedView {
         case .key:
             return OnboardingWindowArt(symbol: "key.fill", right: onboarding.side == .right, look: spaceLook)
         case .bring:
-            let names = Array(onboarding.sources().prefix(4))
+            let names = Array(onboarding.found.prefix(4))
             guard !names.isEmpty else { return OnboardingWindowArt(symbol: "arrow.down", right: onboarding.side == .right, look: spaceLook) }
             let row = KitFlippedView()
             for name in names {
