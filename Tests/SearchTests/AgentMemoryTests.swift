@@ -110,6 +110,18 @@ final class AgentMemoryTests {
         #expect(text.utf8.count > AgentMemory.fileMost - 1000)
     }
 
+    @Test func aFileThatIsNotTextTakesNoNoteAndKeepsItsBytes() throws {
+        let who = AgentMemoryWho(name: "Courier")
+        let target = store.url(.agent, key: "Courier")
+        let bytes = Data([0x23, 0x20, 0xC3, 0x28, 0xFF, 0xFE, 0x0A])
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: target)
+
+        #expect(throws: AgentMemoryRefusal.unreadable(target.path)) { try self.store.add("One more fact", to: .agent, who: who, at: self.at) }
+
+        #expect(try Data(contentsOf: target) == bytes)
+    }
+
     @Test func aSessionFromAnotherMachineKeepsOnlyItsOwn() throws {
         let who = AgentMemoryWho(name: "SSH from 10.0.0.9", folder: "/tmp/made-up/Trip", remote: true)
 

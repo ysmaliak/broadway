@@ -34,6 +34,9 @@ enum PersonMemory {
                                  hint: "Leave out --shared and --folder")
         case .failed:
             return PersonRefusal("failed", "It couldn't be saved")
+        case .unreadable(let path):
+            return PersonRefusal("failed", "That memory file can't be read as text, so nothing was added",
+                                 hint: "Ask the person to save \(path) again as UTF-8 text")
         }
     }
 

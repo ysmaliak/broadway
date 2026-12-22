@@ -59,6 +59,7 @@ enum AgentMemoryRefusal: Error, Equatable {
     case noFolder
     case remote
     case failed
+    case unreadable(String)
 }
 
 enum AgentMemoryMerge: Equatable {
@@ -228,6 +229,9 @@ final class AgentMemoryStore {
         if scope != .agent, who.remote { throw AgentMemoryRefusal.remote }
         let key = try key(scope, for: who)
         let target = url(scope, key: key)
+        if FileManager.default.fileExists(atPath: target.path), (try? String(contentsOf: target, encoding: .utf8)) == nil {
+            throw AgentMemoryRefusal.unreadable(target.path)
+        }
         let before = file(scope, key: key)
         var text = before.text.isEmpty ? AgentMemory.header(scope, name: before.name, folder: before.folder) : before.text
         if !text.hasSuffix("\n") { text += "\n" }
