@@ -2249,6 +2249,7 @@ final class Browser: NSObject {
     @ObservationIgnored private var zoomShown = 100
     @ObservationIgnored private(set) var remembering = false
     @ObservationIgnored private(set) var rememberingSpot = false
+    @ObservationIgnored private var flushing = false
     @ObservationIgnored private var dirtySessionSpaces: Set<UUID> = []
     /// Spaces (see Spaces.swift): every one, the one on screen, and the
     /// rows of tabs of the others.
@@ -2916,7 +2917,7 @@ extension Browser {
             for space in Array(parked.keys) { pinsChanged(in: space) }
         }
         writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: now)
-        SessionStates.keep(tabs, space: spaceID, from: self, now: now)
+        SessionStates.keep(tabs, space: spaceID, from: self, now: now && flushing, shown: visibleTabIDs, all: flushing)
         writeDirtySessions(now: now)
     }
 
@@ -3419,7 +3420,7 @@ extension Browser {
         let groups = row.groups ?? readRow(space).groups
         writeRow(space, session(row.tabs, active: row.active, groups: groups, splits: row.splits), now: now)
         guard !keepsNothing else { return }
-        SessionStates.keep(row.tabs, space: space, from: self, now: now)
+        SessionStates.keep(row.tabs, space: space, from: self, now: now && flushing, all: flushing)
     }
 
     private func writeDirtySessions(now: Bool) {
@@ -3439,6 +3440,7 @@ extension Browser {
 
     func rememberSession(for tab: Tab? = nil) {
         if let tab {
+            tab.stateDirty = true
             guard let space = sessionSpace(of: tab) else { return }
             if space != spaceID { dirtySessionSpaces.insert(space) }
         }
@@ -3468,6 +3470,8 @@ extension Browser {
     /// quit, before there is a process left to finish the wait on its behalf.
     func flushSession() {
         guard !keepsNothing else { return }
+        flushing = true
+        defer { flushing = false }
         dirtySessionSpaces.formUnion(parked.keys)
         writeSession(now: true)
     }

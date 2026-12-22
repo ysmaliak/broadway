@@ -217,6 +217,114 @@ final class SessionStatesTests {
         #expect(left[closed.stateKey] == nil)
     }
 
+    private func three(_ window: Browser, port: UInt16) async -> [Tab] {
+        var tabs: [Tab] = []
+        for _ in 0..<3 {
+            let tab = window.open(URL(string: "http://127.0.0.1:\(port)/one")!, foreground: true)
+            #expect(await until { self.shows("/one", tab) })
+            tabs.append(tab)
+        }
+        return tabs
+    }
+
+    private func asks(_ tabs: [Tab], during work: () -> Void) -> [Int] {
+        let before = tabs.map(\.stateAsks)
+        work()
+        return zip(tabs, before).map { $0.stateAsks - $1 }
+    }
+
+    @Test func aSessionWriteAsksOnlyTheTabOnScreenForItsHistoryWhenNoPageChanged() async throws {
+        let port = try serve()
+        let window = browser()
+        let tabs = await three(window, port: port)
+        window.writeSession(now: true)
+
+        let asked = asks(tabs) { window.writeSession(now: true) }
+
+        #expect(asked == [0, 0, 1])
+    }
+
+    @Test func theTabJustLeftIsAskedForItsHistoryOnceMore() async throws {
+        let port = try serve()
+        let window = browser()
+        let tabs = await three(window, port: port)
+        window.writeSession(now: true)
+        window.select(tabs[0])
+
+        let asked = asks(tabs) { window.writeSession(now: true) }
+        let again = asks(tabs) { window.writeSession(now: true) }
+
+        #expect(asked == [1, 0, 1])
+        #expect(again == [1, 0, 0])
+    }
+
+    @Test func quittingAsksEveryAwakeTabForItsHistory() async throws {
+        let port = try serve()
+        let window = browser()
+        let tabs = await three(window, port: port)
+        window.writeSession(now: true)
+
+        let asked = asks(tabs) { window.flushSession() }
+
+        #expect(asked == [1, 1, 1])
+    }
+
+    @Test func aTabBehindThatWentToAnotherPageHasItInTheSavedHistory() async throws {
+        let port = try serve()
+        let window = browser()
+        let tabs = await three(window, port: port)
+        window.writeSession(now: true)
+        tabs[0].go(to: URL(string: "http://127.0.0.1:\(port)/two")!)
+        #expect(await until { self.shows("/two", tabs[0]) && tabs[0].built?.canGoBack == true })
+
+        window.writeSession(now: true)
+        Disk.drain()
+
+        #expect(onDisk(window.spaceID)[tabs[0].stateKey]?.url.hasSuffix("/two") == true)
+    }
+
+    private func putDownBehind(_ window: Browser, port: UInt16) async throws -> (key: String, gate: DispatchSemaphore) {
+        let behind = try await walk(window, port: port)
+        _ = try await walk(window, port: port)
+        window.writeSession(now: true)
+        Disk.drain()
+        #expect(onDisk(window.spaceID)[behind.stateKey] != nil)
+        let gate = DispatchSemaphore(value: 0)
+        Disk.write(Store.file("held.tmp")) {
+            gate.wait()
+            return Data()
+        }
+        behind.rest()
+        return (behind.stateKey, gate)
+    }
+
+    @Test func anOrdinarySessionWriteLeavesTheSavedHistoryToTheDiskQueue() async throws {
+        let port = try serve()
+        let window = browser()
+        let held = try await putDownBehind(window, port: port)
+
+        window.writeSession(now: true)
+        let waiting = onDisk(window.spaceID)[held.key] != nil
+        held.gate.signal()
+        Disk.drain()
+
+        #expect(waiting)
+        #expect(onDisk(window.spaceID)[held.key] == nil)
+    }
+
+    @Test func quittingWritesTheSavedHistoryBeforeItReturns() async throws {
+        let port = try serve()
+        let window = browser()
+        let held = try await putDownBehind(window, port: port)
+
+        window.flushSession()
+        let gone = onDisk(window.spaceID)[held.key] == nil
+        held.gate.signal()
+        Disk.drain()
+
+        #expect(gone)
+    }
+
     @Test func anUnreadableSavedHistoryStillOpensThePage() async throws {
         let port = try serve()
         let url = "http://127.0.0.1:\(port)/two"

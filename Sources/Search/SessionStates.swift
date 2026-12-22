@@ -33,22 +33,31 @@ enum SessionStates {
         return found.state
     }
 
-    static func keep(_ tabs: [Tab], space: UUID, from browser: Browser, now: Bool) {
+    static func keep(_ tabs: [Tab], space: UUID, from browser: Browser, now: Bool, shown: Set<Tab.ID> = [], all: Bool = true) {
         var kept = read(space: space)
-        let old = kept
+        var changed = false
         let owner = ObjectIdentifier(browser)
         let before = written[space]?[owner] ?? []
         let row = Set(tabs.map(\.stateKey))
-        for key in before.subtracting(row).subtracting(liveKeys()) { kept[key] = nil }
+        for key in before.subtracting(row).subtracting(liveKeys()) {
+            if kept.removeValue(forKey: key) != nil { changed = true }
+        }
         for tab in tabs {
+            let key = tab.stateKey
+            guard all || tab.stateDirty || tab.asleep || shown.contains(tab.id) || kept[key] == nil else { continue }
             if let state = tab.keptState {
-                kept[tab.stateKey] = Kept(url: state.url.absoluteString, state: state.state)
-            } else if tab.asleep {
-                kept[tab.stateKey] = nil
+                let fresh = Kept(url: state.url.absoluteString, state: state.state)
+                if kept[key] != fresh {
+                    kept[key] = fresh
+                    changed = true
+                }
+                tab.stateDirty = false
+            } else if tab.asleep, kept.removeValue(forKey: key) != nil {
+                changed = true
             }
         }
         written[space, default: [:]][owner] = before.union(row).filter { kept[$0] != nil }
-        guard kept != old else { return }
+        guard changed else { return }
         known[space] = kept
         save(space, kept, now: now)
     }

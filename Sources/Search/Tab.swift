@@ -337,6 +337,7 @@ final class Tab: Identifiable {
     }
 
     func didCommit() {
+        stateDirty = true
         advanceDocumentTurn()
         retryCommitted()
         fileClicks.committed()
@@ -857,6 +858,8 @@ final class Tab: Identifiable {
     /// view built to wake it, so it opens exactly where this one was left.
     @ObservationIgnored private var memory: Any?
     @ObservationIgnored var stateKey = UUID().uuidString
+    @ObservationIgnored var stateDirty = true
+    @ObservationIgnored private(set) var stateAsks = 0
     /// The last picture of that page, compressed, for the moment it wakes.
     @ObservationIgnored private var picture: Data? {
         didSet { SleepPictures.shared.kept(picture?.count ?? 0, by: self) }
@@ -990,6 +993,7 @@ final class Tab: Identifiable {
     }
 
     private func loadEnded() {
+        stateDirty = true
         if ownLoad { ownLoad = false }
         if stuck.asked != nil { StuckRules.committed(&stuck) }
         if let shown = settle.loadEnded(at: CACurrentMediaTime()) { settled(shown) } else { scheduleSettle() }
@@ -1162,6 +1166,7 @@ final class Tab: Identifiable {
                     let moved = Favicons.site(fresh) != self.address.flatMap(Favicons.site)
                         || fresh.path() != self.address?.path()
                     self.address = fresh
+                    self.stateDirty = true
                     // Within the same origin — history.pushState, a fragment —
                     // the page on screen is the one at the new address.
                     if let now = self.committed, now.scheme == fresh.scheme, now.host() == fresh.host(), now.port == fresh.port {
@@ -1654,6 +1659,7 @@ final class Tab: Identifiable {
     }
 
     var keptState: (url: URL, state: Data)? {
+        stateAsks += 1
         guard !shy, !bench, held == nil else { return nil }
         if let pending {
             guard pending.scheme?.hasPrefix("http") == true, let kept = memory as? Data else { return nil }
@@ -1992,7 +1998,10 @@ final class Tab: Identifiable {
         icon = nil
     }
 
-    func touch(at when: Date = Date()) { touched = when }
+    func touch(at when: Date = Date()) {
+        touched = when
+        stateDirty = true
+    }
 
     func seal(_ value: String) {
         guard value.count >= 4 else { return }
