@@ -916,7 +916,7 @@ final class Browser: NSObject {
     @ObservationIgnored private var looked: (tab: Tab.ID, host: String, clear: Bool, name: Bool, wide: Bool, hint: String?, fresh: Int?)?
     /// The sign-in box the caret is in, for a list that changes while it is
     /// there: the page's passkeys arrive when they arrive.
-    @ObservationIgnored private var field: (tab: Tab.ID, spot: CGRect, passwords: Bool, name: Bool)?
+    @ObservationIgnored private var field: (tab: Tab.ID, spot: CGRect, passwords: Bool, name: Bool, wide: Bool)?
     /// Counts the boxes Apple Passwords was asked about: an answer for a box
     /// the caret has left since is dropped.
     @ObservationIgnored private var appleAsk = 0
@@ -969,7 +969,7 @@ final class Browser: NSObject {
             return
         }
         lowering?.cancel()
-        field = (tab.id, spot, passwords, name)
+        field = (tab.id, spot, passwords, name, wide)
         guard tab.id == activeID, pickedInto != tab.id,
               let host = curtain.host(of: tab.pageAddress)
         else { return }
@@ -2449,7 +2449,7 @@ final class Browser: NSObject {
                       tab.id == field.tab
                 else { return }
                 looked = nil
-                hang(from: tab, field.spot, passwords: field.passwords, name: field.name)
+                hang(from: tab, field.spot, passwords: field.passwords, name: field.name, wide: field.wide)
             }
             .store(in: &bag)
 
