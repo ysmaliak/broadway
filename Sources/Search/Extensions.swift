@@ -228,7 +228,8 @@ final class Extensions: NSObject {
                 // One after another, a moment apart: started all at once, WebKit
                 // fails some of their workers and never tries them again.
                 let enabled = installed.filter(\.enabled)
-                for (n, item) in enabled.enumerated() {
+                for (n, listed) in enabled.enumerated() {
+                    guard let item = installed.first(where: { $0.id == listed.id }), item.enabled else { continue }
                     await load(item)
                     if n < enabled.count - 1, contexts[item.id]?.webExtension.hasBackgroundContent == true {
                         try? await Task.sleep(for: .milliseconds(400))
@@ -587,6 +588,7 @@ final class Extensions: NSObject {
         try? await Task.detached(priority: .userInitiated) { try ExtensionShims.prepare(folder, workerGeneration: generation) }.value
         do {
             let found = try await WKWebExtension(resourceBaseURL: Extensions.folder(for: item.id))
+            guard wanted(item.id), contexts[item.id] == nil else { return false }
             let context = WKWebExtensionContext(for: found)
             context.uniqueIdentifier = item.id
             // The same origin every launch. WebKit picks a fresh one
@@ -645,6 +647,10 @@ final class Extensions: NSObject {
             log.notice("couldn't load \(item.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return false
         }
+    }
+
+    private func wanted(_ id: String) -> Bool {
+        installed.contains { $0.id == id && $0.enabled }
     }
 
     @discardableResult
@@ -846,7 +852,9 @@ final class Extensions: NSObject {
             }
             guard let item = installed.first(where: { $0.id == id }), item.enabled else { return }
             ExtensionInstalled.reloaded.insert(id)
-            browser?.announce(await load(item) ? "\(item.name) reloaded" : "\(item.name) couldn't start. See Settings › Extensions.")
+            let started = await load(item)
+            guard started || wanted(id) else { return }
+            browser?.announce(started ? "\(item.name) reloaded" : "\(item.name) couldn't start. See Settings › Extensions.")
         }
     }
 
@@ -996,7 +1004,7 @@ final class Extensions: NSObject {
         ExtensionInstalled.fresh.insert(id)
         if await load(item) {
             browser?.announce("\(name) is installed")
-        } else {
+        } else if wanted(id) {
             browser?.announce("\(name) is installed, but it couldn't start", kind: .error)
         }
     }
@@ -1205,7 +1213,8 @@ final class Extensions: NSObject {
         installed[index].enabled = on
         save()
         if on {
-            Task { await load(installed[index]) }
+            let item = installed[index]
+            Task { await load(item) }
         } else {
             unload(id)
         }
