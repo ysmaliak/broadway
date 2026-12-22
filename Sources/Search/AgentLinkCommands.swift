@@ -26,7 +26,7 @@ extension AgentSocket {
             found = create ? links.join(.connection(connection), name: named, wish: wish, origin: origin) : links.liveLink(for: .connection(connection))
             if let found, let process, AgentLinks.watchable(said["executable"] as? String, session: nil) { links.watch(found.id, process) }
         } else if let id = (said["id"] as? String)?.lowercased(), !id.isEmpty {
-            found = links.liveLink(for: .named(id)) ?? links.live.first { $0.id.uuidString.lowercased().hasPrefix(id) }
+            found = links.liveLink(for: .named(id)) ?? links.live.first { $0.id.uuidString.lowercased() == id }
             if found == nil, create { found = links.join(.named(id), name: named ?? id, wish: wish) }
         } else if let pid = (said["pid"] as? NSNumber)?.int32Value, pid > 1 {
             let started = (said["started"] as? NSNumber)?.int64Value ?? 0

@@ -82,9 +82,10 @@ enum AgentLimits {
         let remote = link?.remote == true || request.map(PersonGive.remote) == true
         if let link, link.person, !remote { return nil }
         let said = request?["agent"] as? [String: Any] ?? [:]
-        let declared = link == nil ? (said["id"] as? String).map { $0.lowercased() }.flatMap { AgentRules.usable($0) ? $0 : nil } : nil
+        let declared = (said["id"] as? String).map { $0.lowercased() }.flatMap { AgentRules.usable($0) ? $0 : nil }
         let rules = AgentRules.shared
-        if let identity = identity(of: link) ?? declared, let rule = rules.rule(for: identity) { return AgentLimit(rule: rule, remote: false) }
+        if let declared, let rule = rules.rule(for: declared) { return AgentLimit(rule: rule, remote: false) }
+        if let identity = identity(of: link), let rule = rules.rule(for: identity) { return AgentLimit(rule: rule, remote: false) }
         if remote, let rule = rules.remote { return AgentLimit(rule: rule, remote: true) }
         return nil
     }

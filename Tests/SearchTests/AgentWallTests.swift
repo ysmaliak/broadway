@@ -338,9 +338,25 @@ final class AgentWallTests {
         #expect(![all, read, named].contains { String(describing: $0).contains("Private Plans") })
     }
 
+    @Test func aShortDeclaredIdThatStartsALiveSessionsIdGetsASessionOfItsOwnAndItsOwnRule() {
+        let local = session(.named("session:\(UUID().uuidString)"), name: "Claude Code")
+        let short = String(local.uuidString.prefix(1)).lowercased()
+        AgentRules.shared.set(AgentRule(name: short, mode: .ask), for: short)
+        defer { AgentRules.shared.reset() }
+        let request: [String: Any] = ["agent": ["id": short]]
+
+        let own = socket.link(for: request, create: true)
+        if let own { made.append(own.id) }
+
+        #expect(own != nil && own?.id != local)
+        #expect(own?.key == .named(short))
+        #expect(AgentLimits.limit(for: own, request: request)?.rule.mode == .ask)
+        #expect(AgentLinks.shared.link(local)?.remote == false)
+    }
+
     @Test func aDeclaredIdThatNamesALocalSessionIsStillWalled() async throws {
         let local = session(.named("session:\(UUID().uuidString)"), name: "Claude Code")
-        let borrowed = String(local.uuidString.prefix(8)).lowercased()
+        let borrowed = local.uuidString.lowercased()
 
         let all = try await called(["op": "call", "tool": "tabs", "arguments": ["all": true], "agent": ["id": borrowed]])
         let listed = await shell("tabs", "list", ["all": true], agent: ["id": borrowed], link: local)
