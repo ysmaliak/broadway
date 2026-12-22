@@ -67,6 +67,21 @@ struct BookmarkOutlineTests {
         #expect(outline.rect(of: BookmarksSurface.fixture[1].children![0].id) != nil)
     }
 
+    @Test func aRowsMoveMenuListsEveryFolderOutsideItsOwnBranch() throws {
+        _ = NSApplication.shared
+        let bookmarks = Bookmarks()
+        emptied(bookmarks)
+        defer { emptied(bookmarks) }
+        let outer = Bookmark(title: "Outer", url: nil, children: [Bookmark(title: "Inner", url: nil, children: [])])
+        _ = bookmarks.insert(outer, into: nil)
+        _ = bookmarks.insert(Bookmark(title: "Other", url: nil, children: []), into: nil)
+        let outline = BookmarkOutlineView(bookmarks: bookmarks, open: { _ in }, openInNewTab: { _ in })
+
+        let moves = try #require(outline.menu(for: outer).items.compactMap(\.submenu).first)
+
+        #expect(moves.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Top Level", "Other"])
+    }
+
     @Test func theDropdownListsALoneFolderUnderItsName() {
         let folder = Bookmark.folder("Only", [])
         let site = Bookmark.site("Site", URL(string: "https://example.com")!)

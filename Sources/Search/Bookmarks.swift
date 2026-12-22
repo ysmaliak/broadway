@@ -941,7 +941,6 @@ final class BookmarkOutlineView: KitFlippedView, NSDraggingSource {
         let animate = animateNext && laidOut && !Motion.reduced
         animateNext = false
         let arrows = bookmarks.roots.contains(where: \.isFolder)
-        let folders = Bookmarks.folders(bookmarks.roots)
         var seen = Set<String>()
         var y: CGFloat = 0
         frames = [:]
@@ -960,8 +959,7 @@ final class BookmarkOutlineView: KitFlippedView, NSDraggingSource {
                     addSubview(row, positioned: .below, relativeTo: line)
                 }
                 row.show(node: node, depth: depth, arrows: arrows, isOpen: isOpen, animate: animate && !made,
-                         dragging: dragging == node.id, washed: aimed == Aim(id: node.id, zone: .into) || shown == node.id,
-                         targets: folders.filter { !Bookmarks.holds($0.node.id, node) })
+                         dragging: dragging == node.id, washed: aimed == Aim(id: node.id, zone: .into) || shown == node.id)
                 place(row, frame, made: made, animate: animate)
                 y += Self.rowHeight
             case let .hint(folder, depth):
@@ -1053,7 +1051,8 @@ final class BookmarkOutlineView: KitFlippedView, NSDraggingSource {
         openInNewTab(url)
     }
 
-    fileprivate func menu(for node: Bookmark, targets: [(node: Bookmark, depth: Int)]) -> NSMenu {
+    func menu(for node: Bookmark) -> NSMenu {
+        let targets = Bookmarks.folders(bookmarks.roots).filter { !Bookmarks.holds($0.node.id, node) }
         var items: [KitMenuItem] = []
         if !node.isFolder, let url = node.url.flatMap(URL.init(string:)) {
             items += [.action("Open", run: { [weak self] in self?.open(url) }), .separator]
@@ -1198,7 +1197,6 @@ final class BookmarkOutlineView: KitFlippedView, NSDraggingSource {
 final class BookmarkOutlineRow: KitHoverView {
     private weak var outline: BookmarkOutlineView?
     private(set) var node: Bookmark?
-    private var targets: [(node: Bookmark, depth: Int)] = []
     private var depth = 0
     private var arrows = false
     private var isOpen = false
@@ -1230,14 +1228,12 @@ final class BookmarkOutlineRow: KitHoverView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func show(node: Bookmark, depth: Int, arrows: Bool, isOpen: Bool, animate: Bool, dragging: Bool, washed: Bool,
-              targets: [(node: Bookmark, depth: Int)]) {
+    func show(node: Bookmark, depth: Int, arrows: Bool, isOpen: Bool, animate: Bool, dragging: Bool, washed: Bool) {
         let turned = self.isOpen != isOpen
         self.node = node
         self.depth = depth
         self.arrows = arrows
         self.isOpen = isOpen
-        self.targets = targets
         title.text = node.label
         title.color = node.unnamed ? KitColor.muted : KitColor.ink
         let kids = node.children ?? []
@@ -1349,7 +1345,7 @@ final class BookmarkOutlineRow: KitHoverView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let node, let outline else { return nil }
-        return outline.menu(for: node, targets: targets)
+        return outline.menu(for: node)
     }
 
     override func accessibilityPerformPress() -> Bool {
