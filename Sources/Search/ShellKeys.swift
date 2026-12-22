@@ -24,7 +24,7 @@ extension ContentView {
                 if !event.modifierFlags.contains(.command) { browser.landSummon() }
                 return event
             }
-            if browser.shut { return event }
+            if browser.shut, Browsers.browser(for: event.window)?.isPopup != true { return event }
             if ContentView.inputMethodHolds(event, in: event.window) { return event }
             if event.keyCode == 53, browser.escapesSide(event) { return nil }
             if event.keyCode == 53, ContentView.pageFillingScreen(event) != nil {
@@ -35,7 +35,8 @@ extension ContentView {
             return take(event) ? nil : event
         }
         ContentView.keyHooks[id] = { [weak self] event in
-            guard let self, !browser.shut else { return event }
+            guard let self else { return event }
+            if browser.shut, Browsers.browser(for: event.window)?.isPopup != true { return event }
             return self.take(event) ? nil : event
         }
     }

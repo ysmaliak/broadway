@@ -385,9 +385,10 @@ enum MenuBar {
             act("Bring Things Over", key: "file.import") { $0.bringingIn = "" },
             .separator(),
         ]
+        let closes = Browsers.browser(for: Browsers.keyTarget) ?? browser
         if Front.shared.browserKey {
-            items.append(command("Close Tab", key: "file.closeTab", enabled: !browser.shut) { Browsers.closeKey(tab: true) })
-            items.append(command("Close Window", key: "file.closeWindow", enabled: !browser.shut) { Browsers.closeKey(tab: false) })
+            items.append(command("Close Tab", key: "file.closeTab", enabled: !closes.shut) { Browsers.closeKey(tab: true) })
+            items.append(command("Close Window", key: "file.closeWindow", enabled: !closes.shut) { Browsers.closeKey(tab: false) })
         } else {
             items.append(command("Close Window", key: "file.closeTab") { Browsers.closeKey(tab: true) })
         }
@@ -443,7 +444,7 @@ enum MenuBar {
             act("Reload Page From Origin", key: "view.reloadOrigin", enabled: Command.available("view.reloadOrigin", in: browser)) { $0.reload(fromOrigin: true) },
             act("Float Video", key: "view.float", enabled: Command.available("view.float", in: browser)) { $0.toggleFloat() },
             act("Site Controls", key: "view.siteControls") { SiteCardPanel.toggle($0) },
-            act("Mute Call Microphone", key: "view.muteCall", enabled: Command.available("view.muteCall", in: browser)) { $0.muteCall() },
+            act("Mute Call Microphone", key: "view.muteCall", enabled: Command.available("view.muteCall", in: browser), window: false) { $0.muteCall() },
         ]
         if browser.prefs.sitesInPanel, !browser.isPrivate {
             items.append(submenu("Side Panel", [
@@ -577,10 +578,10 @@ enum MenuBar {
             act("Close Other Tabs", key: "tabs.closeOthers", enabled: browser.tabs.count >= 2) { browser in
                 if let tab = browser.active { browser.closeOthers(but: tab) }
             },
-            act("Stop Sound in Tab", key: "tabs.mute", enabled: active != nil && browser.canPauseMedia) { browser in
+            act("Stop Sound in Tab", key: "tabs.mute", enabled: active != nil && browser.canPauseMedia, window: false) { browser in
                 if browser.active != nil { browser.pauseMedia() }
             },
-            act("Mute Other Tabs", key: "tab.muteOthers", enabled: browser.canMuteOtherTabs) { $0.muteOtherTabs() },
+            act("Mute Other Tabs", key: "tab.muteOthers", enabled: browser.canMuteOtherTabs, window: false) { $0.muteOtherTabs() },
         ]
         return items
     }
