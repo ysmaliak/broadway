@@ -227,7 +227,7 @@ final class KeyBoxView: KitBroadwayButton {
         }
         guard let combo = KeyCombo(event: event) else { return }
         guard combo.isUsable else { return say("Add ⌘, ⌥ or ⌃") }
-        if let reason = KeyCombo.reserved(combo) { return say(reason) }
+        if let reason = KeyCombo.refused(combo) { return say(reason) }
         guard id != Command.recentTabs || combo.control || combo.option || combo.command
         else { return say("Hold ⌃, ⌥ or ⌘ with it") }
         guard !id.hasPrefix("ext:") || combo.key.count == 1 else { return say("Not for an extension") }

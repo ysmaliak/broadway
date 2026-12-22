@@ -103,6 +103,21 @@ struct KeyCombo: Codable, Hashable {
         return digit && !combo.option && !combo.shift && combo.command && !combo.control ? "Tabs 1 to 9 use this key" : nil
     }
 
+    static func refused(_ combo: KeyCombo) -> String? {
+        if let reason = reserved(combo) { return reason }
+        let screenshots: Set<KeyCombo> = [
+            KeyCombo("3", shift: true), KeyCombo("4", shift: true), KeyCombo("5", shift: true),
+            KeyCombo("3", shift: true, control: true), KeyCombo("4", shift: true, control: true),
+        ]
+        if screenshots.contains(combo) { return "Screenshots use this key" }
+        let missionControl: Set<KeyCombo> = [
+            KeyCombo("up", command: false, control: true), KeyCombo("down", command: false, control: true),
+            KeyCombo("left", command: false, control: true), KeyCombo("right", command: false, control: true),
+        ]
+        if missionControl.contains(combo) { return "Mission Control uses this key" }
+        return combo == KeyCombo("d", option: true) ? "The Dock uses this key" : nil
+    }
+
     /// Keys an extension never has, wherever Search's own commands are:
     /// closing, and opening a tab or a window, as Chrome keeps them. Yours
     /// to move among Search's commands, not to give to an extension.

@@ -85,6 +85,24 @@ final class ShortcutTests {
         #expect(Command.all.allSatisfy { $0.defaultKey.map { !KeyCombo.isReserved($0) } ?? true })
     }
 
+    @Test func keysMacOSTakesFirstAreRefusedWithWhoUsesThem() {
+        #expect(KeyCombo.refused(KeyCombo("4", shift: true)) == "Screenshots use this key")
+        #expect(KeyCombo.refused(KeyCombo("3", shift: true, control: true)) == "Screenshots use this key")
+        #expect(KeyCombo.refused(KeyCombo("left", command: false, control: true)) == "Mission Control uses this key")
+        #expect(KeyCombo.refused(KeyCombo("d", option: true)) == "The Dock uses this key")
+        #expect(KeyCombo.refused(KeyCombo("q")) == "macOS uses this key")
+        #expect(KeyCombo.refused(KeyCombo("k", shift: true)) == nil)
+    }
+
+    @Test func noDefaultKeyIsOneMacOSTakesFirst() {
+        #expect(Command.all.allSatisfy { $0.defaultKey.map { KeyCombo.refused($0) == nil } ?? true })
+    }
+
+    @Test func aStoredKeyMacOSMayTakeIsKeptOnLoad() {
+        #expect(!KeyCombo.isReserved(KeyCombo("4", shift: true)))
+        #expect(!KeyCombo.isReserved(KeyCombo("up", command: false, control: true)))
+    }
+
     @Test func aReservedKeySaysWhoseItIs() {
         #expect(KeyCombo.reserved(KeyCombo("q")) == "macOS uses this key")
         #expect(KeyCombo.reserved(KeyCombo("c")) == "macOS uses this key")

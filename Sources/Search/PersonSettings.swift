@@ -483,7 +483,7 @@ enum PersonSettings {
             let found = try command(call)
             let typed = try call.need("keys")
             guard let combo = keys(typed), combo.isUsable else { throw PersonRefusal.usage("Keys look like cmd+shift+k, with ⌘, ⌥, ⌃ or a function key.") }
-            if let reason = KeyCombo.reserved(combo) { throw PersonRefusal("refused", "\(combo.display): \(reason)") }
+            if let reason = KeyCombo.refused(combo) { throw PersonRefusal("refused", "\(combo.display): \(reason)") }
             let store = ShortcutStore.shared
             let other = store.owner(of: combo, except: found.id)
             store.assign(combo, to: found.id)

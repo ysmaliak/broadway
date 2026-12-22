@@ -71,6 +71,20 @@ final class KeyBoxTests {
         #expect(store.key(for: "view.reload") == Command.named("view.reload")?.defaultKey)
     }
 
+    @Test func aKeyMacOSTakesFirstIsRefusedWithWhoUsesIt() throws {
+        let first = box("view.reload")
+        first.listen()
+        let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+                                                windowNumber: 0, context: nil, characters: "$", charactersIgnoringModifiers: "4",
+                                                isARepeat: false, keyCode: 21))
+
+        first.take(key)
+
+        #expect(first.label == "Screenshots use this key")
+        #expect(store.key(for: "view.reload") == Command.named("view.reload")?.defaultKey)
+        first.stop()
+    }
+
     @Test func aClickOutsideTheBoxEndsListening() throws {
         let first = box("view.reload")
         first.listen()
