@@ -253,6 +253,9 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
     private let rule = NSBox()
     private var lines: [DownloadLine] = [.none]
     private var watch: AnyCancellable?
+    var fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    private var present: [String: Bool] = [:]
+    private var checked: [String: Keep] = [:]
 
     static let width: CGFloat = 340
     static let gap: CGFloat = 5
@@ -341,9 +344,12 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
         let chosen = list.selectedRow >= 0 && list.selectedRow < lines.count ? lines[list.selectedRow].id : nil
         let same = next.map(\.id) == lines.map(\.id)
         lines = next
+        let listed = Dictionary(loot.recent.map { ($0.path, $0) }) { first, _ in first }
+        present = present.filter { listed[$0.key] == checked[$0.key] }
+        checked = listed
         if same {
             for row in 0..<list.numberOfRows {
-                (list.view(atColumn: 0, row: row, makeIfNecessary: false) as? DownloadCell)?.show(lines[row])
+                (list.view(atColumn: 0, row: row, makeIfNecessary: false) as? DownloadCell)?.show(lines[row], there: there(lines[row]))
             }
         } else {
             list.reloadData()
@@ -357,7 +363,20 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
     }
 
     func prepare() {
+        present = [:]
         refresh()
+    }
+
+    private func there(_ keep: Keep) -> Bool {
+        if let known = present[keep.path] { return known }
+        let found = fileExists(keep.path)
+        present[keep.path] = found
+        return found
+    }
+
+    private func there(_ line: DownloadLine) -> Bool {
+        guard case .kept(let keep) = line else { return true }
+        return there(keep)
     }
 
     func shown() {
@@ -435,7 +454,7 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
             self.needsLayout = true
             self.resized?()
         }
-        cell.show(lines[row])
+        cell.show(lines[row], there: there(lines[row]))
         return cell
     }
 
@@ -470,7 +489,7 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
     private func clickable(_ row: Int, in table: NSTableView) -> Bool {
         guard table === list else { return row == 0 || clearable }
         guard lines.indices.contains(row), case .kept(let keep) = lines[row] else { return false }
-        return keep.stillThere
+        return there(keep)
     }
 
     @objc private func pressed(_ sender: NSTableView) {
@@ -495,7 +514,13 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
         }
         guard lines.indices.contains(row) else { return }
         switch lines[row] {
-        case .kept(let keep): if keep.stillThere { run(.open, on: lines[row]) }
+        case .kept(let keep):
+            if keep.stillThere {
+                run(.open, on: lines[row])
+            } else if present[keep.path] == true {
+                present[keep.path] = false
+                refresh()
+            }
         case .entry(let entry):
             if let verb = entry.verbs.first(where: { $0 == .resume || $0 == .retry }) { run(verb, on: lines[row]) }
         case .none: break
@@ -543,9 +568,9 @@ final class RecentDownloadsView: NSView, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    static func menuVerbs(for line: DownloadLine) -> [DownloadVerb] {
+    static func menuVerbs(for line: DownloadLine, there: Bool? = nil) -> [DownloadVerb] {
         switch line {
-        case .kept(let keep): (keep.stillThere ? [.open, .reveal] + (keep.held == true ? [.move] : []) : []) + [.forget]
+        case .kept(let keep): (there ?? keep.stillThere ? [.open, .reveal] + (keep.held == true ? [.move] : []) : []) + [.forget]
         case .entry(let entry): entry.verbs
         case .none: []
         }
@@ -832,6 +857,8 @@ final class DownloadCell: NSTableCellView {
     private var watched: UUID?
     private var height: CGFloat = 0
     private var gone = false
+    private var there = true
+    private var pictured: String?
 
     init() {
         super.init(frame: .zero)
@@ -860,8 +887,9 @@ final class DownloadCell: NSTableCellView {
         didSet { tint() }
     }
 
-    func show(_ line: DownloadLine) {
+    func show(_ line: DownloadLine, there: Bool? = nil) {
         self.line = line
+        if case .kept(let keep) = line { self.there = there ?? keep.stillThere }
         switch line {
         case .entry(let entry):
             if watched != entry.id {
@@ -915,8 +943,11 @@ final class DownloadCell: NSTableCellView {
             next = entry.verbs
             setAccessibilityLabel("\(entry.name), \(entry.detailText)")
         case .kept(let keep):
-            let there = keep.stillThere
-            icon.image = NSWorkspace.shared.icon(forFile: keep.path)
+            let picture = "\(there) \(keep.path)"
+            if pictured != picture {
+                icon.image = NSWorkspace.shared.icon(forFile: keep.path)
+                pictured = picture
+            }
             icon.alphaValue = there ? 1 : 0.45
             name.stringValue = keep.name
             gone = !there
@@ -936,7 +967,7 @@ final class DownloadCell: NSTableCellView {
             keys = next.map(key)
             keys.forEach(addSubview)
         }
-        if case .kept(let keep) = line { keys.forEach { $0.isEnabled = keep.stillThere } }
+        if case .kept = line { keys.forEach { $0.isEnabled = there } }
         setAccessibilityCustomActions(actions)
         tint()
         needsLayout = true
@@ -954,7 +985,7 @@ final class DownloadCell: NSTableCellView {
     }
 
     private var actions: [NSAccessibilityCustomAction] {
-        return RecentDownloadsView.menuVerbs(for: line).map { verb in
+        RecentDownloadsView.menuVerbs(for: line, there: there).map { verb in
             NSAccessibilityCustomAction(name: verb.title) { [weak self] in
                 self?.run?(verb)
                 return true

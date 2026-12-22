@@ -149,6 +149,52 @@ final class DownloadsPopoverTests {
         #expect(names == ["Open", "Show in Finder", "Move to Downloads", "Remove from List"])
     }
 
+    @Test func hoveringARowAsksTheDiskAboutItsFileOnce() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("downloads-popover-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let loot = Loot(file: folder.appendingPathComponent("downloads.json"))
+        let here = folder.appendingPathComponent("here.pdf")
+        FileManager.default.createFile(atPath: here.path, contents: Data(count: 8))
+        loot.add(Keep(name: "here.pdf", from: "example.com", path: here.path, date: max(loot.clearedAt, Date()).addingTimeInterval(1)))
+        let list = RecentDownloadsView(browser: Browser(record: WindowRecord()), loot: loot, fetches: Fetches(loot: loot))
+        var asked = 0
+        list.fileExists = { path in
+            asked += 1
+            return FileManager.default.fileExists(atPath: path)
+        }
+        list.prepare()
+        let table = try #require(list.kitSubviews(of: DownloadsTable.self).first { $0.accessibilityLabel() == "Recent Downloads" })
+
+        let answers = (0..<100).map { _ in table.hoverable?(0) }
+
+        #expect(answers.allSatisfy { $0 == true })
+        #expect(asked == 1)
+    }
+
+    @Test func openingThePopoverAgainAsksTheDiskAgain() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("downloads-popover-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let loot = Loot(file: folder.appendingPathComponent("downloads.json"))
+        let here = folder.appendingPathComponent("here.pdf")
+        FileManager.default.createFile(atPath: here.path, contents: Data(count: 8))
+        loot.add(Keep(name: "here.pdf", from: "example.com", path: here.path, date: max(loot.clearedAt, Date()).addingTimeInterval(1)))
+        let list = RecentDownloadsView(browser: Browser(record: WindowRecord()), loot: loot, fetches: Fetches(loot: loot))
+        list.prepare()
+        let table = try #require(list.kitSubviews(of: DownloadsTable.self).first { $0.accessibilityLabel() == "Recent Downloads" })
+        let before = table.hoverable?(0)
+
+        try FileManager.default.removeItem(at: here)
+        let held = table.hoverable?(0)
+        list.prepare()
+        let after = table.hoverable?(0)
+
+        #expect(before == true)
+        #expect(held == true)
+        #expect(after == false)
+    }
+
     @Test func aWordRowAtTheFootTakesAClickOverItsWhole24Points() throws {
         let loot = Loot()
         let fetches = Fetches(loot: loot)
