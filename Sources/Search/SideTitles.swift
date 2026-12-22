@@ -9,7 +9,12 @@ final class SpaceTitleLineView: KitHoverView {
 
     var kind: Kind = .space(TabIcon(symbol: "square.dashed"), "", muted: false) { didSet { if kind != oldValue { refresh() } } }
     var ink: KitInk = .flat { didSet { if ink != oldValue { refresh() } } }
-    var act: (() -> Void)?
+    var act: (() -> Void)? { didSet { if (act == nil) != (oldValue == nil) { setAccessibilityRole(spokenRole) } } }
+
+    private var spokenRole: NSAccessibility.Role {
+        if case .space = kind, act != nil { return .button }
+        return .staticText
+    }
 
     private let ground = KitPlate(radius: 8)
     private var pressed = false { didSet { if pressed != oldValue { paint(curve: Motion.kitQuick) } } }
@@ -46,7 +51,7 @@ final class SpaceTitleLineView: KitHoverView {
             name.color = muted ? KitColor.muted : KitColor.ink
             toolTip = nil
             setAccessibilityElement(true)
-            setAccessibilityRole(act == nil ? .staticText : .button)
+            setAccessibilityRole(spokenRole)
             setAccessibilityLabel(text)
             setAccessibilityIdentifier("")
         case .privateWindow:

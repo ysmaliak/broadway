@@ -39,4 +39,27 @@ struct SpaceTitleChipTests {
         #expect(!beside)
         #expect(!line.over)
     }
+
+    @Test func aTitleThatOpensTheSpaceMenuIsAButtonFromItsFirstLayout() {
+        let (_, line) = made()
+
+        #expect(line.accessibilityRole() == .button)
+    }
+
+    @Test func aTitleThatLosesItsActionReadsAsTextAgain() {
+        let (_, line) = made()
+
+        line.act = nil
+
+        #expect(line.accessibilityRole() == .staticText)
+    }
+
+    @Test func thePrivateTitleStaysTextEvenWithAnAction() {
+        let line = SpaceTitleLineView()
+        line.kind = .privateWindow
+
+        line.act = {}
+
+        #expect(line.accessibilityRole() == .staticText)
+    }
 }
