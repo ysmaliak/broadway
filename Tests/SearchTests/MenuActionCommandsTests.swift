@@ -269,11 +269,13 @@ struct MenuActionCommandsTests {
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
+        browser.tabs.first?.restore(url: URL(string: "about:blank#1")!, title: "Tab 1")
         try #require(browser.tabs.count == 1)
         #expect(!Command.available("tabs.next", in: browser))
         #expect(!Command.available("tabs.previous", in: browser))
 
         browser.newTab()
+        try #require(browser.tabs.count == 2)
 
         #expect(Command.available("tabs.next", in: browser))
         #expect(Command.available("tabs.previous", in: browser))
