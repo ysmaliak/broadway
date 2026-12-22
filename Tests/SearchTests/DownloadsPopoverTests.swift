@@ -133,6 +133,22 @@ final class DownloadsPopoverTests {
         #expect(RecentDownloadsView.menuVerbs(for: .none).isEmpty)
     }
 
+    @Test func voiceOverCanMoveAHeldFileToDownloads() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("downloads-popover-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let here = folder.appendingPathComponent("held.pdf")
+        FileManager.default.createFile(atPath: here.path, contents: Data(count: 8))
+        var held = Keep(name: "held.pdf", from: "example.com", path: here.path, date: Date())
+        held.held = true
+        let cell = DownloadCell()
+
+        cell.show(.kept(held))
+        let names = cell.accessibilityCustomActions()?.map(\.name) ?? []
+
+        #expect(names == ["Open", "Show in Finder", "Move to Downloads", "Remove from List"])
+    }
+
     @Test func aWordRowAtTheFootTakesAClickOverItsWhole24Points() throws {
         let loot = Loot()
         let fetches = Fetches(loot: loot)

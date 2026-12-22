@@ -954,9 +954,7 @@ final class DownloadCell: NSTableCellView {
     }
 
     private var actions: [NSAccessibilityCustomAction] {
-        var all = verbs
-        if case .kept(let keep) = line { all = (keep.stillThere ? [.open, .reveal] : []) + [.forget] }
-        return all.map { verb in
+        return RecentDownloadsView.menuVerbs(for: line).map { verb in
             NSAccessibilityCustomAction(name: verb.title) { [weak self] in
                 self?.run?(verb)
                 return true
