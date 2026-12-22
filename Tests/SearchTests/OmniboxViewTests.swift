@@ -107,6 +107,32 @@ struct OmniboxViewTests {
         #expect(layer.hitTest(NSPoint(x: 10, y: 590)) == nil)
     }
 
+    private func edited(_ browser: Browser) throws -> (field: AddressTextField, editor: NSTextView, window: NSWindow) {
+        let field = AddressTextField(keys: AddressFieldKeys(browser: browser))
+        field.frame = NSRect(x: 0, y: 0, width: 400, height: 28)
+        let window = window(field)
+        window.makeFirstResponder(field)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        return (field, editor, window)
+    }
+
+    @Test func aPickedRowSelectsItsAddedTailInUTF16Units() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let (field, editor, window) = try edited(browser)
+        defer { window.close() }
+        browser.typed = "ที่พัก"
+        browser.offers = [Suggestion(key: "ที่พักเชียงใหม่", title: "Stay", url: URL(string: "https://stay.example/")!, kind: .visited)]
+        browser.fieldSections = []
+        browser.picked = 0
+
+        field.update(browser: browser, tab: nil, search: nil, prompt: AddressTextField.prompt, live: false)
+
+        #expect(field.stringValue == "ที่พักเชียงใหม่")
+        #expect(editor.selectedRange() == NSRange(location: 6, length: 9))
+    }
+
     private func pageBrowser() -> Browser {
         let browser = Browser(record: WindowRecord())
         browser.open(URL(string: "https://a.example/")!, foreground: true)

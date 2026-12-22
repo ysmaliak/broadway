@@ -1064,7 +1064,7 @@ final class AddressTextField: NSTextField {
         if want != keys.synced {
             keys.synced = want
             stringValue = want
-            keys.select(from: search == nil ? browser.typed.count : want.count, in: self)
+            keys.select(from: search == nil ? browser.typed.utf16.count : want.utf16.count, in: self)
         }
         let shownPrompt = search != nil ? "Search actions" : browser.fieldPlace.map { "Search \($0.title)" } ?? prompt
         if keys.placeholder != shownPrompt {
@@ -1140,7 +1140,7 @@ final class AddressFieldKeys: NSObject, NSTextFieldDelegate {
             .foregroundColor: Palette.NS.ink,
         ]
         if browser.active?.isBlank == true, !browser.typed.isEmpty {
-            select(from: browser.typed.count, in: field)
+            select(from: browser.typed.utf16.count, in: field)
         } else {
             editor.selectAll(nil)
         }
@@ -1168,7 +1168,7 @@ final class AddressFieldKeys: NSObject, NSTextFieldDelegate {
 
         field.stringValue = text + ending
         synced = field.stringValue
-        select(from: text.count, in: field)
+        select(from: text.utf16.count, in: field)
     }
 
     func select(from start: Int, in field: NSTextField) {
@@ -1177,7 +1177,7 @@ final class AddressFieldKeys: NSObject, NSTextFieldDelegate {
             .backgroundColor: Palette.NS.ink.withAlphaComponent(0.12),
             .foregroundColor: Palette.NS.ink,
         ]
-        let length = field.stringValue.count
+        let length = (field.stringValue as NSString).length
         guard start <= length else { return }
         editor.selectedRange = NSRange(location: start, length: length - start)
     }
