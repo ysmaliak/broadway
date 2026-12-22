@@ -200,9 +200,11 @@ enum HookClock {
     static func start() {
         guard timer == nil else { return }
         started = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        let made = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { tick() }
         }
+        made.tolerance = 5
+        timer = made
     }
 
     static func reset(at date: Date = Date()) {

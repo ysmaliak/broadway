@@ -66,7 +66,7 @@ enum AgentBoard {
         AgentLinks.wire()
         CodexDesktop.shared.wake()
         AgentDesk.shared.told = { question in AgentNotice.tell(question) }
-        clock = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        let made = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated {
                 guard !sweeping else { return }
                 sweeping = true
@@ -77,6 +77,8 @@ enum AgentBoard {
                 }
             }
         }
+        made.tolerance = 5
+        clock = made
     }
 }
 
