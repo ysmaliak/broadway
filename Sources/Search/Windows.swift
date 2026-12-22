@@ -175,6 +175,7 @@ enum Browsers {
             return
         }
         let browser = browser(for: key) ?? key.parent.flatMap(browser(for:)) ?? acting
+        guard !browser.shut else { return }
         tab ? browser.closeFront() : browser.closeWindow()
     }
 

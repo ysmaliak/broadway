@@ -257,8 +257,17 @@ enum MenuBar {
     }
 
     private static func act(_ title: String, key id: String? = nil, enabled: Bool = true, on: Bool = false,
-                            _ run: @escaping (Browser) -> Void) -> NSMenuItem {
-        command(title, key: id, enabled: enabled, on: on) { run(current) }
+                            window needsWindow: Bool = true, _ run: @escaping (Browser) -> Void) -> NSMenuItem {
+        command(title, key: id, enabled: enabled, on: on) {
+            let browser = current
+            bring(browser, needsWindow: needsWindow)
+            run(browser)
+        }
+    }
+
+    static func bring(_ browser: Browser, needsWindow: Bool) {
+        guard needsWindow, browser.shut, !browser.keepsNothing else { return }
+        Browsers.show(browser)
     }
 
     private static func standard(_ title: String, _ action: Selector, _ key: String = "",
@@ -305,10 +314,10 @@ enum MenuBar {
         menu.addItem(quit)
         attach(menu, at: updates == nil ? 3 : 4) {
             [
-                act("Settings…", key: "app.settings") { $0.tuning = true },
+                act("Settings…", key: "app.settings", window: !SettingsWindow.stands) { $0.tuning = true },
                 act("Passwords", key: "app.passwords") { $0.managing = true },
-                act("Warn Before Quitting", on: current.prefs.confirmsQuit) { $0.prefs.confirmsQuit.toggle() },
-                act("Open at Login", on: OpenAtLogin.on) { OpenAtLogin.toggle(in: $0) },
+                act("Warn Before Quitting", on: current.prefs.confirmsQuit, window: false) { $0.prefs.confirmsQuit.toggle() },
+                act("Open at Login", on: OpenAtLogin.on, window: false) { OpenAtLogin.toggle(in: $0) },
             ]
         }
         return menu
@@ -363,7 +372,7 @@ enum MenuBar {
         return menu
     }
 
-    private static func file() -> [NSMenuItem] {
+    static func file() -> [NSMenuItem] {
         let browser = current
         var items: [NSMenuItem] = [
             command("New Window", key: "file.newWindow") { Browsers.newWindow() },
@@ -377,8 +386,8 @@ enum MenuBar {
             .separator(),
         ]
         if Front.shared.browserKey {
-            items.append(command("Close Tab", key: "file.closeTab") { Browsers.closeKey(tab: true) })
-            items.append(command("Close Window", key: "file.closeWindow") { Browsers.closeKey(tab: false) })
+            items.append(command("Close Tab", key: "file.closeTab", enabled: !browser.shut) { Browsers.closeKey(tab: true) })
+            items.append(command("Close Window", key: "file.closeWindow", enabled: !browser.shut) { Browsers.closeKey(tab: false) })
         } else {
             items.append(command("Close Window", key: "file.closeTab") { Browsers.closeKey(tab: true) })
         }
@@ -396,7 +405,7 @@ enum MenuBar {
         let browser = current
         let substitutions = [command("Show Substitutions") { Substitution.showPanel() }, .separator()]
             + Substitution.allCases.map { kind in
-                act(kind.title, on: browser.substitutes(kind)) { $0.toggleSubstitution(kind) }
+                act(kind.title, on: browser.substitutes(kind), window: false) { $0.toggleSubstitution(kind) }
             }
         return [
             .separator(),
@@ -415,7 +424,7 @@ enum MenuBar {
             .separator(),
             submenu("Substitutions", substitutions),
             submenu("Spelling and Grammar", [
-                act("Correct Spelling Automatically", on: browser.prefs.autocorrect) { $0.prefs.autocorrect.toggle() },
+                act("Correct Spelling Automatically", on: browser.prefs.autocorrect, window: false) { $0.prefs.autocorrect.toggle() },
             ]),
         ]
     }
@@ -425,8 +434,8 @@ enum MenuBar {
         let active = browser.active
         var items: [NSMenuItem] = [
             act(browser.folded ? "Show Sidebar" : "Hide Sidebar", key: "view.fold") { $0.toggleFold() },
-            act("Sidebar on Right", on: browser.prefs.sidePosition == .right) { $0.prefs.sidePosition = $0.prefs.sidePosition == .right ? .left : .right },
-            act("Stack Spaces", on: browser.prefs.stackedSpaces) { $0.prefs.stackedSpaces.toggle() },
+            act("Sidebar on Right", on: browser.prefs.sidePosition == .right, window: false) { $0.prefs.sidePosition = $0.prefs.sidePosition == .right ? .left : .right },
+            act("Stack Spaces", on: browser.prefs.stackedSpaces, window: false) { $0.prefs.stackedSpaces.toggle() },
             act("Shut All Folders", key: "view.foldGroups", enabled: Command.available("view.foldGroups", in: browser)) { $0.foldAllGroups(true) },
             act("Open All Folders", key: "view.unfoldGroups", enabled: Command.available("view.unfoldGroups", in: browser)) { $0.foldAllGroups(false) },
             .separator(),
@@ -451,7 +460,7 @@ enum MenuBar {
         }
         items += [
             .separator(),
-            act("Darken Bright Pages", on: browser.prefs.darkensPages) { $0.prefs.darkensPages.toggle() },
+            act("Darken Bright Pages", on: browser.prefs.darkensPages, window: false) { $0.prefs.darkensPages.toggle() },
         ]
         if browser.prefs.darkensPages {
             items += [
@@ -477,7 +486,7 @@ enum MenuBar {
                 act("JavaScript Console", key: "view.console") { $0.showConsole() },
                 act("Inspect Element", key: "view.inspect") { $0.inspectElement() },
                 .separator(),
-                act("Allow Scripts to Drive Broadway", on: browser.prefs.bench) { $0.prefs.bench.toggle() },
+                act("Allow Scripts to Drive Broadway", on: browser.prefs.bench, window: false) { $0.prefs.bench.toggle() },
             ]),
         ]
         return items
@@ -582,7 +591,7 @@ enum MenuBar {
             act(browser.pageKept ? "Edit Bookmark\u{2026}" : "Add This Page", key: "bookmarks.add",
                 enabled: browser.active?.isWeb ?? false) { $0.bookmarkCurrent() },
             act("Show Bookmarks", key: "bookmarks.show") { $0.bookmarking = true },
-            act("Show Bookmarks Bar", key: "bookmarks.bar", on: browser.prefs.bookmarksBar) { $0.prefs.bookmarksBar.toggle() },
+            act("Show Bookmarks Bar", key: "bookmarks.bar", on: browser.prefs.bookmarksBar, window: false) { $0.prefs.bookmarksBar.toggle() },
         ]
     }
 
@@ -594,8 +603,8 @@ enum MenuBar {
             items.append(.sectionHeader(title: "Recently Visited"))
             for trace in visited {
                 let url = trace.url
-                items.append(line(command(trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title) {
-                    current.open(url, foreground: true)
+                items.append(line(act(trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title) {
+                    $0.open(url, foreground: true)
                 }, url))
             }
         }
