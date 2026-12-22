@@ -135,4 +135,110 @@ struct KeyFocusTests {
         #expect(seen.contains { $0 is KitSwitch }, "\(seen.map { String(describing: type(of: $0)) })")
         #expect(seen.contains { $0 is KitChoice || $0 is NSPopUpButton || $0 is KitButton })
     }
+
+    private func key(_ code: UInt16, _ characters: String, in window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                      context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+                                      keyCode: code))
+    }
+
+    private func sized(_ view: NSView) -> NSView {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([view.widthAnchor.constraint(equalToConstant: 300), view.heightAnchor.constraint(equalToConstant: 90)])
+        return view
+    }
+
+    @Test func anAccountsTileTakesFocusAndSpaceChoosesIt() throws {
+        var chosen: [SpaceAccounts] = []
+        let accounts = NewSpaceAccountsView(picked: .shared)
+        accounts.pick = { chosen.append($0) }
+        let window = window([sized(accounts)])
+        defer { window.close() }
+        let tiles = accounts.kitSubviews(of: NewSpaceAccountsTile.self)
+        let separate = try #require(tiles.first { $0.kind == .separate })
+
+        let seen = withKeyboardAccess(true) { walk(window, steps: 4) }
+        let unreached = withKeyboardAccess(false) { separate.acceptsFirstResponder }
+        separate.keyDown(with: try key(49, " ", in: window))
+
+        #expect(tiles.allSatisfy { tile in seen.contains { $0 === tile } })
+        #expect(!unreached)
+        #expect(chosen == [.separate])
+        #expect(accounts.picked == .separate)
+    }
+
+    @Test func arrowsMoveTheAccountsChoiceAndItsFocus() throws {
+        var chosen: [SpaceAccounts] = []
+        let accounts = NewSpaceAccountsView(picked: .shared)
+        accounts.pick = { chosen.append($0) }
+        let window = window([sized(accounts)])
+        defer { window.close() }
+        let tiles = accounts.kitSubviews(of: NewSpaceAccountsTile.self)
+        let shared = try #require(tiles.first { $0.kind == .shared })
+        let separate = try #require(tiles.first { $0.kind == .separate })
+
+        let focused: NSResponder? = try withKeyboardAccess(true) {
+            _ = walk(window, steps: 0)
+            window.makeFirstResponder(shared)
+            shared.keyDown(with: try key(124, "", in: window))
+            shared.keyDown(with: try key(123, "", in: window))
+            return window.firstResponder
+        }
+
+        #expect(chosen == [.separate])
+        #expect(focused === separate)
+    }
+
+    @Test func aLookTileTakesFocusAndSpaceChoosesIt() throws {
+        var chosen: [String] = []
+        let picker = SpaceLookPicker(picked: SpaceLook.offers[0].id) { chosen.append($0) }
+        let window = window([picker])
+        defer { window.close() }
+        let second = picker.tiles[1]
+
+        let seen = withKeyboardAccess(true) { walk(window, steps: picker.tiles.count + 2) }
+        second.keyDown(with: try key(49, " ", in: window))
+
+        #expect(picker.tiles.allSatisfy { tile in seen.contains { $0 === tile } })
+        #expect(chosen == [SpaceLook.offers[1].id])
+        #expect(picker.picked == SpaceLook.offers[1].id)
+    }
+
+    @Test func arrowsMoveTheLookAcrossAndDownItsGridAndStopAtARowsEnd() throws {
+        var chosen: [String] = []
+        let picker = SpaceLookPicker(picked: SpaceLook.offers[0].id, columns: 3) { chosen.append($0) }
+        let window = window([picker])
+        defer { window.close() }
+        let offers = SpaceLook.offers.map(\.id)
+        try #require(offers.count >= 6)
+
+        try withKeyboardAccess(true) {
+            picker.tiles[0].keyDown(with: try key(124, "", in: window))
+            picker.tiles[1].keyDown(with: try key(125, "", in: window))
+            picker.tiles[2].keyDown(with: try key(124, "", in: window))
+            picker.tiles[0].keyDown(with: try key(123, "", in: window))
+        }
+
+        #expect(chosen == [offers[1], offers[4]])
+    }
+
+    @Test func returnOnAFocusedTileGoesOnToItsCard() throws {
+        final class Card: NSView {
+            var keys: [UInt16] = []
+            override func keyDown(with event: NSEvent) { keys.append(event.keyCode) }
+        }
+        var chosen: [SpaceAccounts] = []
+        let accounts = NewSpaceAccountsView(picked: .shared)
+        accounts.pick = { chosen.append($0) }
+        let card = Card(frame: NSRect(x: 0, y: 0, width: 300, height: 120))
+        card.addSubview(accounts)
+        let window = window([card])
+        defer { window.close() }
+        let separate = try #require(accounts.kitSubviews(of: NewSpaceAccountsTile.self).first { $0.kind == .separate })
+
+        separate.keyDown(with: try key(36, "\r", in: window))
+
+        #expect(chosen.isEmpty)
+        #expect(card.keys == [36])
+    }
 }

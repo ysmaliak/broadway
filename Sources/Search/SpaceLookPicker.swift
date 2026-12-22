@@ -204,6 +204,7 @@ final class SpaceLookTile: KitHoverView {
     var picked: Bool { didSet { if picked != oldValue { restyle(animated: true) } } }
     var ring: NSColor { didSet { needsDisplay = true } }
     var action: () -> Void
+    var step: ((_ across: Int, _ down: Int) -> Void)?
 
     private let body = KitFlippedView()
     private let clip = KitFlippedView()
@@ -280,6 +281,25 @@ final class SpaceLookTile: KitHoverView {
     override var wantsUpdateLayer: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override var acceptsFirstResponder: Bool { KitFocus.takes(true) }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: Self.corner, yRadius: Self.corner).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+        switch event.keyCode {
+        case 123: step?(-1, 0)
+        case 124: step?(1, 0)
+        case 125: step?(0, 1)
+        case 126: step?(0, -1)
+        default:
+            guard plain, event.charactersIgnoringModifiers == " " else { return super.keyDown(with: event) }
+            action()
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {}
 
@@ -375,6 +395,14 @@ final class SpaceLookPicker: KitFlippedView {
                 guard let self else { return }
                 self.picked = offer.id
                 self.pick(offer.id)
+            }
+            made.step = { [weak self, weak made] across, down in
+                guard let self, let at = self.tiles.firstIndex(where: { $0 === made }) else { return }
+                let column = at % self.columns + across
+                let to = at + across + down * self.columns
+                guard (0..<self.columns).contains(column), self.tiles.indices.contains(to) else { return }
+                self.window?.makeFirstResponder(self.tiles[to])
+                self.tiles[to].action()
             }
             tiles.append(made)
             addSubview(made)

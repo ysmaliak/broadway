@@ -247,6 +247,12 @@ final class NewSpaceAccountsView: KitFlippedView {
                 self.picked = tile.kind
                 self.pick?(tile.kind)
             }
+            tile.step = { [weak self, weak tile] by in
+                guard let self, let at = self.tiles.firstIndex(where: { $0 === tile }), self.tiles.indices.contains(at + by) else { return }
+                let next = self.tiles[at + by]
+                self.window?.makeFirstResponder(next)
+                next.action?()
+            }
             addSubview(tile)
         }
         setAccessibilityElement(true)
@@ -280,6 +286,7 @@ final class NewSpaceAccountsTile: KitHoverView {
     let kind: SpaceAccounts
     var picked: Bool { didSet { if picked != oldValue { restyle(animated: true) } } }
     var action: (() -> Void)?
+    var step: ((Int) -> Void)?
     private let plate = KitBox(fill: Palette.NS.wash, corners: .radius(NewSpaceAccountsTile.radius))
     private let ring = KitBox(fill: nil, stroke: KitColor.ink, corners: .radius(NewSpaceAccountsTile.radius))
     private let symbol: KitSymbol
@@ -317,6 +324,24 @@ final class NewSpaceAccountsTile: KitHoverView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         frame.contains(point) ? self : nil
+    }
+
+    override var acceptsFirstResponder: Bool { KitFocus.takes(true) }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: Self.radius, yRadius: Self.radius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+        switch event.keyCode {
+        case 123: step?(-1)
+        case 124: step?(1)
+        default:
+            guard plain, event.charactersIgnoringModifiers == " " else { return super.keyDown(with: event) }
+            action?()
+        }
     }
 
     override func mouseDown(with event: NSEvent) {}
