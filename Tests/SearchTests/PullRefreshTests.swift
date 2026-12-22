@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Testing
 @testable import Search
 
@@ -256,5 +257,51 @@ struct PullRefreshTests {
         #expect(!off)
         #expect(SettingsIndex.items.contains { $0.id == PullRefresh.key && $0.group == "pages" })
         store.removePersistentDomain(forName: name)
+    }
+
+    private func page(scrollY: Double, boxScrollTop: Double) throws -> JSContext {
+        let context = try #require(JSContext())
+        context.evaluateScript("""
+        var said = [], styles = 0, listeners = {};
+        var box = { nodeType: 1, scrollHeight: 900, clientHeight: 300, scrollTop: \(boxScrollTop), flow: 'auto' };
+        var plain = { nodeType: 1, scrollHeight: 10, clientHeight: 10, scrollTop: 0, flow: 'visible' };
+        var document = { contentType: 'text/html', documentElement: { nodeType: 1, flow: 'visible' }, body: plain };
+        var window = { scrollY: \(scrollY), visualViewport: { scale: 1 }, webkit: { messageHandlers: { broadwayScroll: {
+          postMessage: function (message) { said.push(message.pull); }
+        } } } };
+        window.top = window;
+        function addEventListener(type, callback) { listeners[type] = callback; }
+        function setTimeout(callback) { callback(); }
+        function getComputedStyle(el) {
+          styles++;
+          return { overflowY: el.flow, overscrollBehaviorY: 'auto', flexDirection: 'column' };
+        }
+        function wheelUp() {
+          listeners.wheel({ deltaX: 0, deltaY: -8, defaultPrevented: false, composedPath: function () { return [plain, box, plain]; } });
+        }
+        """)
+        context.evaluateScript(PullRefresh.watch)
+        context.evaluateScript("said = []; styles = 0; wheelUp();")
+        return context
+    }
+
+    @Test func aPageScrolledDownRefusesThePullWithoutReadingAnyStyle() throws {
+        let context = try page(scrollY: 100, boxScrollTop: 40)
+
+        #expect(context.evaluateScript("JSON.stringify(said)")?.toString() == "[\"scrolled\"]")
+        #expect(context.evaluateScript("styles")?.toInt32() == 0)
+    }
+
+    @Test func aScrolledBoxUnderThePointerStillRefusesThePullAtThePagesTop() throws {
+        let context = try page(scrollY: 0, boxScrollTop: 40)
+
+        #expect(context.evaluateScript("JSON.stringify(said)")?.toString() == "[\"scroller\"]")
+    }
+
+    @Test func aPageAtItsTopWithNothingScrolledIsFreeToPull() throws {
+        let context = try page(scrollY: 0, boxScrollTop: 0)
+
+        #expect(context.evaluateScript("JSON.stringify(said)")?.toString() == "[\"free\"]")
+        #expect(context.evaluateScript("window.__broadwayPull()")?.toString() == "")
     }
 }

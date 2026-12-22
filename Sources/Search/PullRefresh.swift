@@ -79,17 +79,25 @@ enum PullRefresh {
         if (el && el.tagName === 'INPUT') forget(function (other) { return other === el; });
       }, true);
 
-      function page() {
+      function quick() {
         if (document.contentType === 'application/pdf') return 'pdf';
         if (document.fullscreenElement || document.webkitFullscreenElement) return 'fullscreen';
         var vv = window.visualViewport;
         if (vv && vv.scale > 1.01) return 'pinched';
         if ((window.scrollY || 0) > 0.5) return 'scrolled';
+        return '';
+      }
+
+      function styled() {
         var html = getComputedStyle(document.documentElement).overscrollBehaviorY;
         var body = document.body ? getComputedStyle(document.body).overscrollBehaviorY : 'auto';
         if ((html && html !== 'auto') || (body && body !== 'auto')) return 'contained';
         if (held()) return 'typing';
         return '';
+      }
+
+      function page() {
+        return quick() || styled();
       }
 
       function under(e) {
@@ -119,7 +127,7 @@ enum PullRefresh {
       addEventListener('wheel', function (e) {
         if (e.deltaY >= 0 || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
         var at = Date.now();
-        var why = under(e) || page();
+        var why = quick() || under(e) || styled();
         if (why) return say(why, at);
         setTimeout(function () { say(e.defaultPrevented ? 'prevented' : '', at); }, 0);
       }, { passive: true, capture: true });
