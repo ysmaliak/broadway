@@ -253,6 +253,12 @@ final class Meetings {
     @ObservationIgnored private var watchers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var ticks = 0
     @ObservationIgnored private var refreshGeneration = 0
+    @ObservationIgnored private var kept: [CalendarEvent] = []
+    @ObservationIgnored private var readAt: Date?
+    @ObservationIgnored private var rereading = false
+    @ObservationIgnored private var readsAgain = false
+
+    static let rereads: TimeInterval = 3600
 
     init(source: CalendarSource?) {
         self.source = source
@@ -262,6 +268,8 @@ final class Meetings {
         refreshGeneration &+= 1
         self.source = source
         known = []
+        kept = []
+        readAt = nil
         calendarList = []
         MeetingAlerts.shared.sync()
     }
@@ -295,6 +303,8 @@ final class Meetings {
             clock = now
             if next != nil { next = nil }
             known = []
+            kept = []
+            readAt = nil
             return
         }
         let generation = refreshGeneration
@@ -302,11 +312,32 @@ final class Meetings {
             source.events(from: now.addingTimeInterval(-12 * 3600), to: now.addingTimeInterval(36 * 3600))
         }.value
         guard generation == refreshGeneration else { return }
-        clock = now
+        kept = found
+        readAt = now
         known = found.filter { !$0.declined }.map(Meeting.init(event:)).filter { $0.link != nil }
+        repick(at: now)
+    }
+
+    private func repick(at now: Date) {
+        clock = now
         let quiet = skipped()
-        let picked = Self.pick(found.filter { !quiet.contains($0.calendar) }, at: now)
+        let picked = Self.pick(kept.filter { !quiet.contains($0.calendar) }, at: now)
         if picked != next { next = picked }
+    }
+
+    func reread() {
+        if rereading {
+            readsAgain = true
+            return
+        }
+        rereading = true
+        Task {
+            repeat {
+                readsAgain = false
+                await refresh()
+            } while readsAgain
+            rereading = false
+        }
     }
 
     func events(from start: Date, to end: Date) async -> [CalendarEvent] {
@@ -321,10 +352,7 @@ final class Meetings {
         for (hub, name) in [(center, Notification.Name.EKEventStoreChanged), (center, .NSSystemTimeZoneDidChange),
                             (center, .NSSystemClockDidChange), (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
             let watcher = hub.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    Task { await self.refresh() }
-                }
+                MainActor.assumeIsolated { self?.reread() }
             }
             watchers.append((hub, watcher))
         }
@@ -334,7 +362,7 @@ final class Meetings {
         tick.tolerance = 5
         RunLoop.main.add(tick, forMode: .common)
         timer = tick
-        Task { await refresh() }
+        reread()
     }
 
     func stop() {
@@ -343,17 +371,22 @@ final class Meetings {
         timer = nil
         for (hub, watcher) in watchers { hub.removeObserver(watcher) }
         watchers = []
+        readsAgain = false
         next = nil
         known = []
+        kept = []
+        readAt = nil
         calendarList = []
     }
 
-    private func tick() {
+    func tick(at now: Date = Date()) {
         ticks += 1
-        if ticks % 4 == 0 {
-            Task { await refresh() }
+        if ticks % 4 != 0 {
+            clock = now
+        } else if let readAt, now.timeIntervalSince(readAt) < Self.rereads {
+            repick(at: now)
         } else {
-            clock = Date()
+            reread()
         }
     }
 

@@ -270,6 +270,9 @@ final class MeetingAlerts {
     private var dismissed: Set<String>
     private var snoozed: [String: Date] = [:]
     private var changes: AnyCancellable?
+    private var rereading = false
+    private var readsAgain = false
+    private var turn = 0
     private lazy var panel = MeetingAlertPanel(alerts: self)
 
     init(meetings: Meetings, prefs: MeetingAlertPrefs, store: UserDefaults = Store.settings) {
@@ -316,6 +319,9 @@ final class MeetingAlerts {
         watchers = []
         reading?.cancel()
         reading = nil
+        turn &+= 1
+        rereading = false
+        readsAgain = false
         events = []
         readAt = nil
         schedule(nil)
@@ -323,7 +329,20 @@ final class MeetingAlerts {
     }
 
     func reread() {
-        reading = Task { await refresh() }
+        if rereading {
+            readsAgain = true
+            return
+        }
+        rereading = true
+        turn &+= 1
+        let mine = turn
+        reading = Task {
+            repeat {
+                readsAgain = false
+                await refresh()
+            } while readsAgain && mine == turn
+            if mine == turn { rereading = false }
+        }
     }
 
     func refresh() async {

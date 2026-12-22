@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import Testing
 @testable import Search
 
@@ -7,6 +8,7 @@ private final class FakeCalendar: CalendarSource, @unchecked Sendable {
     var granted: Bool
     var answer: Bool
     var asked = 0
+    var reads = 0
 
     init(events: [CalendarEvent] = [], granted: Bool = true, answer: Bool = true) {
         stored = events
@@ -23,7 +25,8 @@ private final class FakeCalendar: CalendarSource, @unchecked Sendable {
     }
 
     func events(from start: Date, to end: Date) -> [CalendarEvent] {
-        stored.filter { $0.end > start && $0.start < end }
+        reads += 1
+        return stored.filter { $0.end > start && $0.start < end }
     }
 }
 
@@ -463,5 +466,50 @@ struct NextMeetingTests {
         }
 
         #expect(seen == ["m0", "m1", "m2"])
+    }
+
+    @Test func ticksMoveToTheNextMeetingFromTheEventsAlreadyReadWithoutReadingAgain() async throws {
+        let ending = CalendarEvent(id: "ending", title: "ending", start: Date().addingTimeInterval(-600), end: Date().addingTimeInterval(60))
+        let coming = CalendarEvent(id: "coming", title: "coming", start: Date().addingTimeInterval(1200), end: Date().addingTimeInterval(3000))
+        let fake = FakeCalendar(events: [ending, coming])
+        let meetings = Meetings(source: fake)
+        meetings.start()
+        defer { meetings.stop() }
+        for _ in 0..<300 where meetings.next == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let atStart = meetings.next?.event.id
+
+        for _ in 0..<4 { meetings.tick(at: Date().addingTimeInterval(120)) }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(atStart == "ending")
+        #expect(meetings.next?.event.id == "coming")
+        #expect(fake.reads == 1)
+    }
+
+    @Test func aTickAnHourAfterTheLastReadReadsTheCalendarAgain() async throws {
+        let fake = FakeCalendar(events: [])
+        let meetings = Meetings(source: fake)
+        meetings.start()
+        defer { meetings.stop() }
+        for _ in 0..<300 where fake.reads < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(100))
+
+        for _ in 0..<4 { meetings.tick(at: Date().addingTimeInterval(Meetings.rereads + 60)) }
+        for _ in 0..<300 where fake.reads < 2 { try await Task.sleep(for: .milliseconds(10)) }
+
+        #expect(fake.reads == 2)
+    }
+
+    @Test func threeCalendarChangesInARowCostThePinOneMoreRead() async throws {
+        let fake = FakeCalendar(events: [])
+        let meetings = Meetings(source: fake)
+        meetings.start()
+        defer { meetings.stop() }
+
+        for _ in 0..<3 { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) }
+        for _ in 0..<300 where fake.reads < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(fake.reads == 2)
     }
 }

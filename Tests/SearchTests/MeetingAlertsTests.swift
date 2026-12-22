@@ -391,6 +391,20 @@ final class MeetingAlertsTests {
         alerts.stop()
     }
 
+    @Test func threeCalendarChangesInARowCostTheAlertsOneMoreRead() async {
+        let source = AlertCalendar([event("later", in: 30)])
+        let clock = Clock(now)
+        let alerts = alerts(source, clock: clock)
+        alerts.start()
+
+        for _ in 0..<3 { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) }
+        await alerts.reading?.value
+
+        #expect(source.reads == 2)
+        #expect(alerts.reads == 2)
+        alerts.stop()
+    }
+
     @Test func leadChangeAndDismissReplanWithoutReading() async {
         let meeting = event("review", in: 4)
         let source = AlertCalendar([meeting])
