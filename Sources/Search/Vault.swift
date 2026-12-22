@@ -109,8 +109,9 @@ enum Vault {
     }
 
     static func off<Value>(_ read: @escaping @Sendable () -> Value) async -> Value {
-        await withCheckedContinuation { done in
-            reader.async { done.resume(returning: read()) }
+        let calls = Keychain.calls
+        return await withCheckedContinuation { done in
+            reader.async { done.resume(returning: Keychain.$calls.withValue(calls) { read() }) }
         }
     }
 

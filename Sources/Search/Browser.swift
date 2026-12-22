@@ -1263,7 +1263,7 @@ final class Browser: NSObject {
             tab.fill(user: read.user, password: read.password, onlyOn: page) { [weak self] worked in
                 if !worked { self?.announce("The sign-in fields are gone") }
             }
-            await Vault.off { Vault.touch(read) }
+            if !tab.shy { await Vault.off { Vault.touch(read) } }
         }
     }
 
