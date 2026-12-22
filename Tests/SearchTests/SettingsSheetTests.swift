@@ -257,4 +257,30 @@ struct SettingsSheetTests {
         window.isReleasedWhenClosed = false
         return window
     }
+
+    @Test func theQuickActionSheetsKeyLoopHoldsItsButtons() {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let sheet = QuickActionSheetView(store: QuickActions.shared, history: browser.history, draft: QuickActionDraft())
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: sheet.frame.width, height: sheet.frame.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = sheet
+        var walked: [NSView] = []
+        var next: NSView? = sheet.nameField.field.nextKeyView
+
+        while let view = next, view !== sheet.nameField.field, walked.count < 8 {
+            walked.append(view)
+            next = view.nextKeyView
+        }
+
+        let titles = walked.compactMap { ($0 as? KitBroadwayButton)?.accessibilityLabel() }
+        #expect(walked.count == 4)
+        #expect(walked.first === sheet.aliasField.field)
+        #expect(titles.first == "Cancel")
+        #expect(titles.count == 2)
+        #expect(next === sheet.nameField.field)
+    }
 }

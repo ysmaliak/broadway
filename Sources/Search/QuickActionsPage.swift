@@ -490,7 +490,9 @@ final class QuickActionSheetView: KitFlippedView {
         window.initialFirstResponder = nameField.field
         nameField.field.nextKeyView = aliasField.field
         aliasField.field.nextKeyView = addressField.field
-        addressField.field.nextKeyView = nameField.field
+        addressField.field.nextKeyView = cancel
+        cancel.nextKeyView = save
+        save.nextKeyView = nameField.field
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.focusFirst() } }
     }
 
