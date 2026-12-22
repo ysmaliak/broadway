@@ -112,13 +112,24 @@ enum Completions {
         return rows.compactMap { row in (row["value"] as? String).map { ($0, row["about"] as? String ?? "") } }
     }
 
-    static func answer(_ words: [String], context: Context) -> Exit {
+    static func needsCatalog(_ typed: [String]) -> Bool {
+        guard let first = typed.first else { return true }
+        if Nouns.noun(first) != nil || Nouns.aliases[first] != nil { return false }
+        if first == "help" { return typed.count != 2 }
+        return Builtins.find(first) == nil
+    }
+
+    static func found(_ words: [String], context: Context) -> [(String, String)] {
         let split = words.firstIndex(of: "--") ?? words.count
         let current = split + 1 < words.count ? words[split + 1] : ""
         let typed = Array(words[..<split])
-        var found = candidates(typed, current: current, catalog: context.catalog())
+        var found = candidates(typed, current: current, catalog: needsCatalog(typed) ? context.catalog(within: 0.25) : Catalog(nil))
         if let kind = wants(typed) { found = values(kind, context: context).filter { $0.0.hasPrefix(current) } + found }
-        for (name, what) in found {
+        return found
+    }
+
+    static func answer(_ words: [String], context: Context) -> Exit {
+        for (name, what) in found(words, context: context) {
             context.console.line(what.isEmpty ? name : "\(name)\t\(Plain.cell(what))")
         }
         return .done

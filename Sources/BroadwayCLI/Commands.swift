@@ -52,6 +52,15 @@ final class Context {
         return found
     }
 
+    func catalog(within seconds: Double) -> Catalog {
+        if let loaded { return loaded }
+        guard let asked = place.connect() else { return Catalog(nil) }
+        defer { close(asked.fd) }
+        asked.patience(seconds)
+        guard asked.send(["op": "tools"]), let reply = asked.object(), let commands = reply["commands"] as? [[String: Any]] else { return Catalog(nil) }
+        return Catalog(commands)
+    }
+
     func command(_ word: String) -> Command? {
         if let loaded { return loaded.find(word) }
         let was = Link.watch?.reads

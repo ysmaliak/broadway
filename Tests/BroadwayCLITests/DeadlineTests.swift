@@ -120,4 +120,52 @@ struct DeadlineTests {
         #expect(Link.halted?.retrySafe == true)
         #expect(Link.watch?.reads == false)
     }
+
+    private func completed(_ words: [String]) throws -> (found: [String], took: TimeInterval) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString.prefix(6))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("s.sock").path
+        let server = socket(AF_UNIX, SOCK_STREAM, 0)
+        _ = UnixAddress.call(server, path) { Darwin.bind($0, $1, $2) }
+        listen(server, 8)
+        defer { close(server) }
+        let (globals, _) = try Globals.extract([], environment: [:])
+        let place = Place(socket: path, wakes: false, world: nil, bundle: nil, named: false)
+        let context = Context(globals: globals, console: Console(json: true, quiet: true, noColor: true, environment: [:]), place: place,
+                              environment: [:], binary: "/nonexistent/broadway")
+        Link.halted = nil
+        Link.watch = Link.Watch(socket: path, deadline: nil, reads: true)
+        defer { Link.watch = nil; Link.halted = nil }
+
+        let began = Date()
+        let found = Completions.found(words, context: context).map(\.0)
+
+        return (found, Date().timeIntervalSince(began))
+    }
+
+    @Test func aNounsVerbsCompleteAtOnceWhileBroadwayIsNotAnswering() throws {
+        let asked = try completed(["spaces", "--", "sw"])
+
+        #expect(asked.found.contains("switch"))
+        #expect(asked.took < 0.5)
+    }
+
+    @Test func aBrowserCommandsNameGivesUpOnASilentBroadwayInWellUnderTheOldThirteenSeconds() throws {
+        let asked = try completed(["--", "sta"])
+
+        #expect(asked.found.contains("status"))
+        #expect(asked.took < 2)
+        #expect(Link.halted == nil)
+    }
+
+    @Test func onlyAWordThatMayBeABrowserCommandNeedsTheCatalog() {
+        #expect(Completions.needsCatalog([]))
+        #expect(Completions.needsCatalog(["click"]))
+        #expect(Completions.needsCatalog(["help"]))
+        #expect(!Completions.needsCatalog(["help", "tabs"]))
+        #expect(!Completions.needsCatalog(["spaces", "switch"]))
+        #expect(!Completions.needsCatalog(["zoom"]))
+        #expect(!Completions.needsCatalog(["setup"]))
+    }
 }
