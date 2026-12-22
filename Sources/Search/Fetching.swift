@@ -102,12 +102,17 @@ final class FetchEntry: Identifiable {
     }
 
     func record(_ progress: Progress, trackFile: Bool = true) {
-        completedBytes = max(0, progress.completedUnitCount)
-        totalBytes = max(0, progress.totalUnitCount)
-        fraction = totalBytes > 0
-            ? min(1, max(0, Double(completedBytes) / Double(totalBytes)))
-            : nil
+        let completed = max(0, progress.completedUnitCount)
+        let total = max(0, progress.totalUnitCount)
+        let share: Double? = total > 0 ? min(1, max(0, Double(completed) / Double(total))) : nil
+        if completedBytes != completed { completedBytes = completed }
+        if totalBytes != total { totalBytes = total }
+        if fraction != share { fraction = share }
         if trackFile { trackPartialFile() }
+    }
+
+    func awaitsItsFile(_ progress: Progress) -> Bool {
+        progress.completedUnitCount > 0 && destinationWasAbsent == true && destination != nil && partialFileVersion == nil
     }
 
     /// At a terminal callback progress can be ahead of the last queued KVO
@@ -341,6 +346,7 @@ final class Fetches {
     }
 
     private var running: [ObjectIdentifier: Running] = [:]
+    @ObservationIgnored private var pace = FetchPace()
     private var removals: [UUID: String] = [:]
     private var leaving: NoticeClock?
 
@@ -386,7 +392,7 @@ final class Fetches {
         done = false
         showing = true
         item.watch = download.progress.observe(\.fractionCompleted) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.measure() }
+            DispatchQueue.main.async { self?.progressed() }
         }
         measure()
         return true
@@ -428,6 +434,7 @@ final class Fetches {
     func beginStop(_ entry: FetchEntry, action: FetchEntry.StopAction) -> StopOperation? {
         guard entry.state == .downloading, let download = entry.download,
               let item = running[ObjectIdentifier(download)], item.entry === entry else { return nil }
+        measure()
         let token = entry.preparingToStop(action)
         item.stopAction = action
         tellDock()
@@ -653,9 +660,26 @@ final class Fetches {
         }
     }
 
+    private func progressed() {
+        let urgent = running.values.contains { $0.entry?.awaitsItsFile($0.download.progress) == true }
+        switch pace.tick(at: ProcessInfo.processInfo.systemUptime, urgent: urgent) {
+        case .now:
+            measure()
+        case .later(let wait):
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self else { return }
+                pace.fired()
+                measure()
+            }
+        case .nothing:
+            break
+        }
+    }
+
     /// The running downloads, together, in whole percents; each file's own
     /// progress and row are brought up to date on the way.
     private func measure() {
+        pace.measured(at: ProcessInfo.processInfo.systemUptime)
         var total: Int64 = 0
         var completed: Int64 = 0
         var sized = true
@@ -679,6 +703,36 @@ final class Fetches {
         guard !running.isEmpty else { return }
         let now: Double? = sized && total > 0 ? (Double(completed) / Double(total) * 100).rounded() / 100 : nil
         if now != fraction { fraction = now }
+    }
+}
+
+struct FetchPace {
+    static let gap: TimeInterval = 0.1
+
+    enum Step: Equatable {
+        case now
+        case later(TimeInterval)
+        case nothing
+    }
+
+    private(set) var measuredAt: TimeInterval?
+    private(set) var queued = false
+
+    mutating func tick(at now: TimeInterval, urgent: Bool = false) -> Step {
+        guard !urgent, let measuredAt else { return .now }
+        let wait = measuredAt + Self.gap - now
+        guard wait > 0, wait <= Self.gap else { return .now }
+        guard !queued else { return .nothing }
+        queued = true
+        return .later(wait)
+    }
+
+    mutating func measured(at now: TimeInterval) {
+        measuredAt = now
+    }
+
+    mutating func fired() {
+        queued = false
     }
 }
 
@@ -750,11 +804,15 @@ extension Fetches {
 }
 
 extension FetchEntry {
-    static func bytes(_ count: Int64) -> String {
+    private static let byteFormat: ByteCountFormatter = {
         let format = ByteCountFormatter()
         format.countStyle = .file
         format.zeroPadsFractionDigits = true
-        return format.string(fromByteCount: count)
+        return format
+    }()
+
+    static func bytes(_ count: Int64) -> String {
+        byteFormat.string(fromByteCount: count)
     }
 
     static func bench(_ name: String, _ state: State, done: Int64, total: Int64, error: String? = nil) -> FetchEntry {

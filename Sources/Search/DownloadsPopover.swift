@@ -859,6 +859,7 @@ final class DownloadCell: NSTableCellView {
     private var gone = false
     private var there = true
     private var pictured: String?
+    private var offeredActions: [DownloadVerb]?
 
     init() {
         super.init(frame: .zero)
@@ -911,13 +912,18 @@ final class DownloadCell: NSTableCellView {
         var tall = false
         switch line {
         case .entry(let entry):
-            let type = UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data
-            icon.image = NSWorkspace.shared.icon(for: type)
+            let ending = (entry.name as NSString).pathExtension
+            let picture = "entry " + ending
+            if pictured != picture {
+                icon.image = NSWorkspace.shared.icon(for: UTType(filenameExtension: ending) ?? .data)
+                pictured = picture
+            }
             icon.alphaValue = 1
             name.stringValue = entry.name
             name.textColor = .labelColor
-            detail.stringValue = entry.detailText
-            detail.toolTip = entry.contextText ?? (entry.state == .failed ? entry.detailText : nil)
+            let words = entry.detailText
+            detail.stringValue = words
+            detail.toolTip = entry.contextText ?? (entry.state == .failed ? words : nil)
             detail.isHidden = false
             tall = entry.showsBar
             bar.isHidden = !tall
@@ -941,7 +947,7 @@ final class DownloadCell: NSTableCellView {
             }
             gone = false
             next = entry.verbs
-            setAccessibilityLabel("\(entry.name), \(entry.detailText)")
+            setAccessibilityLabel("\(entry.name), \(words)")
         case .kept(let keep):
             let picture = "\(there) \(keep.path)"
             if pictured != picture {
@@ -968,7 +974,16 @@ final class DownloadCell: NSTableCellView {
             keys.forEach(addSubview)
         }
         if case .kept = line { keys.forEach { $0.isEnabled = there } }
-        setAccessibilityCustomActions(actions)
+        let offered = RecentDownloadsView.menuVerbs(for: line, there: there)
+        if offered != offeredActions {
+            offeredActions = offered
+            setAccessibilityCustomActions(offered.map { verb in
+                NSAccessibilityCustomAction(name: verb.title) { [weak self] in
+                    self?.run?(verb)
+                    return true
+                }
+            })
+        }
         tint()
         needsLayout = true
         let wanted = tall ? Self.tall : Self.short
@@ -982,15 +997,6 @@ final class DownloadCell: NSTableCellView {
         guard let index = verbs.firstIndex(where: { $0.rawValue == verb }), keys.indices.contains(index) else { return nil }
         let key = keys[index]
         return key.convert(NSPoint(x: key.bounds.midX, y: key.bounds.midY), to: nil)
-    }
-
-    private var actions: [NSAccessibilityCustomAction] {
-        RecentDownloadsView.menuVerbs(for: line, there: there).map { verb in
-            NSAccessibilityCustomAction(name: verb.title) { [weak self] in
-                self?.run?(verb)
-                return true
-            }
-        }
     }
 
     private func key(_ verb: DownloadVerb) -> NSButton {
