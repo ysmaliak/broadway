@@ -313,57 +313,6 @@ final class AgentWallTests {
         return try #require(await next(fd))
     }
 
-    private func quitWorld(hidden: Bool, asks: Bool, ended: @escaping @MainActor (Bool) -> Void) -> AgentQuit.World {
-        AgentQuit.World(hidden: { hidden }, asks: { asks }, flush: {}, end: ended)
-    }
-
-    @Test func aQuitIsRefusedFromAnotherMachineAsksWhenAPageWouldAndOnlyForceOrAHiddenBroadwaySkipsTheQuestion() {
-        #expect(AgentQuit.verdict(force: false, remote: false, hidden: false, asks: true) == .asks)
-        #expect(AgentQuit.verdict(force: false, remote: false, hidden: false, asks: false) == .quits(settled: false))
-        #expect(AgentQuit.verdict(force: true, remote: false, hidden: false, asks: true) == .quits(settled: true))
-        #expect(AgentQuit.verdict(force: false, remote: false, hidden: true, asks: true) == .quits(settled: true))
-        #expect(AgentQuit.verdict(force: true, remote: true, hidden: false, asks: false) == .refused)
-        #expect(AgentQuit.verdict(force: false, remote: true, hidden: true, asks: false) == .quits(settled: true))
-    }
-
-    @Test func aQuitFromAnotherMachineIsAnsweredPersonOnlyAndBroadwayStaysOpen() async throws {
-        var ended: [Bool] = []
-        socket.quitWorld = quitWorld(hidden: false, asks: false) { ended.append($0) }
-
-        let said = try await called(["op": "quit", "force": true, "agent": ["remote": true]])
-        try await Task.sleep(for: .milliseconds(60))
-
-        #expect(code(said) == "person_only")
-        #expect(((said["error"] as? [String: Any])?["hint"] as? String)?.isEmpty == false)
-        #expect(ended.isEmpty)
-    }
-
-    @Test func aPlainQuitLeavesAPageWithChangesToThePersonAndForceSkipsTheQuestion() async throws {
-        var ended: [Bool] = []
-        socket.quitWorld = quitWorld(hidden: false, asks: true) { ended.append($0) }
-
-        let plain = try await called(["op": "quit"])
-        let forced = try await called(["op": "quit", "force": true])
-        for _ in 0..<200 where ended.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
-
-        #expect((plain["data"] as? [String: Any])?["quit"] as? Bool == false)
-        #expect((plain["data"] as? [String: Any])?["asking"] as? Bool == true)
-        #expect((forced["data"] as? [String: Any])?["quit"] as? Bool == true)
-        #expect(ended == [false, true])
-    }
-
-    @Test func aQuitAnAgentSessionAskedForWritesOneLineInTheActionLog() async throws {
-        socket.quitWorld = quitWorld(hidden: true, asks: false) { _ in }
-        let local = session(.named("quitter-\(UUID().uuidString.prefix(8).lowercased())"), name: "Quitter")
-        let key = try #require(AgentLinks.shared.link(local)?.identity)
-
-        _ = try await called(["op": "quit", "agent": ["id": key]])
-
-        let lines = AgentActionLog.lines().filter { $0.action == "quit" && $0.session == PersonCommands.short(local) }
-        #expect(lines.count == 1)
-        #expect(lines.first?.result == "ok")
-    }
-
     @Test func aTabbedCommandFromANamedBotWithNoSessionNeverReachesThePersonsTab() async {
         let agent: [String: Any] = ["id": "Courier"]
 

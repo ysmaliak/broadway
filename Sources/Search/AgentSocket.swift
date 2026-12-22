@@ -100,7 +100,6 @@ final class AgentSocket {
     let box = BrowserToolbox()
     var serving = false
     var nobodyHome = false
-    var quitWorld = AgentQuit.World()
     var currentTab: String?
     private var woken = false
     private var lastUsed = Date()

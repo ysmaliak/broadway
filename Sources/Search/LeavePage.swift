@@ -101,12 +101,6 @@ enum LeaveQuit {
         DownloadQuit.settle()
     }
 
-    static func wouldAsk() -> Bool {
-        if passed { return false }
-        if asking { return true }
-        return Browsers.all.contains { browser in browser.leaveOrder().contains { browser.leaveAnswer(.quit, for: $0) == .ask } }
-    }
-
     static func shouldWait() -> Bool {
         if passed { return false }
         if asking { return true }

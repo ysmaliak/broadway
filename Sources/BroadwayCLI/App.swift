@@ -19,13 +19,8 @@ extension Builtins {
             context.console.success("status", found)
             return .done
         },
-        Builtin(name: "quit", usage: "broadway quit [--force]", summary: "Quit Broadway", group: "Broadway",
-                details: """
-                A page with changes not saved asks the person first, as when they quit Broadway themselves. A hidden Broadway quits at once.
-                --force  quit without that question
-                """,
-                examples: ["broadway quit", "broadway quit --force"],
-                options: [("--force", "quit without asking about a page with changes not saved")]) { context, words in
+        Builtin(name: "quit", usage: "broadway quit", summary: "Quit Broadway", group: "Broadway",
+                examples: ["broadway quit"]) { context, words in
             let unknown = words.filter { $0 != "--force" }
             if let first = unknown.first { throw Failure.usage("quit doesn't take \(first)") }
             guard context.place.connect() != nil else {
@@ -33,7 +28,6 @@ extension Builtins {
                 return .done
             }
             let data = try context.ask(["op": "quit", "force": words.contains("--force")])
-            if !context.console.json, let message = data["message"] as? String { context.console.line(message) }
             context.console.success("quit", data)
             return .done
         },
