@@ -91,6 +91,60 @@ struct NoticeTests {
         #expect(gone)
     }
 
+    @Test func aNoticeHeldAwayIsWatchedOnTheSlowBeatAndOnTheQuickOneOnceBack() {
+        var away = true
+        let clock = watched({ away ? [.away] : [] }) { NoticeClock(.note) {} }
+        defer { clock.cancel() }
+        let fresh = NoticeClocks.pace(of: [clock])
+        watched({ away ? [.away] : [] }) { clock.tick(at: start.addingTimeInterval(1)) }
+        let held = NoticeClocks.pace(of: [clock])
+        away = false
+        watched({ away ? [.away] : [] }) { clock.tick(at: start.addingTimeInterval(3)) }
+        let back = NoticeClocks.pace(of: [clock])
+
+        #expect(fresh == NoticeClocks.beat)
+        #expect(held == NoticeClocks.slowBeat)
+        #expect(back == NoticeClocks.beat)
+    }
+
+    @Test func aNoticeHeldByThePointerKeepsTheQuickBeat() {
+        let clock = watched({ [.pointer] }) { NoticeClock(.note) {} }
+        defer { clock.cancel() }
+        watched({ [.pointer] }) { clock.tick(at: start.addingTimeInterval(1)) }
+
+        #expect(NoticeClocks.pace(of: [clock]) == NoticeClocks.beat)
+    }
+
+    @Test func aQuestionWithNoTimeAndNoPageIsWatchedOnTheSlowBeat() {
+        let question = watched { NoticeClock(.question) {} }
+        let counting = watched { NoticeClock(.note) {} }
+        defer {
+            question.cancel()
+            counting.cancel()
+        }
+
+        #expect(NoticeClocks.pace(of: [question]) == NoticeClocks.slowBeat)
+        #expect(NoticeClocks.pace(of: [question, counting]) == NoticeClocks.beat)
+    }
+
+    @Test func aNoticeHeldAwayStillGoesWhenTheRestOfItsTimeRunsOutOnTheSlowBeat() {
+        var away = true
+        var gone = false
+        let clock = watched({ away ? [.away] : [] }) { NoticeClock(.note) { gone = true } }
+        watched({ away ? [.away] : [] }) {
+            clock.tick(at: start.addingTimeInterval(1))
+            clock.tick(at: start.addingTimeInterval(1 + NoticeClocks.slowBeat))
+            away = false
+            clock.tick(at: start.addingTimeInterval(1 + NoticeClocks.slowBeat * 2))
+            clock.tick(at: start.addingTimeInterval(1 + NoticeClocks.slowBeat * 2 + 2.9))
+        }
+        let early = gone
+        watched { clock.tick(at: start.addingTimeInterval(1 + NoticeClocks.slowBeat * 2 + 3)) }
+
+        #expect(!early)
+        #expect(gone)
+    }
+
     @Test func theCountdownKeepsWhatWasLeftAcrossAPause() {
         var countdown = NoticeCountdown(8, at: start)
         countdown.hold(true, at: start.addingTimeInterval(3))

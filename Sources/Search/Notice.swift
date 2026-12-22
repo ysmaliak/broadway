@@ -184,6 +184,8 @@ final class NoticeClock {
 
     var live: Bool { fire != nil }
 
+    var idle: Bool { holds.contains(.away) || (countdown == nil && page == nil) }
+
     var pageChanged: Bool { page.map { $0() != startPage } ?? false }
 
     func remaining(at time: Date? = nil) -> TimeInterval? { countdown?.remaining(at: time ?? Self.now()) }
@@ -263,8 +265,13 @@ enum NoticeClocks {
     }
 
     static let beat: TimeInterval = 0.25
+    static let slowBeat: TimeInterval = 2
     private static var held: [ObjectIdentifier: Held] = [:]
     private static var timer: Timer?
+
+    static func pace(of clocks: [NoticeClock]) -> TimeInterval {
+        clocks.allSatisfy(\.idle) ? slowBeat : beat
+    }
 
     static var live: [NoticeClock] { held.values.compactMap(\.clock).filter(\.live) }
 
@@ -281,14 +288,18 @@ enum NoticeClocks {
         let now = time ?? NoticeClock.now()
         for (key, entry) in held where entry.clock == nil { held[key] = nil }
         for clock in live { clock.tick(at: now) }
-        if held.isEmpty { stop() }
+        if held.isEmpty { stop() } else { run() }
     }
 
     private static func run() {
-        guard timer == nil, !Store.unitTests else { return }
-        let made = Timer(timeInterval: beat, repeats: true) { _ in
+        guard !Store.unitTests else { return }
+        let wanted = pace(of: live)
+        guard timer?.timeInterval != wanted else { return }
+        timer?.invalidate()
+        let made = Timer(timeInterval: wanted, repeats: true) { _ in
             MainActor.assumeIsolated { tick() }
         }
+        made.tolerance = wanted / 10
         RunLoop.main.add(made, forMode: .common)
         timer = made
     }
