@@ -458,10 +458,10 @@ enum FolderMenus {
         items.append(.action("New Tab in Folder", symbol: MenuSymbol.newTab, run: { browser.newTabInFolder(group.id) }))
         if FolderTree.canAddChild(to: group.id, groups: browser.tabGroups) {
             items.append(.action("New Folder Inside", symbol: MenuSymbol.newFolder, run: { browser.newFolder(inside: group.id) }))
-            let picked = browser.selectedTabIDs.count
-            if picked > 1 {
-                items.append(.action("New Folder with \(picked) Tabs", run: {
-                    browser.newFolder(with: browser.tabs.filter { browser.selectedTabIDs.contains($0.id) }, inside: group.id)
+            let picked = browser.pickedTabs.filter { $0.pin == nil && !$0.shy && !$0.bench }
+            if picked.count > 1 {
+                items.append(.action("New Folder with \(picked.count) Tabs", run: {
+                    browser.newFolder(with: picked, inside: group.id)
                 }))
             }
         }

@@ -243,6 +243,44 @@ struct PickedBlockTests {
         }
     }
 
+    @Test func aFolderMenuOffersNoNewFolderForPickedPins() throws {
+        try withBrowser(count: 5) { browser, t, _ in
+            let folder = makeFolder(browser, [t[4]])
+            browser.quietly {
+                browser.pin(t[0])
+                browser.pin(t[1])
+            }
+            browser.select(t[0])
+            pick(browser, [t[1]])
+            let group = try #require(browser.tabGroups.first { $0.id == folder })
+
+            let titles = FolderMenus.menu(browser: browser, group: group).items.map(\.title)
+
+            #expect(browser.selectedTabIDs == [t[0].id, t[1].id])
+            #expect(!titles.contains { $0.hasPrefix("New Folder with") })
+            #expect(titles.contains("New Folder Inside"))
+        }
+    }
+
+    @Test func aFolderMenuCountsOnlyTheTabsItsNewFolderWillTake() throws {
+        try withBrowser(count: 5) { browser, t, _ in
+            let folder = makeFolder(browser, [t[4]])
+            browser.quietly { browser.pin(t[0]) }
+            browser.select(t[0])
+            pick(browser, [t[1], t[2]])
+            let group = try #require(browser.tabGroups.first { $0.id == folder })
+            let menu = FolderMenus.menu(browser: browser, group: group)
+            let item = try #require(menu.items.first { $0.title.hasPrefix("New Folder with") })
+
+            menu.performActionForItem(at: menu.index(of: item))
+
+            let made = try #require(browser.tabGroups.first { $0.parent == folder })
+            #expect(item.title == "New Folder with 2 Tabs")
+            #expect(members(browser, made.id) == [t[1].id, t[2].id])
+            #expect(t[0].pin != nil)
+        }
+    }
+
     private func pick(_ browser: Browser, _ tabs: [Tab]) {
         for tab in tabs { browser.extendTabSelection(to: tab, modifiers: .command) }
     }
