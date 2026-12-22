@@ -4529,6 +4529,7 @@ enum ExtensionShims {
         case "permissions.remove":
             let gone = Set((first as? [String]) ?? [])
             Store.settings.set(ExtensionGrants.own(for: id).filter { !gone.contains($0) }, forKey: ExtensionGrants.ownKey(id))
+            owner.settingsChanged()
             return true
         case "permissions.keep":
             let given = { (status: WKWebExtensionContext.PermissionStatus) in status == .grantedExplicitly || status == .grantedImplicitly }
@@ -4537,9 +4538,11 @@ enum ExtensionShims {
             let sites = ((args.dropFirst().first as? [String]) ?? []).compactMap { try? WKWebExtension.MatchPattern(string: ExtensionGrants.site($0)) }
                 .filter { !Extensions.withheld($0) && given(context.permissionStatus(for: $0)) }
             ExtensionGrants.keep(permissions, sites: sites, for: id)
+            owner.settingsChanged()
             return true
         case "permissions.letGo":
             ExtensionGrants.letGo((first as? [String]) ?? [], sites: (args.dropFirst().first as? [String]) ?? [], for: id)
+            owner.settingsChanged()
             return true
 
         // MARK: tabs, by where they are in the row

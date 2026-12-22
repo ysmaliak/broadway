@@ -68,6 +68,7 @@ enum ExtensionRequest {
         let keptSites = origins.compactMap { try? WKWebExtension.MatchPattern(string: ExtensionGrants.site($0.string)) }
             .filter { held(context.permissionStatus(for: $0)) }
         ExtensionGrants.keep(kept, sites: keptSites, for: id)
+        owner.settingsChanged()
         return true
     }
 

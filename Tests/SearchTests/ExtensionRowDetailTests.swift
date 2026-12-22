@@ -25,6 +25,23 @@ struct ExtensionRowDetailTests {
         #expect(detail == "Version 2 · Chrome Web Store · starting")
     }
 
+    @Test func theRowsLineIsReadAgainWhenAnExtensionsSettingsChange() async {
+        let item = item
+        var runs = 0
+        let watch = kitTrack {
+            _ = ExtensionsLogic.detail(item, nil, Extensions.shared)
+            runs += 1
+        }
+        runs = 0
+
+        Extensions.shared.settingsChanged()
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(50))
+
+        #expect(runs == 1)
+        _ = watch
+    }
+
     @Test func aStoreReplyWithoutAnUpdateCheckIsNotAnAnswer() {
         let page = Data("<html><body>Sign in to the network</body></html>".utf8)
 

@@ -1462,6 +1462,7 @@ final class Extensions: NSObject {
         // through once it is let in, held back when it is shut out.
         for browser in Browsers.all { browser.sidePanelPrivacyChanged() }
         actionsChanged += 1
+        settingsChanged()
     }
 
     /// Its manifest asks to talk to apps on this Mac ("nativeMessaging"),

@@ -52,6 +52,7 @@ enum ExtensionsLogic {
 
     static func detail(_ item: Installed, _ context: WKWebExtensionContext?, _ extensions: Extensions, starting: Bool, loading: Bool = false,
                        updateTrouble: String?) -> String {
+        _ = extensions.revision
         var parts = ["Version \(item.version)", item.fromStore ? "Chrome Web Store" : folder(item)]
         if item.enabled, context == nil { parts.append(starting || loading ? "starting" : "couldn't start") }
         if let updateTrouble { parts.append("couldn't update: \(updateTrouble)") }
