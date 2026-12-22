@@ -175,10 +175,11 @@ enum Crx {
         let ditto = Process()
         ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         ditto.arguments = ["-x", "-k", archive.path, out.path]
+        let ended = DispatchSemaphore(value: 0)
+        ditto.terminationHandler = { _ in ended.signal() }
         try ditto.run()
         var over = false
-        while ditto.isRunning {
-            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        while ended.wait(timeout: .now() + 0.05) == .timedOut {
             if size(of: out) > limit {
                 over = true
                 ditto.terminate()
