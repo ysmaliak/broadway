@@ -248,6 +248,12 @@ final class FileListView: NSScrollView {
 
     private let document = KitFlippedView()
     private var rows: [String: FileRowView] = [:]
+    var fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    private var present: [String: Bool] = [:]
+    private var pictures: [String: (there: Bool, image: NSImage)] = [:]
+    private var checked: [String: FileItem] = [:]
+    private var listed: [FileItem] = []
+    private var laid: NSSize?
 
     init() {
         super.init(frame: .zero)
@@ -267,7 +273,37 @@ final class FileListView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        pictures = [:]
+        checked = [:]
+        checkFilesAgain()
+        guard let window else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey), name: NSWindow.didBecomeKeyNotification, object: window)
+    }
+
+    @objc private func windowBecameKey() { checkFilesAgain() }
+
+    func checkFilesAgain() {
+        present = [:]
+        laid = nil
+        superview?.needsLayout = true
+    }
+
+    private func known(_ path: String) -> (there: Bool, image: NSImage) {
+        let there = present[path] ?? fileExists(path)
+        present[path] = there
+        if let kept = pictures[path], kept.there == there { return kept }
+        let made = (there: there, image: NSWorkspace.shared.icon(forFile: path))
+        pictures[path] = made
+        return made
+    }
+
     func show(_ items: [FileItem]) {
+        guard items != listed || laid != contentSize else { return }
+        listed = items
+        laid = contentSize
         let animate = animateNext && !Motion.reduced && !rows.isEmpty
         animateNext = false
         let width = contentSize.width
@@ -286,7 +322,12 @@ final class FileListView: NSScrollView {
                 document.addSubview(row)
             }
             row.forget = { [weak self] in self?.forget?(item) }
-            row.show(item, last: index == items.count - 1)
+            if checked[item.id] != item {
+                checked[item.id] = item
+                present[item.path] = nil
+            }
+            let file = known(item.path)
+            row.show(item, last: index == items.count - 1, there: file.there, picture: file.image)
             let frame = NSRect(x: Self.inset, y: Self.top + CGFloat(index) * Self.rowHeight, width: width - Self.inset * 2, height: Self.rowHeight)
             let old = row.frame
             row.frame = frame
@@ -350,11 +391,14 @@ final class FileRowView: KitHoverView {
         return button
     }
 
-    func show(_ item: FileItem, last: Bool) {
+    func show(_ item: FileItem, last: Bool, there known: Bool? = nil, picture: NSImage? = nil) {
+        let found = known ?? FileManager.default.fileExists(atPath: item.path)
+        let image = picture ?? NSWorkspace.shared.icon(forFile: item.path)
+        guard self.item != item || self.last != last || there != found || icon.image !== image else { return }
         self.item = item
         self.last = last
-        there = FileManager.default.fileExists(atPath: item.path)
-        icon.image = NSWorkspace.shared.icon(forFile: item.path)
+        there = found
+        icon.image = image
         icon.alphaValue = there ? 1 : 0.4
         name.text = item.name
         name.color = there ? .labelColor : .tertiaryLabelColor

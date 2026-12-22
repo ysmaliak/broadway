@@ -126,6 +126,69 @@ struct FilesTests {
         #expect(foot.count.frame.maxX <= foot.clear.frame.minX)
     }
 
+    private func counting(_ list: FileListView) -> () -> Int {
+        final class Count { var asked = 0 }
+        let count = Count()
+        list.fileExists = { _ in
+            count.asked += 1
+            return true
+        }
+        return { count.asked }
+    }
+
+    @Test func showingTheSameFilesAgainAsksTheDiskNothing() {
+        let list = FileListView()
+        list.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        let asked = counting(list)
+        let items = [item("a.pdf", "example.com"), item("b.pdf", "example.org"), item("c.pdf", "")]
+
+        list.show(items)
+        list.show(items)
+        list.frame = NSRect(x: 0, y: 0, width: 500, height: 400)
+        list.show(items)
+
+        #expect(asked() == 3)
+    }
+
+    @Test func narrowingAndWideningTheListAsksTheDiskAboutEachFileOnce() {
+        let list = FileListView()
+        list.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        let asked = counting(list)
+        let items = [item("a.pdf", "example.com"), item("b.pdf", "example.org"), item("c.pdf", "")]
+
+        list.show(items)
+        list.show(FileItem.found(items, matching: "a"))
+        list.show(items)
+
+        #expect(asked() == 3)
+    }
+
+    @Test func theDiskIsAskedAgainWhenToldTheFilesMayHaveChanged() {
+        let list = FileListView()
+        list.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        let asked = counting(list)
+        let items = [item("a.pdf", "example.com"), item("b.pdf", "example.org")]
+
+        list.show(items)
+        list.checkFilesAgain()
+        list.show(items)
+
+        #expect(asked() == 4)
+    }
+
+    @Test func aFileFetchedAgainToTheSamePlaceIsCheckedAgain() {
+        let list = FileListView()
+        list.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        let asked = counting(list)
+        let first = FileItem(id: "a.pdf", kind: .downloaded, name: "a.pdf", source: "example.com", path: "/tmp/a.pdf", date: old)
+        let again = FileItem(id: "a.pdf", kind: .downloaded, name: "a.pdf", source: "example.com", path: "/tmp/a.pdf", date: new)
+
+        list.show([first])
+        list.show([again])
+
+        #expect(asked() == 2)
+    }
+
     @Test func clearListOnTheFilesPageEmptiesEverythingItListsAndUndoPutsItBack() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
