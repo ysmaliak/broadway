@@ -142,6 +142,63 @@ final class SidebarPressTests {
         #expect(browser.editingTab == nil)
     }
 
+    @Test func onlyTheRowInFrontSaysSelectedAndItFollowsTheTabInFront() async throws {
+        let browser = makeBrowser()
+        let window = makeWindow(browser)
+        try await settle()
+        let column = try #require(window.contentView)
+        func said() -> [String] {
+            browser.tabs.map { tab in
+                let row = column.kitSubviews(of: TabRowView.self).first { $0.tab === tab && $0.window != nil }
+                return (row?.accessibilityValue() as? String) ?? (row == nil ? "no row" : "")
+            }
+        }
+        let before = said()
+
+        browser.select(browser.tabs[0])
+        try await settle()
+        column.layoutSubtreeIfNeeded()
+
+        #expect(before == ["", "", "Selected"])
+        #expect(said() == ["Selected", "", ""])
+    }
+
+    @Test func aPickedRowIsSelectedForAccessibilityWithoutSayingItIsInFront() async throws {
+        let browser = makeBrowser()
+        let window = makeWindow(browser)
+        try await settle()
+        let column = try #require(window.contentView)
+        let picked = browser.tabs[0]
+
+        browser.extendTabSelection(to: picked, modifiers: .command)
+        try await settle()
+        column.layoutSubtreeIfNeeded()
+
+        let row = try #require(column.kitSubviews(of: TabRowView.self).first { $0.tab === picked && $0.window != nil })
+        #expect(row.isAccessibilitySelected())
+        #expect(row.accessibilityValue() == nil)
+    }
+
+    @Test func aStandInForAnUnbuiltRowSaysWhatItsRowWouldSay() async throws {
+        let browser = makeBrowser()
+        let window = makeWindow(browser)
+        try await settle()
+        let page = try #require(window.contentView?.kitSubviews(of: SidePageView.self).first)
+        let standIn = SideRowStandIn(page: page, id: UUID())
+        var front = RowState()
+        front.live = true
+
+        standIn.say("one", front)
+        let live = (standIn.accessibilityLabel(), standIn.accessibilityValue() as? String, standIn.isAccessibilitySelected())
+        standIn.say("one", RowState())
+
+        #expect(live.0 == "one")
+        #expect(live.1 == "Selected")
+        #expect(live.2)
+        #expect(standIn.accessibilityValue() == nil)
+        #expect(!standIn.isAccessibilitySelected())
+    }
+
     @Test func siblingControlsDoNotSelectTheRow() async throws {
         let browser = makeBrowser()
         let first = browser.tabs[0], before = browser.activeID

@@ -408,11 +408,17 @@ final class SpaceSpotView: KitHoverView {
 
     private func reask(_ id: UUID) {
         let now = browser.agentAsks(in: id)
+        speak(id, asking: now)
         guard now != asking else { return }
         asking = now
         ask.isHidden = !now
-        setAccessibilityValue(now ? "An agent needs you" : nil)
         needsLayout = true
+    }
+
+    private func speak(_ id: UUID, asking: Bool) {
+        let here = browser.spaceID == id
+        setAccessibilityValue(here ? "Selected" : asking ? "An agent needs you" : nil)
+        setAccessibilitySelected(here)
     }
 
     private func tinted(_ amount: CGFloat) {

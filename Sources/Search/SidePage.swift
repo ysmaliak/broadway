@@ -224,6 +224,12 @@ final class SideRowStandIn: NSAccessibilityElement {
         setAccessibilityIdentifier(SideAccessibilityID.tab(id))
     }
 
+    func say(_ label: String, _ state: RowState) {
+        setAccessibilityLabel(label)
+        setAccessibilityValue(state.spokenValue)
+        setAccessibilitySelected(state.spokenSelected)
+    }
+
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityFrame() -> NSRect { page?.standInFrame(id) ?? .zero }
     override func accessibilityPerformPress() -> Bool { page?.pressStandIn(id) ?? false }
@@ -3040,7 +3046,7 @@ extension SidePageView {
         var kept: [UUID: SideRowStandIn] = [:]
         for (id, plan) in plans where rows[id] == nil && plan.parent != nil {
             let made = standIns[id] ?? SideRowStandIn(page: self, id: id)
-            made.setAccessibilityLabel(plan.tab.label)
+            made.say(plan.tab.label, plan.state)
             made.setAccessibilityParent(listDocument)
             kept[id] = made
         }

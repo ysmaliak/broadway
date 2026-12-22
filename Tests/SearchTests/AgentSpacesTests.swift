@@ -408,6 +408,23 @@ final class AgentSpacesTests {
         #expect(!spot.asking)
     }
 
+    @Test func theSpaceIconOfTheSpaceOnScreenSaysSelectedAndItMovesWithTheSpace() async {
+        rows([page("Notes", in: work)], [page("Music", in: home)])
+        browser.switchSpace(to: work)
+        let here = SpaceSpotView(browser: browser, kind: .space(work), icon: TabIcon(emoji: "💼"), here: true, next: false)
+        let away = SpaceSpotView(browser: browser, kind: .space(home), icon: TabIcon(emoji: "🏠"), here: false, next: false)
+        let first = (here.accessibilityValue() as? String, away.accessibilityValue() as? String)
+
+        browser.switchSpace(to: home)
+        for _ in 0..<100 where away.accessibilityValue() == nil || here.accessibilityValue() != nil { try? await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(first.0 == "Selected")
+        #expect(first.1 == nil)
+        #expect(here.accessibilityValue() == nil)
+        #expect(away.accessibilityValue() as? String == "Selected")
+        #expect(away.isAccessibilitySelected())
+    }
+
     @Test func anotherWindowStillShowsOnlyItsOwnTabs() {
         let both = link("Both", in: work)
         let mail = page("Mail", in: home, for: both)

@@ -34,6 +34,9 @@ struct RowState: Equatable {
     var floatingNewTab = false
     var nextMeeting = false
     var drops: String?
+
+    var spokenValue: String? { live ? "Selected" : nil }
+    var spokenSelected: Bool { live || picked }
 }
 
 final class RowTitleView: NSView {
@@ -1237,6 +1240,8 @@ final class TabRowView: KitHoverView {
 
         setAccessibilityLabel(tab.label)
         setAccessibilityIdentifier(SideAccessibilityID.tab(tab.id))
+        setAccessibilityValue(state.spokenValue)
+        setAccessibilitySelected(state.spokenSelected)
         toolTip = state.hoverCards ? nil : tab.label
         place()
         if let wash, let scene {

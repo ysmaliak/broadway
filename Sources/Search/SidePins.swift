@@ -460,6 +460,8 @@ final class PinSquareView: KitHoverView {
         let label = partner.map { "\(tab.label) and \($0.tab.label)" } ?? tab.label
         setAccessibilityLabel(label)
         setAccessibilityIdentifier(SideAccessibilityID.tab(tab.id))
+        setAccessibilityValue(state.spokenValue)
+        setAccessibilitySelected(state.spokenSelected)
         toolTip = state.hoverCards ? nil : label
         place()
         if Store.testing, let frame = benchFrame() { Bench.rowFrames[tab.id] = frame }
