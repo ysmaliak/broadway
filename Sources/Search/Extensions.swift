@@ -1583,8 +1583,14 @@ final class Extensions: NSObject {
     /// instead of asking. Nil asks.
     var answerForTests: Bool?
     /// What was asked, for the bench.
-    private(set) var asked: [String] = []
-    private(set) var askedDetails: [String] = []
+    @ObservationIgnored private(set) var asked: [String] = []
+    @ObservationIgnored private(set) var askedDetails: [String] = []
+    nonisolated static let askedKept = 200
+
+    nonisolated static func noting(_ line: String, in lines: inout [String]) {
+        lines.append(line)
+        if lines.count > 2 * askedKept { lines.removeFirst(lines.count - askedKept) }
+    }
 
     static func questionAlert(_ title: String, detail: String, icon: NSImage?, yes: String, no: String, updating: Bool) -> NSAlert {
         let alert = Ask.question(title, detail: detail, confirm: yes, cancel: no, returnCancels: updating, destructive: false)
@@ -1602,8 +1608,10 @@ final class Extensions: NSObject {
         let task = Task { @MainActor [weak self] () -> Bool in
             _ = await before?.value
             guard valid() else { return false }
-            self?.asked.append(title)
-            self?.askedDetails.append(detail)
+            if let self {
+                Extensions.noting(title, in: &asked)
+                Extensions.noting(detail, in: &askedDetails)
+            }
             if Store.testing, let answer = self?.answerForTests { return answer }
             let alert = Extensions.questionAlert(title, detail: detail, icon: icon, yes: yes, no: no, updating: updating)
             let escape = updating ? Ask.escapeCancels(alert) : nil
@@ -1904,7 +1912,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
         // never asks there: the extension has the sites its manifest named,
         // the page it was clicked on (activeTab), and the ones it asked for
         // through permissions.request. So neither does Search.
-        asked.append("(refused) \(extensionContext.webExtension.displayName ?? "?") → \(Set(urls.compactMap { $0.host() }).sorted().joined(separator: ", "))")
+        Extensions.noting("(refused) \(extensionContext.webExtension.displayName ?? "?") → \(Set(urls.compactMap { $0.host() }).sorted().joined(separator: ", "))", in: &asked)
         return ([], nil)
     }
 

@@ -123,4 +123,14 @@ struct ExtensionAskedGrantTests {
         #expect(!accepted)
         #expect(owner.asked.count == asked)
     }
+
+    @Test func theListOfQuestionsKeptForTheBenchStaysBounded() {
+        var lines: [String] = []
+
+        for number in 0..<1000 { Extensions.noting("question \(number)", in: &lines) }
+
+        #expect(lines.count <= 2 * Extensions.askedKept)
+        #expect(lines.count >= Extensions.askedKept)
+        #expect(lines.last == "question 999")
+    }
 }
