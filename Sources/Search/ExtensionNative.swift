@@ -67,12 +67,40 @@ enum ExtensionNative {
     }
 
     /// `runtime.sendNativeMessage`: run, send one, read one, stop.
-    static func send(_ message: Any, to name: String, from extensionID: String) async throws -> Any? {
-        let program = try host(name, for: extensionID)
+    static func send(_ message: Any, to name: String, from extensionID: String, in folders: [URL] = folders) async throws -> Any? {
+        let program = try host(name, for: extensionID, in: folders)
         let pipe = HostPipe(program: program, origin: "chrome-extension://\(extensionID)/")
+        Asked.keep(pipe, for: extensionID)
+        defer {
+            Asked.drop(pipe, for: extensionID)
+            pipe.stop()
+        }
         try pipe.start()
-        defer { pipe.stop() }
         return try await pipe.request(message)
+    }
+
+    static func stopRequests(of extensionID: String) {
+        Asked.all(for: extensionID).forEach { $0.stop() }
+    }
+
+    private enum Asked {
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var pipes: [String: [ObjectIdentifier: HostPipe]] = [:]
+
+        static func keep(_ pipe: HostPipe, for extensionID: String) {
+            lock.withLock { pipes[extensionID, default: [:]][ObjectIdentifier(pipe)] = pipe }
+        }
+
+        static func drop(_ pipe: HostPipe, for extensionID: String) {
+            lock.withLock {
+                pipes[extensionID]?[ObjectIdentifier(pipe)] = nil
+                if pipes[extensionID]?.isEmpty == true { pipes[extensionID] = nil }
+            }
+        }
+
+        static func all(for extensionID: String) -> [HostPipe] {
+            lock.withLock { Array((pipes[extensionID] ?? [:]).values) }
+        }
     }
 
     /// `runtime.connectNative`: run, and keep the two talking until either

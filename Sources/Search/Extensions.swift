@@ -672,6 +672,7 @@ final class Extensions: NSObject {
             cleanup?(nil)
             if !port.isDisconnected { port.disconnect() }
         }
+        ExtensionNative.stopRequests(of: id)
         Browsers.closePopups(of: id)
         // What it kept going outside WebKit goes with it: its offscreen
         // page, and a Mac kept awake on its behalf.

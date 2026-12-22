@@ -364,6 +364,26 @@ final class HostPipeTests {
         pipe.stop()
     }
 
+    @Test func aOneShotRequestToASilentHostEndsWhenItsExtensionIsUnloaded() async throws {
+        let (script, pidFile) = try host("""
+        read()
+        time.sleep(60)
+        """)
+        let id = "madeupmadeupmadeupmadeupmadeupma"
+        let manifest: [String: Any] = ["name": "com.example.silent", "type": "stdio", "path": script.path,
+                                       "allowed_origins": ["chrome-extension://\(id)/"]]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: folder.appendingPathComponent("com.example.silent.json"))
+        let folders: [URL] = [folder]
+        let asked = Task { try await ExtensionNative.send(["hello": "made up"], to: "com.example.silent", from: id, in: folders) }
+        #expect(settle { self.alive(pidFile) })
+
+        ExtensionNative.stopRequests(of: id)
+
+        guard case .failure(let error) = await result(asked, within: 5) else { Issue.record("the request got a reply"); return }
+        #expect(error.localizedDescription == "Native host has exited.")
+        #expect(settle { !self.alive(pidFile) })
+    }
+
     // (f)
     @Test func hostExitingSilentlyFailsWaiters() async throws {
         let (script, _) = try host("read()")
