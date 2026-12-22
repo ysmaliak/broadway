@@ -17,6 +17,22 @@ private final class FakeBox: AgentToolbox {
     }
 }
 
+@MainActor
+private final class SlowBox: AgentToolbox {
+    var open = true
+    let tools = [ToolSpec(name: "tabs", description: "List tabs")]
+    var called = 0
+    var cancelled = false
+    var released = false
+
+    func call(_ name: String, _ arguments: [String: Any], task: UUID?) async -> ToolOutcome {
+        called += 1
+        while !released, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        if Task.isCancelled { cancelled = true }
+        return .text("ok")
+    }
+}
+
 @Suite(.sharedWorld, .timeLimit(.minutes(5)))
 @MainActor
 final class AgentTests {
@@ -91,6 +107,37 @@ final class AgentTests {
         let result = sent[0]["result"] as? [String: Any]
         #expect((result?["isError"] as? Bool) == false)
         #expect(((result?["content"] as? [[String: Any]])?.first?["text"] as? String) == "ok")
+    }
+
+    @Test func stoppingTheServerCancelsTheCallAtWorkAndNeverRunsTheOneInLine() async {
+        let slow = SlowBox()
+        server = MCPServer(box: slow) { [unowned self] in sent.append($0) }
+        server.handle(["id": 1, "method": "tools/call", "params": ["name": "tabs"]])
+        server.handle(["id": 2, "method": "tools/call", "params": ["name": "tabs"]])
+        for _ in 0..<500 where slow.called == 0 { try? await Task.sleep(for: .milliseconds(2)) }
+
+        server.stop()
+        for _ in 0..<500 where !slow.cancelled { try? await Task.sleep(for: .milliseconds(2)) }
+        try? await Task.sleep(for: .milliseconds(60))
+
+        #expect(slow.cancelled)
+        #expect(slow.called == 1)
+    }
+
+    @Test func aCallInLineRunsOnceTheOneAheadHasAnswered() async {
+        let slow = SlowBox()
+        server = MCPServer(box: slow) { [unowned self] in sent.append($0) }
+        server.handle(["id": 1, "method": "tools/call", "params": ["name": "tabs"]])
+        server.handle(["id": 2, "method": "tools/call", "params": ["name": "tabs"]])
+        for _ in 0..<500 where slow.called == 0 { try? await Task.sleep(for: .milliseconds(2)) }
+        try? await Task.sleep(for: .milliseconds(40))
+
+        let whileHeld = slow.called
+        slow.released = true
+        await answered(2)
+
+        #expect(whileHeld == 1)
+        #expect(slow.called == 2)
     }
 
     @Test func offListsNothingAndRefusesEveryCall() async {

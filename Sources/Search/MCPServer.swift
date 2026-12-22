@@ -1,5 +1,6 @@
 import BroadwayCLI
 import Foundation
+import Observation
 
 struct ToolOutcome {
     var text: String?
@@ -259,8 +260,38 @@ final class MCPServer {
         return String(text[..<end.lowerBound])
     }
 
-    private var started: Set<Int> = []
-    private var queued: [Int] = []
+    private var started: Set<Int> = [] { didSet { stir() } }
+    private var queued: [Int] = [] { didSet { stir() } }
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var stopped = false
+
+    func stop() {
+        stopped = true
+        for work in running.values { work.cancel() }
+        queued = []
+        stir()
+    }
+
+    private func stir() {
+        guard !waiters.isEmpty else { return }
+        let woken = waiters
+        waiters = []
+        for waiter in woken { waiter.resume() }
+    }
+
+    private func turn() async {
+        await withCheckedContinuation { waiter in
+            waiters.append(waiter)
+            withObservationTracking { _ = AgentDesk.shared.pending } onChange: { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.stir() } }
+            }
+        }
+    }
+
+    private func inLine(_ mine: Int, _ key: String) -> Bool {
+        guard !stopped, !Task.isCancelled, !cancelled.contains(key) else { return false }
+        return queued.first != mine || !(started.isEmpty || AgentDesk.shared.waits(for: task))
+    }
     private var ticket = 0
     private(set) var client: String?
     var environment = ProcessInfo.processInfo.environment
@@ -302,6 +333,7 @@ final class MCPServer {
             guard let work = running[key] else { return }
             cancelled.insert(key)
             work.cancel()
+            stir()
             return
         }
         guard let id = message["id"] else { return }
@@ -363,10 +395,7 @@ final class MCPServer {
             let mine = ticket
             queued.append(mine)
             let work = Task { @MainActor in
-                while self.queued.first != mine || !(self.started.isEmpty || AgentDesk.shared.waits(for: self.task)),
-                      !Task.isCancelled, !self.cancelled.contains(key) {
-                    try? await Task.sleep(for: .milliseconds(10))
-                }
+                while self.inLine(mine, key) { await self.turn() }
                 self.queued.removeAll { $0 == mine }
                 guard !self.cancelled.contains(key), !Task.isCancelled else {
                     self.cancelled.remove(key)

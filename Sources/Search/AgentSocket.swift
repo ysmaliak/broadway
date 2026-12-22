@@ -210,6 +210,11 @@ final class AgentSocket {
             let task = joined?.0
             let server = MCPServer(box: AgentSessionBox(socket: self, browser: browser), task: task) { [weak connection] message in connection?.send(message) }
             server.person = joined?.1
+            let closed = connection.onClose
+            connection.onClose = { [weak server] in
+                MainActor.assumeIsolated { server?.stop() }
+                closed?()
+            }
             if task == nil {
                 server.join = { [weak server] in
                     guard let server, let made = join(server.client ?? request["client"] as? String) else { return nil }
