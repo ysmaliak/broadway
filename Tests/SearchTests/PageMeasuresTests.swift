@@ -56,6 +56,34 @@ struct PageMeasuresTests {
         #expect(history.rule.frame.maxX == width)
     }
 
+    private func accessRow(_ did: @escaping (String) -> Void) throws -> HistoryLineView {
+        let trace = History.Trace(key: "k", address: "https://example.com/a", title: "Example",
+                                  url: try #require(URL(string: "https://example.com/a")), last: then, count: 1)
+        return HistoryLineView(trace: trace, note: nil, go: { did("go") }, forget: { did("forget") })
+    }
+
+    @Test func aHistoryRowOpensWhenPressedThroughAccessibility() throws {
+        var did: [String] = []
+        let row = try accessRow { did.append($0) }
+
+        let pressed = row.accessibilityPerformPress()
+
+        #expect(pressed)
+        #expect(did == ["go"])
+        #expect(row.accessibilityRole() == .button)
+    }
+
+    @Test func aHistoryRowOffersRemoveAsAnAccessibilityAction() throws {
+        var did: [String] = []
+        let row = try accessRow { did.append($0) }
+
+        let remove = try #require(row.accessibilityCustomActions()?.first { $0.name == "Remove" })
+        let removed = remove.handler?()
+
+        #expect(removed == true)
+        #expect(did == ["forget"])
+    }
+
     @Test func aHoveredRowsLastButtonEndsItsWordsOnTheEdge() throws {
         let trace = History.Trace(key: "k", address: "https://example.com/a", title: "Example",
                                   url: try #require(URL(string: "https://example.com/a")), last: then, count: 1)

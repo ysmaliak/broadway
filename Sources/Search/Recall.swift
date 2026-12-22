@@ -369,8 +369,12 @@ final class HistoryLineView: KitHoverView, RecallRow {
         remove.isHidden = true
         for view in [mark, title, sub, time, remove, rule] as [NSView] { addSubview(view) }
         setAccessibilityElement(true)
-        setAccessibilityRole(.group)
+        setAccessibilityRole(.button)
         setAccessibilityLabel(title.text)
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "Remove") { [forget] in
+            forget()
+            return true
+        }])
     }
 
     @available(*, unavailable)
@@ -381,6 +385,11 @@ final class HistoryLineView: KitHoverView, RecallRow {
     var rowHeight: CGFloat { KitPageRow.height }
 
     func open() { go() }
+
+    override func accessibilityPerformPress() -> Bool {
+        go()
+        return true
+    }
 
     func menuItems() -> [KitMenuItem] {
         [.action("Open", run: go), .action("Remove", run: forget)]
