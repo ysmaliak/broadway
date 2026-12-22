@@ -1055,9 +1055,23 @@ final class BookmarkOutlineView: KitFlippedView, NSDraggingSource {
         let targets = Bookmarks.folders(bookmarks.roots).filter { !Bookmarks.holds($0.node.id, node) }
         var items: [KitMenuItem] = []
         if !node.isFolder, let url = node.url.flatMap(URL.init(string:)) {
-            items += [.action("Open", run: { [weak self] in self?.open(url) }), .separator]
+            items += [
+                .action("Open", run: { [weak self] in self?.open(url) }),
+                .action("Open in New Tab", run: { [weak self] in self?.openInNewTab(url) }),
+                .separator,
+            ]
         }
         items.append(.action("Rename\u{2026}", run: { [bookmarks] in bookmarks.askRename(node) }))
+        if !node.isFolder, let url = node.url.flatMap(URL.init(string:)) {
+            items += [
+                .action("Edit Address\u{2026}", run: { [bookmarks] in bookmarks.askAddress(node) }),
+                .action("Copy Link", run: {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                }),
+                .separator,
+            ]
+        }
         if node.isFolder {
             items.append(.action("New Folder Inside\u{2026}", run: { [weak self, bookmarks] in
                 bookmarks.askNewFolder(in: node.id) { _ in
@@ -1076,7 +1090,7 @@ final class BookmarkOutlineView: KitFlippedView, NSDraggingSource {
                 })
             }
         }
-        items += [.submenu("Move To", moves), .separator, .action("Remove", run: { [bookmarks] in bookmarks.askRemove(node) })]
+        items += [.submenu("Move", moves), .separator, .action("Remove", run: { [bookmarks] in bookmarks.askRemove(node) })]
         return KitMenu.make(items)
     }
 

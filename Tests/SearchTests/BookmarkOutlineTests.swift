@@ -82,6 +82,26 @@ struct BookmarkOutlineTests {
         #expect(moves.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Top Level", "Other"])
     }
 
+    private func rowMenu(folder: Bool) -> [String] {
+        _ = NSApplication.shared
+        let bookmarks = Bookmarks()
+        emptied(bookmarks)
+        defer { emptied(bookmarks) }
+        let plans = Bookmark(title: "Plans", url: "https://docs.example/plans")
+        let work = Bookmark(title: "Work", url: nil, children: [plans])
+        _ = bookmarks.insert(work, into: nil)
+        let outline = BookmarkOutlineView(bookmarks: bookmarks, open: { _ in }, openInNewTab: { _ in })
+        return outline.menu(for: folder ? work : plans).items.filter { !$0.isSeparatorItem }.map(\.title)
+    }
+
+    @Test func aBookmarkInsideAFolderOffersTheSameItemsAsOneOnTheBar() {
+        #expect(rowMenu(folder: false) == ["Open", "Open in New Tab", "Rename…", "Edit Address…", "Copy Link", "Move", "Remove"])
+    }
+
+    @Test func aFoldersRowOffersNoAddressItems() {
+        #expect(rowMenu(folder: true) == ["Rename…", "New Folder Inside…", "Move", "Remove"])
+    }
+
     @Test func theDropdownListsALoneFolderUnderItsName() {
         let folder = Bookmark.folder("Only", [])
         let site = Bookmark.site("Site", URL(string: "https://example.com")!)
