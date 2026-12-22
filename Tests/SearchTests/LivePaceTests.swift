@@ -189,12 +189,16 @@ struct LivePaceTests {
         LiveSessions.forgetAll()
         defer { LiveSessions.forgetAll() }
         var first = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications?page=1")))
+        first.httpShouldHandleCookies = false
         first.setValue("user_session=one", forHTTPHeaderField: "Cookie")
         var second = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications?page=2")))
+        second.httpShouldHandleCookies = false
         second.setValue("user_session=one", forHTTPHeaderField: "Cookie")
         var other = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications?page=1")))
+        other.httpShouldHandleCookies = false
         other.setValue("user_session=two", forHTTPHeaderField: "Cookie")
         var elsewhere = URLRequest(url: try #require(URL(string: "https://feeds.example.org/notifications?page=1")))
+        elsewhere.httpShouldHandleCookies = false
         elsewhere.setValue("user_session=one", forHTTPHeaderField: "Cookie")
 
         let mine = try #require(LiveSessions.session(for: first))
@@ -210,9 +214,17 @@ struct LivePaceTests {
 
     @Test @MainActor func aPostNeverUsesAKeptSession() throws {
         var post = URLRequest(url: try #require(URL(string: "https://api.example.com/graphql")))
+        post.httpShouldHandleCookies = false
         post.httpMethod = "POST"
 
         #expect(LiveSessions.session(for: post) == nil)
+    }
+
+    @Test @MainActor func aRequestThatLeavesCookiesToItsSessionNeverUsesAKeptSession() throws {
+        let request = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications")))
+
+        #expect(request.httpShouldHandleCookies)
+        #expect(LiveSessions.session(for: request) == nil)
     }
 
     @Test func aKeptSessionHoldsNoCookiesAndNoCache() {
@@ -224,6 +236,7 @@ struct LivePaceTests {
 
     @Test func aKeptSessionsKeyNeverHoldsTheSignInItself() throws {
         var request = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications")))
+        request.httpShouldHandleCookies = false
         request.setValue("user_session=one", forHTTPHeaderField: "Cookie")
         request.setValue("Bearer invented-token", forHTTPHeaderField: "Authorization")
 
@@ -238,12 +251,14 @@ struct LivePaceTests {
         LiveSessions.forgetAll()
         defer { LiveSessions.forgetAll() }
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let request = URLRequest(url: try #require(URL(string: "https://api.example.com/a")))
+        var request = URLRequest(url: try #require(URL(string: "https://api.example.com/a")))
+        request.httpShouldHandleCookies = false
         let first = try #require(LiveSessions.session(for: request, now: start))
 
         let later = try #require(LiveSessions.session(for: request, now: start.addingTimeInterval(LiveSessions.idle + 1)))
         for index in 0..<LiveSessions.room {
-            let host = URLRequest(url: try #require(URL(string: "https://host\(index).example.com/a")))
+            var host = URLRequest(url: try #require(URL(string: "https://host\(index).example.com/a")))
+            host.httpShouldHandleCookies = false
             _ = LiveSessions.session(for: host, now: start.addingTimeInterval(LiveSessions.idle + 2 + Double(index)))
         }
         let after = try #require(LiveSessions.session(for: request, now: start.addingTimeInterval(LiveSessions.idle + 60)))

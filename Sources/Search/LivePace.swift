@@ -197,7 +197,8 @@ enum LiveSessions {
     }
 
     nonisolated static func key(for request: URLRequest) -> String? {
-        guard (request.httpMethod ?? "GET").uppercased() == "GET", let url = request.url, let host = url.host()?.lowercased() else { return nil }
+        guard (request.httpMethod ?? "GET").uppercased() == "GET", !request.httpShouldHandleCookies,
+              let url = request.url, let host = url.host()?.lowercased() else { return nil }
         let signed = [request.value(forHTTPHeaderField: "Cookie") ?? "", request.value(forHTTPHeaderField: "Authorization") ?? ""]
             .joined(separator: "\n")
         let mark = SHA256.hash(data: Data(signed.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
