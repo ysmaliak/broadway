@@ -60,9 +60,11 @@ enum ExtensionRequest {
         let asking = Set(spoken + unreached.map(\.string))
         if !asking.isEmpty {
             let used = Extensions.justUsed(id)
-            let when = [Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
-            guard gesture || when.map({ Date().timeIntervalSince($0) < 10 }) == true else {
-                throw ExtensionShims.Unsupported(what: "Invalid call to permissions.request(). Must be called during a user gesture.")
+            if !missing.isEmpty || !unreached.isEmpty {
+                let when = [Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
+                guard gesture || when.map({ Date().timeIntervalSince($0) < 10 }) == true else {
+                    throw ExtensionShims.Unsupported(what: "Invalid call to permissions.request(). Must be called during a user gesture.")
+                }
             }
             if !used, justRefused(asking, by: id) { return false }
             Extensions.clicked[id] = nil

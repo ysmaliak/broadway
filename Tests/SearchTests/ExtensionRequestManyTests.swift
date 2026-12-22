@@ -143,15 +143,14 @@ struct ExtensionRequestManyTests {
         #expect(!ExtensionRequest.justRefused(["history"], by: id, now: at.addingTimeInterval(ExtensionRequest.quietAfterNo + 1)))
     }
 
-    @Test func accessToWhatBroadwayAnswersItselfIsNotAskedForWithoutAClick() async throws {
+    @Test func aWorkerMayAskForWhatBroadwayAnswersItselfFromItsMenuItemOrShortcut() async throws {
         try await run(answer: true, gesture: false) { context, _, _, _ in
             let before = Extensions.shared.asked.count
 
             let reply = try await again(context, mine: ["clipboardRead"], theirs: [], gesture: false)
 
-            #expect((reply["error"] as? String)?.contains("user gesture") == true)
-            #expect(Extensions.shared.asked.count == before)
-            #expect(Store.settings.stringArray(forKey: ExtensionGrants.ownKey(context.uniqueIdentifier)) == nil)
+            #expect(reply["error"] == nil)
+            #expect(Extensions.shared.asked.count == before + 1)
         }
     }
 
