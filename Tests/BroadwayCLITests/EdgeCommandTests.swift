@@ -144,7 +144,7 @@ struct EdgeCommandTests {
 
     @Test func aUsageErrorFromABuiltInCommandCarriesItsUsageLineAsTheHint() throws {
         #expect(try failure(["serve", "--loud"])?.hint == "Usage: broadway serve [--no-person] [--allow-sleep] | broadway serve --stop")
-        #expect(try failure(["quit", "now"])?.hint == "Usage: broadway quit [--force]")
+        #expect(try failure(["quit", "now"])?.hint == "Usage: broadway quit")
         #expect(try failure(["completions", "tcsh"])?.hint == "Usage: broadway completions fish|zsh|bash")
         #expect(try failure(["mcp", "--listen", "--loud"])?.hint?.hasPrefix("Usage: broadway mcp") == true)
     }
