@@ -256,7 +256,12 @@ public enum BroadwayCommand {
         guard let first = words.first else { return Help.show([], context: context) }
         if let builtin = Builtins.find(first) {
             if context.globals.help { return Help.show([first], context: context) }
-            return try builtin.run(context, Array(words.dropFirst()))
+            do {
+                return try builtin.run(context, Array(words.dropFirst()))
+            } catch var failure as Failure where failure.code == "usage" && (failure.hint ?? "").isEmpty && !builtin.hidden {
+                failure.hint = "Usage: \(builtin.usage)"
+                throw failure
+            }
         }
         if context.globals.help {
             if Help.knows(words) { return Help.show(words, context: context) }

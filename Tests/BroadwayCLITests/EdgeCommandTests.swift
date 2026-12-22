@@ -6,13 +6,15 @@ import Testing
 private final class StatusPeer {
     let path: String
     private let serving: Bool
+    private let refusing: String?
     private var fd: Int32 = -1
     private let lock = NSLock()
     private var heard: [String] = []
 
-    init(path: String, serving: Bool) {
+    init(path: String, serving: Bool, refusing: String? = nil) {
         self.path = path
         self.serving = serving
+        self.refusing = refusing
     }
 
     var ops: [String] {
@@ -54,7 +56,8 @@ private final class StatusPeer {
         lock.lock()
         heard.append(op)
         lock.unlock()
-        let reply: [String: Any] = op == "quit" ? ["ok": true, "data": ["quit": true]] : ["ok": true, "version": "1", "serving": serving]
+        var reply: [String: Any] = op == "quit" ? ["ok": true, "data": ["quit": true]] : ["ok": true, "version": "1", "serving": serving]
+        if let refusing { reply = ["error": refusing] }
         guard var data = try? JSONSerialization.data(withJSONObject: reply) else { return }
         data.append(0x0A)
         data.withUnsafeBytes { _ = write(client, $0.baseAddress, $0.count) }
@@ -137,6 +140,53 @@ struct EdgeCommandTests {
 
     @Test func serveStopQuitsABroadwayThatIsBeingServed() throws {
         #expect(try stopping(serving: true) == ["status", "quit"])
+    }
+
+    @Test func aUsageErrorFromABuiltInCommandCarriesItsUsageLineAsTheHint() throws {
+        #expect(try failure(["serve", "--loud"])?.hint == "Usage: broadway serve [--no-person] [--allow-sleep] | broadway serve --stop")
+        #expect(try failure(["quit", "now"])?.hint == "Usage: broadway quit [--force]")
+        #expect(try failure(["completions", "tcsh"])?.hint == "Usage: broadway completions fish|zsh|bash")
+        #expect(try failure(["mcp", "--listen", "--loud"])?.hint?.hasPrefix("Usage: broadway mcp") == true)
+    }
+
+    @Test func aFromThatIsNoNumberReadsTheSameWithAnEqualsSignOrASpace() throws {
+        let joined = try #require(try failure(["batch", "--from=abc", "click Save"]))
+        let spaced = try #require(try failure(["batch", "--from", "abc", "click Save"]))
+
+        #expect(joined.message == "--from is a step number from 1")
+        #expect(joined.message == spaced.message)
+        #expect(joined.hint?.hasPrefix("Usage: broadway batch") == true)
+    }
+
+    @Test func anOptionLeftWithoutItsValueAndABadTimeoutSayHowToWriteThem() {
+        var missing: Failure?
+        var timeout: Failure?
+        do { _ = try Globals.extract(["read", "--tab"], environment: [:]) } catch { missing = error as? Failure }
+        do { _ = try Globals.extract(["--timeout", "soon", "tabs"], environment: [:]) } catch { timeout = error as? Failure }
+
+        #expect(missing?.hint == "Write the value after it, as in --tab VALUE")
+        #expect(timeout?.hint == "Such as --timeout 30")
+    }
+
+    @Test func anMCPConnectionBroadwayRefusesKeepsBroadwaysOwnReason() throws {
+        let folder = "/tmp/bw-" + UUID().uuidString.prefix(8).lowercased()
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let peer = StatusPeer(path: folder + "/broadway.sock", serving: false, refusing: "Broadway has no window open")
+        peer.start()
+        defer { peer.stop() }
+        let relay = MCPRelay(path: "/nonexistent", arguments: []) { _ in }
+        let link = try #require(Link(path: peer.path))
+
+        let joined = relay.join(link, hello: ["op": "mcp"])
+
+        #expect(joined == nil)
+        #expect(relay.refused?.message == "Broadway has no window open")
+    }
+
+    @Test func theDeadHintsOfTasksBroadwayNoLongerRunsAreGone() {
+        #expect(Failure.hints["no_plan"] == nil)
+        #expect(Failure.hints["not_running_session"] == nil)
     }
 
     @Test func serveStopWithNoBroadwayRunningIsDone() throws {

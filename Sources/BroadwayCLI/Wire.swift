@@ -189,6 +189,7 @@ struct Place {
     func connect() -> Link? { Link(path: socket) }
 
     func whyNot(boxed: (String) -> Bool = Link.boxed, elsewhere: () -> String? = { Place.runningElsewhere() }) -> Failure? {
+        if let tooLong { return tooLong }
         if let owner = Self.foreignOwner(socket) { return otherUser(owner) }
         if boxed(socket) { return sandboxed }
         if overSSH, !starting, let owner = elsewhere() { return otherUser(owner) }
@@ -271,6 +272,13 @@ struct Place {
             let command = withUnsafeBytes(of: info.pbsi_comm) { raw in String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self) }
             return (info.pbsi_uid, command)
         }
+    }
+
+    var tooLong: Failure? {
+        guard !UnixAddress.fits(socket) else { return nil }
+        let message = "The socket path is too long, \(socket.utf8.count) bytes where a Unix socket takes 103 at most"
+        if named { return Failure.usage(message, hint: "Name a shorter path with --socket or BROADWAY_SOCKET") }
+        return Failure("failed", message, hint: world != nil ? "Use a shorter --world name" : "Broadway can't listen at a path this long, so it needs a shorter home folder path")
     }
 
     var notRunning: Failure {

@@ -58,7 +58,7 @@ enum Browse {
                     value = words[index]
                     index += 1
                 }
-                guard let minutes = value.flatMap(Double.init), minutes >= 0 else { throw Failure.usage("--wait-person is a number of minutes") }
+                guard let minutes = value.flatMap(Double.init), minutes >= 0 else { throw Failure.usage("--wait-person is a number of minutes", hint: "Such as --wait-person 5") }
                 asked.wait = minutes * 60
                 continue
             }

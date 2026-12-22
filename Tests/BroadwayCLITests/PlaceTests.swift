@@ -65,6 +65,18 @@ struct PlaceTests {
         #expect(none == nil)
     }
 
+    @Test func aSocketPathTooLongIsSaidSoBeforeAnythingElseIsTried() {
+        let long = "/tmp/" + String(repeating: "a", count: 120) + "/broadway.sock"
+        let named = Place(socket: long, wakes: false, world: nil, bundle: nil, named: true)
+        let world = Place(socket: long, wakes: true, world: "probe", bundle: nil, named: false)
+        let short = Place(socket: "/tmp/bw/broadway.sock", wakes: false, world: nil, bundle: nil, named: true)
+
+        #expect(named.whyNot()?.code == "usage")
+        #expect(named.whyNot()?.message.contains("too long") == true)
+        #expect(world.whyNot()?.hint == "Use a shorter --world name")
+        #expect(short.tooLong == nil)
+    }
+
     @Test func theSandboxHintNamesCodexsSetting() {
         let place = Place.resolve(socket: nil, world: nil, environment: [:], binary: binary)
 

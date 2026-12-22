@@ -76,7 +76,8 @@ public enum Batch {
                 found.from = n
                 index += 1
             default:
-                if word.hasPrefix("--from="), let n = Int(word.dropFirst(7)), n >= 1 {
+                if word.hasPrefix("--from=") {
+                    guard let n = Int(word.dropFirst(7)), n >= 1 else { throw Failure.usage("--from is a step number from 1") }
                     found.from = n
                 } else if word.hasPrefix("-"), word.count > 1, !word.contains(" ") {
                     throw Failure.usage("batch has no option \(word)", hint: "broadway batch [--from N] [--keep-going] [--tab ID] < steps")
@@ -154,7 +155,7 @@ public enum Batch {
             texts = readStdin()
         }
         let all = try lines(texts)
-        guard options.from <= all.count else { throw Failure.usage("--from \(options.from) is past the last step, \(all.count)") }
+        guard options.from <= all.count else { throw Failure.usage("--from \(options.from) is past the last step, \(all.count)", hint: "Give a step from 1 to \(all.count), or leave --from out to run them all") }
         let catalog = context.catalog()
         let chosen = all.filter { $0.n >= options.from }
         var steps = try chosen.map { try step($0, catalog: catalog) }

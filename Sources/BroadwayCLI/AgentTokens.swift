@@ -108,15 +108,15 @@ final class AgentTokens {
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         } catch {
-            throw Failure("failed", "Couldn't make \(folder)")
+            throw Failure("failed", "Couldn't make \(folder)", hint: error.localizedDescription)
         }
     }
 
     static func writeSecret(_ data: Data, to path: String) throws {
         let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw Failure("failed", "Couldn't write \(path)") }
+        guard fd >= 0 else { throw Failure("failed", "Couldn't write \(path)", hint: reason(errno, at: path)) }
         defer { close(fd) }
-        guard fchmod(fd, 0o600) == 0 else { throw Failure("failed", "Couldn't make \(path) private") }
+        guard fchmod(fd, 0o600) == 0 else { throw Failure("failed", "Couldn't make \(path) private", hint: reason(errno, at: path)) }
         let wrote = data.withUnsafeBytes { raw -> Bool in
             var sent = 0
             while sent < raw.count {
@@ -126,7 +126,12 @@ final class AgentTokens {
             }
             return true
         }
-        guard wrote else { throw Failure("failed", "Couldn't write \(path)") }
+        guard wrote else { throw Failure("failed", "Couldn't write \(path)", hint: reason(errno, at: path)) }
+    }
+
+    static func reason(_ code: Int32, at path: String) -> String {
+        if code == ELOOP { return "\(path) is a link, and a token is never written through one. Remove it or name another file." }
+        return String(cString: strerror(code))
     }
 
     private func replace(_ path: String, with object: Any) throws {
@@ -134,8 +139,9 @@ final class AgentTokens {
         let temporary = path + ".\(getpid()).new"
         try Self.writeSecret(data + Data([0x0A]), to: temporary)
         guard rename(temporary, path) == 0 else {
+            let code = errno
             unlink(temporary)
-            throw Failure("failed", "Couldn't write \(path)")
+            throw Failure("failed", "Couldn't write \(path)", hint: Self.reason(code, at: path))
         }
     }
 
@@ -147,7 +153,7 @@ final class AgentTokens {
     private func locked<T>(_ work: () throws -> T) throws -> T {
         try ensureFolder()
         let fd = open(folder + "/" + Self.lockName, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw Failure("failed", "Couldn't open the token list in \(folder)") }
+        guard fd >= 0 else { throw Failure("failed", "Couldn't open the token list in \(folder)", hint: String(cString: strerror(errno))) }
         defer { close(fd) }
         flock(fd, LOCK_EX)
         defer { flock(fd, LOCK_UN) }

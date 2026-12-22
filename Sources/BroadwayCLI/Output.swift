@@ -45,8 +45,6 @@ struct Failure: Error {
         "unseen": "Ask the person to select the agent's tab in Broadway, then try again",
         "no_answer": "The page may be busy. Check it with broadway snapshot before you try again.",
         "no_window": "Open a window in Broadway",
-        "no_plan": "Sign in to Claude Code or Codex, then run broadway status",
-        "not_running_session": "It has finished. Continue it with broadway session resume ID \"what next\".",
         "needs_person": "Run it where someone can answer, or without --no-person",
         "needs_task": "Run broadway agents connect first, so the person can answer in Broadway",
         "person_only": "Only the person can change this, in Broadway",

@@ -150,7 +150,7 @@ enum AgentLocal {
     static func token(_ words: [String], context: Context) throws -> Exit {
         let tokens = AgentTokens(place: context.place)
         let console = context.console
-        guard let action = words.first else { throw Failure.usage("agents token needs create, list or revoke") }
+        guard let action = words.first else { throw Failure.usage("agents token needs create, list or revoke", hint: "broadway agents token create Courier") }
         let name = words.dropFirst().joined(separator: " ")
         switch action {
         case "create":

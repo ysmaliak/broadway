@@ -25,7 +25,7 @@ final class Listener {
                 } else if word == KeepAwake.flag {
                     found.allowSleep = true
                 } else {
-                    throw Failure.usage("\(command) doesn't take \(word)")
+                    throw Failure.usage("\(command) doesn't take \(word)", hint: command == "mcp --listen" ? nil : "Usage: broadway \(command) [--listen HOST:PORT] [--any-address] [--allow-sleep]")
                 }
             }
             if let asked = found.asked {

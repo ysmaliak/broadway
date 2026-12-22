@@ -89,6 +89,7 @@ public final class MCPRelay {
     private var app: AppLink?
     private var swallow: String?
     var reopen: (() -> AppLink?)?
+    private(set) var refused: Failure?
     var starts: (() -> AppLink?)?
     var session: String?
     var overHTTP = false
@@ -415,7 +416,14 @@ public final class MCPRelay {
     func join(_ link: Link, hello: [String: Any], patience: Double? = nil) -> AppLink? {
         link.watched = false
         if let patience { link.patience(patience) }
-        guard link.send(hello), let greeting = link.object(), greeting["mcp"] as? Bool == true else {
+        guard link.send(hello), let greeting = link.object() else {
+            Darwin.close(link.fd)
+            return nil
+        }
+        guard greeting["mcp"] as? Bool == true else {
+            lock.lock()
+            refused = Context.failure(greeting)
+            lock.unlock()
             Darwin.close(link.fd)
             return nil
         }
@@ -498,7 +506,11 @@ public final class MCPRelay {
         if let wait = context.environment["BROADWAY_WAIT_PERSON"] { hello["wait_person"] = wait }
         let link = try context.connection()
         let relay = make(hello: hello, place: context.place, binary: context.binary, overHTTP: false) { context.console.raw($0) }
-        guard let app = relay.join(link, hello: hello) else { throw Failure("failed", "Broadway wouldn't take the connection") }
+        guard let app = relay.join(link, hello: hello) else {
+            var failure = relay.refused ?? Failure("failed", "Broadway wouldn't take the connection")
+            if (failure.hint ?? "").isEmpty { failure.hint = "Open Broadway and start this again, or run broadway doctor" }
+            throw failure
+        }
         relay.attach(app)
         let asks = FileHandle.standardInput
         var kept = Data()

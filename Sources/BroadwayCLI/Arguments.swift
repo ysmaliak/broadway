@@ -29,7 +29,7 @@ struct Globals {
             let flag = word.hasPrefix("--") ? parts[0] : word
             func value() throws -> String {
                 if word.hasPrefix("--"), parts.count == 2 { return parts[1] }
-                guard index < words.count else { throw Failure.usage("\(flag) needs a value") }
+                guard index < words.count else { throw Failure.usage("\(flag) needs a value", hint: "Write the value after it, as in \(flag) VALUE") }
                 index += 1
                 return words[index - 1]
             }
@@ -46,7 +46,7 @@ struct Globals {
                 found.tabFlag = true
             case "-o", "--output", "--out": found.output = (try value() as NSString).expandingTildeInPath
             case "--timeout":
-                guard let seconds = Double(try value()), seconds > 0, seconds.isFinite else { throw Failure.usage("--timeout is a number of seconds") }
+                guard let seconds = Double(try value()), seconds > 0, seconds.isFinite else { throw Failure.usage("--timeout is a number of seconds", hint: "Such as --timeout 30") }
                 found.timeout = seconds
             default: rest.append(word)
             }

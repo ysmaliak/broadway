@@ -355,6 +355,26 @@ final class ListenPartsTests {
         #expect(served?.message == "mcp --listen doesn't take 127.0.0.1:2929")
     }
 
+    @Test func aTokenFileThatCannotBeWrittenSaysWhy() throws {
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: folder + "/link", withDestinationPath: folder + "/real")
+        var link: Failure?
+        var missing: Failure?
+        do { try AgentTokens.writeSecret(Data("secret".utf8), to: folder + "/link") } catch { link = error as? Failure }
+        do { try AgentTokens.writeSecret(Data("secret".utf8), to: folder + "/none/token") } catch { missing = error as? Failure }
+
+        #expect(link?.hint?.contains("is a link") == true)
+        #expect(missing?.hint == String(cString: strerror(ENOENT)))
+        #expect(!FileManager.default.fileExists(atPath: folder + "/real"))
+    }
+
+    @Test func aRefusedWordAfterListenOnNamesItsOwnUsage() {
+        var typed: Failure?
+        do { _ = try Listener.Options.parse(["127.0.0.1:2929"], for: "agents listen on") } catch { typed = error as? Failure }
+
+        #expect(typed?.hint == "Usage: broadway agents listen on [--listen HOST:PORT] [--any-address] [--allow-sleep]")
+    }
+
     @Test func listenOnCarriesTheSocketNamedByTheEnvironment() throws {
         let environment = ["BROADWAY_SOCKET": folder + "/named.sock"]
         let binary = "/Applications/Broadway.app/Contents/Helpers/broadway"

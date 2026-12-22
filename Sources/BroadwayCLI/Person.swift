@@ -19,11 +19,11 @@ struct PersonOptions {
             case "--no-person":
                 found.nobody = true
             case "--wait-person":
-                guard index < given.count, let minutes = Double(given[index]), minutes >= 0 else { throw Failure.usage("--wait-person is a number of minutes") }
+                guard index < given.count, let minutes = Double(given[index]), minutes >= 0 else { throw Failure.usage("--wait-person is a number of minutes", hint: "Such as --wait-person 5") }
                 found.wait = minutes * 60
                 index += 1
             case _ where word.hasPrefix("--wait-person="):
-                guard let minutes = Double(word.dropFirst("--wait-person=".count)), minutes >= 0 else { throw Failure.usage("--wait-person is a number of minutes") }
+                guard let minutes = Double(word.dropFirst("--wait-person=".count)), minutes >= 0 else { throw Failure.usage("--wait-person is a number of minutes", hint: "Such as --wait-person 5") }
                 found.wait = minutes * 60
             default:
                 found.words.append(word)
