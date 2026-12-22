@@ -355,8 +355,8 @@ enum TabMenuItems {
             }))
         }
         if let move = move(browser, tab, chosen) { items.append(move) }
-        items.append(more(browser, tab, chosen))
-        items.append(.separator())
+        if let more = more(browser, tab, chosen) { items.append(more) }
+        if items.last?.isSeparatorItem == false { items.append(.separator()) }
         items += closing(browser, tab, close: close)
         return items
     }
@@ -494,7 +494,7 @@ enum TabMenuItems {
         return submenu("Always Open \(site) In", items)
     }
 
-    private static func more(_ browser: Browser, _ tab: Tab, _ chosen: [Tab]) -> NSMenuItem {
+    private static func more(_ browser: Browser, _ tab: Tab, _ chosen: [Tab]) -> NSMenuItem? {
         var items: [NSMenuItem] = []
         if chosen.contains(where: \.isWeb) {
             items.append(action(chosen.count > 1 ? "Duplicate \(chosen.count) Tabs" : "Duplicate") { browser.duplicate(chosen) })
@@ -534,6 +534,7 @@ enum TabMenuItems {
                 browser.setDeveloperMode(!on, key: key)
             })
         }
+        guard !items.isEmpty else { return nil }
         return submenu("More", items)
     }
 

@@ -30,6 +30,30 @@ struct CloseTabsAboveTests {
         }
     }
 
+    @Test func aBlankTabsMenuHasNoMoreRow() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let blank = try #require(browser.tabs.first)
+        try #require(blank.isBlank)
+
+        let items = TabMenuItems.items(browser: browser, tab: blank, close: {})
+
+        #expect(!items.contains { $0.title == "More" })
+        #expect(!zip(items, items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
+    }
+
+    @Test func aPagesMenuKeepsMoreWithRowsInIt() throws {
+        withBrowser(count: 2) { browser, tabs in
+            tabs[1].restore(url: URL(string: "https://example.com/")!, title: "Example")
+
+            let items = TabMenuItems.items(browser: browser, tab: tabs[1], close: {})
+
+            #expect(items.first { $0.title == "More" }?.submenu?.items.isEmpty == false)
+        }
+    }
+
     @Test func doesNothingOnTheFirstTab() {
         withBrowser { browser, tabs in
             #expect(browser.tabsAbove(tabs[0]).isEmpty)
