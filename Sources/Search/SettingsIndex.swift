@@ -81,9 +81,10 @@ enum SettingsIndex {
         .init(id: "history", page: .privacy, title: "What Broadway keeps", icon: "clock"),
         .init(id: "clear", page: .privacy, title: "Danger zone", icon: "trash"),
 
+        .init(id: "extensions", page: .extensions, title: "Extensions", icon: "puzzlepiece.extension"),
     ]
 
-    static let doors: Set<String> = ["search.shortcuts", "shortcuts", "privacy.permissions"]
+    static let doors: Set<String> = ["search.shortcuts", "shortcuts", "privacy.permissions", "extensions"]
 
     static func group(_ id: String) -> SettingsGroup? { groups.first { $0.id == id } }
     static func groups(of page: SettingsPage) -> [SettingsGroup] { groups.filter { $0.page == page } }
@@ -304,6 +305,9 @@ enum SettingsIndex {
         .init(id: "shortcuts", group: "keys", icon: "command",
               title: "Keyboard shortcuts", detail: "Every shortcut, with keys you can change",
               words: ["keys", "keyboard", "hotkey", "shortcut", "extension commands", "reset all"]),
+        .init(id: "extensions", group: "extensions", icon: "puzzlepiece.extension",
+              title: "Chrome extensions", detail: "From the Web Store or a folder of your own",
+              words: ["extension", "extensions", "chrome web store", "add-on", "addon", "plugin", "unpacked", "developer mode"]),
 
         .init(id: "passwords.open", group: "passwords", icon: "key.viewfinder",
               title: "Your passwords", detail: "In the macOS keychain, shown with Touch ID", words: ["keychain"]),

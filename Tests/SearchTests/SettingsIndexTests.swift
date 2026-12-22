@@ -22,6 +22,19 @@ struct SettingsIndexTests {
         }
     }
 
+    @Test(arguments: ["extensions", "web store", "unpacked", "add-on"])
+    func findASettingLeadsToTheExtensionsPage(typed: String) {
+        let found = SettingsIndex.find(typed)
+
+        #expect(found.contains { $0.page == .extensions && SettingsIndex.doors.contains($0.id) }, "\(typed)")
+    }
+
+    @Test func everyPageCanBeFoundByItsTitle() {
+        for page in SettingsPage.allCases {
+            #expect(SettingsIndex.find(page.title).contains { $0.page == page }, "\(page.title)")
+        }
+    }
+
     @Test func oneSiteNeverAskedIsOneSite() {
         #expect(SettingsIndex.neverLine(1) == "1 site told to stop offering")
         #expect(SettingsIndex.neverLine(3) == "3 sites told to stop offering")

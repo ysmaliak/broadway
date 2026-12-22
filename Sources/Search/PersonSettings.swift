@@ -250,6 +250,7 @@ enum PersonSettings {
         "search.suggest": flag(\.engineSuggests, .turningOn),
         "shield": flag(\.shielded, .turningOff),
         "shortcuts": row("broadway shortcuts list"),
+        "extensions": row("broadway extensions list"),
         "sidebar.button": flag(\.sideButton),
         "sidebar.spaceTitle": flag(\.spaceTitle),
         "sidebar.selected": flag(\.selectedShortcut),

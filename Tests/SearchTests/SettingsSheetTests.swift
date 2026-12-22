@@ -123,6 +123,7 @@ struct SettingsSheetTests {
         ("keyboard", "shortcuts", SettingsPage.shortcuts),
         ("camera", "privacy.permissions", .websites),
         ("bang", "search.shortcuts", .field),
+        ("web store", "extensions", .extensions),
     ])
     func aFoundRowThatWasADrillInOpensItsPage(typed: String, id: String, page: SettingsPage) throws {
         _ = NSApplication.shared
