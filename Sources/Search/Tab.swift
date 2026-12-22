@@ -1427,6 +1427,7 @@ final class Tab: Identifiable {
     /// (ApplePasswordsOffer). Set before `fieldFocused` by FormRelay.
     @ObservationIgnored var fieldFrameHost: String?
     @ObservationIgnored var freshField: Int?
+    @ObservationIgnored var fieldMoved = false
     @ObservationIgnored var strongTaken: StrongTaken?
 
     /// `wide`: clearly a sign-in's box, so accounts kept for the site's

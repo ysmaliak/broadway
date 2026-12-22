@@ -973,18 +973,21 @@ final class Browser: NSObject {
         guard tab.id == activeID, pickedInto != tab.id,
               let host = curtain.host(of: tab.pageAddress)
         else { return }
-        codeWatch.focused(on: tab, field: tab.focusedField)
         // A page that came over plain http can have been written by
         // anyone on the way here — a café's network, a hotel's. It is
         // offered only what was kept from plain http too, never an
         // account kept from the https site of the same name.
         let inTheClear = tab.pageAddress?.scheme?.lowercased() == "http"
+        let moved = tab.fieldMoved && looked.map {
+            $0.tab == tab.id && $0.host == host && $0.clear == inTheClear && $0.name == name && $0.wide == wide && $0.fresh == tab.freshField
+        } == true
+        if !moved { codeWatch.focused(on: tab, field: tab.focusedField) }
         // The same box, moved by a scroll: the list up follows it, keeping
         // its accounts and the moment it came up (a click is refused for
         // its first half second, which every frame used to start again);
         // a box with no accounts stays without, and the keychain isn't
         // asked again until the caret leaves.
-        let hint = forms.hint(for: tab, field: tab.focusedField)
+        let hint = moved ? looked?.hint : forms.hint(for: tab, field: tab.focusedField)
         if let looked, looked.tab == tab.id, looked.host == host, looked.clear == inTheClear, looked.name == name,
            looked.wide == wide, looked.hint == hint, looked.fresh == tab.freshField {
             if var up = suggesting, up.tab == tab.id, up.spot != spot {

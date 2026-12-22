@@ -45,7 +45,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                 // passkeys alone ("webauthn"), which takes no password.
                 tab?.fieldFrameHost = message.frameInfo.isMainFrame ? nil : message.frameInfo.securityOrigin.host
                 tab?.freshField = message.frameInfo.isMainFrame ? (body["fresh"] as? Int) : nil
-                tab?.focusedField = (body["field"] as? [String: Any]).flatMap { FormField(page: $0) }
+                let moved = body["moved"] as? Bool ?? false
+                tab?.fieldMoved = moved
+                if !moved { tab?.focusedField = (body["field"] as? [String: Any]).flatMap { FormField(page: $0) } }
                 if let rect = body["rect"] as? [String: Double],
                    let x = rect["x"], let y = rect["y"], let w = rect["w"], let h = rect["h"] {
                     // `wide`: a box that is clearly a sign-in's, offered the
@@ -573,7 +575,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var el = document.activeElement;
         // The boxes are only looked for with the caret in one: this runs on
         // every frame of every scroll, and looking goes through the whole page.
-        if (scrolled !== true || judged.el !== el) judged = { el: el, verdict: judge(el), field: null };
+        var anew = scrolled !== true || judged.el !== el;
+        if (anew) judged = { el: el, verdict: judge(el), field: null, told: false };
         var verdict = judged.verdict;
         if (!verdict && judged.field === null) judged.field = (el && window.__broadwayFields && window.__broadwayFields.describe(el)) || false;
         var described = verdict ? null : (judged.field || null);
@@ -594,16 +597,22 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + made + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h : '');
         if (scrolled === true && now === said) return;
         said = now;
-        window.webkit.messageHandlers.officeForms.postMessage({
+        var message = {
           kind: 'focus',
           typing: typing,
           rect: rect,
           passwords: passwords,
           name: name,
           wide: wide,
-          fresh: made,
-          field: described
-        });
+          fresh: made
+        };
+        if (!anew && judged.told && rect) {
+          message.moved = true;
+        } else {
+          message.field = described;
+          judged.told = true;
+        }
+        window.webkit.messageHandlers.officeForms.postMessage(message);
       }
 
       // The box moves when the page scrolls or the window changes size, and
