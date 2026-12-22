@@ -399,7 +399,15 @@ public enum Setup {
             steps.append(older(guide(in: here)) ? write(skill(for: part, made: here.contains(madeFolder)), at: file, part: part) : Step(part: part, done: false, path: file, note: "up to date"))
             if !others.contains(part) { steps.append(updateHooks(part, paths: paths)) }
         }
-        return steps
+        return steps + staleCompletions(paths)
+    }
+
+    static func staleCompletions(_ paths: Paths) -> [Step] {
+        [("fish", paths.fish, Completions.fish), ("bash", paths.bash, Completions.bash), ("zsh", paths.zsh, Completions.zsh)].compactMap { part, file, script in
+            guard ours(file), text(file) != script else { return nil }
+            let step = write(script, at: file, part: part)
+            return Step(part: part, done: step.done, path: file, note: step.done ? "brought the completions up to date" : step.note)
+        }
     }
 
     static func updateHooks(_ part: String, paths: Paths) -> Step {
@@ -644,7 +652,7 @@ extension Builtins {
 
     static let setupCommands: [Builtin] = [
         Builtin(name: "setup", usage: "broadway setup [command] [completions] [claude] [codex] [cursor] [opencode] [gemini] [--refresh]", summary: "Put broadway on your PATH, with completions and agent skills", group: "Setup",
-                details: "Links ~/.local/bin/broadway to this app's copy, writes fish, bash and zsh completions, and installs a skill for Claude Code and Codex where they are present, and for Cursor, opencode and Gemini CLI in their own skills folders when their folders are there. Cursor gets no copy of its own when it already reads broadway's skill in ~/.claude/skills or ~/.codex/skills. The skill is short and sends agents to broadway guide. It also adds a Stop and a SessionEnd hook, in ~/.claude/settings.json and ~/.codex/hooks.json, that run broadway agents idle --hook so the agent's card reads finished when its turn ends, and its session ends and its tabs close when the agent's own session ends. It adds only its own entries and keeps the rest of each file as it was. It leaves files that aren't its own alone. broadway remove undoes it. Broadway runs this by itself when agents are turned on, and again for an agent it finds for the first time. When nothing is at ~/.local/bin/broadway, the run when agents are turned on also links the command there, unless Broadway is running from its disk image or a download folder. It never moves or replaces what is already there.\n--refresh  only rewrite skills broadway wrote that are older than this Broadway, and bring broadway's own hook entries up to date where they are already there. It creates no skill and adds no hook. Broadway runs it at each launch.",
+                details: "Links ~/.local/bin/broadway to this app's copy, writes fish, bash and zsh completions, and installs a skill for Claude Code and Codex where they are present, and for Cursor, opencode and Gemini CLI in their own skills folders when their folders are there. Cursor gets no copy of its own when it already reads broadway's skill in ~/.claude/skills or ~/.codex/skills. The skill is short and sends agents to broadway guide. It also adds a Stop and a SessionEnd hook, in ~/.claude/settings.json and ~/.codex/hooks.json, that run broadway agents idle --hook so the agent's card reads finished when its turn ends, and its session ends and its tabs close when the agent's own session ends. It adds only its own entries and keeps the rest of each file as it was. It leaves files that aren't its own alone. broadway remove undoes it. Broadway runs this by itself when agents are turned on, and again for an agent it finds for the first time. When nothing is at ~/.local/bin/broadway, the run when agents are turned on also links the command there, unless Broadway is running from its disk image or a download folder. It never moves or replaces what is already there.\n--refresh  only rewrite skills broadway wrote that are older than this Broadway, and bring broadway's own hook entries and completions up to date where they are already there. It creates no skill, adds no hook and writes no completions that were not there. Broadway runs it at each launch.",
                 examples: ["broadway setup", "broadway setup completions", "broadway setup claude codex --refresh"],
                 options: [("--refresh", "only bring broadway's own skills and hooks up to date")]) { context, words in
             let refreshing = words.contains("--refresh")

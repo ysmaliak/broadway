@@ -194,6 +194,32 @@ final class SetupTests {
         #expect(step(steps, "codex")?.note == "up to date")
     }
 
+    @Test func refreshRewritesAnOldCompletionScriptBroadwayWrote() throws {
+        try put("# \(Setup.mark)\nold\n", paths.fish)
+
+        let steps = Setup.refresh([], paths: paths)
+
+        #expect(step(steps, "fish")?.done == true)
+        #expect(read(paths.fish) == Completions.fish)
+    }
+
+    @Test func refreshLeavesAStrangersCompletionsAndCreatesNone() throws {
+        let foreign = "complete -c broadway -f\n"
+        try put(foreign, paths.fish)
+
+        let steps = Setup.refresh([], paths: paths)
+
+        #expect(steps.isEmpty)
+        #expect(read(paths.fish) == foreign)
+        #expect(!FileManager.default.fileExists(atPath: paths.bash))
+    }
+
+    @Test func refreshSaysNothingAboutCurrentCompletions() throws {
+        try put(Completions.fish, paths.fish)
+
+        #expect(Setup.refresh([], paths: paths).isEmpty)
+    }
+
     @Test func refreshNeverCreatesASkill() {
         let steps = Setup.refresh(["claude"], paths: paths)
 
