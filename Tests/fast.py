@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMES = ROOT / ".build" / "fast-times.json"
-ISOLATED = {"SearchTests.DownloadLifecycleTests": 7}
+ISOLATED = {"SearchTests.DownloadLifecycleTests": 10}
 BUDGET = 120.0
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LOCATION = re.compile(r"/[^/]+\.swift:\d+:\d+$")
