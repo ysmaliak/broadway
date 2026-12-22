@@ -120,7 +120,7 @@ enum ExtensionNative {
                 }
                 return
             }
-            try? pipe.write(message)
+            pipe.post(message)
         }
         port.disconnectHandler = { _ in beating?.invalidate(); pipe.stop() }
     }
@@ -168,6 +168,7 @@ final class HostPipe: @unchecked Sendable {
     private let lock = NSLock()
     /// Held around each use of the input handle, so it is never written once closed.
     private let writing = NSLock()
+    private let outbox = DispatchQueue(label: "com.ysmaliak.broadway.host-pipe.outbox", qos: .userInitiated)
     var onMessage: ((Any) -> Void)?
     var onExit: (() -> Void)?
     private var waiters: [(id: Int, continuation: CheckedContinuation<Any?, Error>)] = []
@@ -245,6 +246,10 @@ final class HostPipe: @unchecked Sendable {
         defer { writing.unlock() }
         guard !inputClosed else { throw Self.exited }
         try input.fileHandleForWriting.write(contentsOf: frame)
+    }
+
+    func post(_ message: Any) {
+        outbox.async { try? self.write(message) }
     }
 
     func readOne() async throws -> Any? {

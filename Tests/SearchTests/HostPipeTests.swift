@@ -330,6 +330,40 @@ final class HostPipeTests {
         pipe.stop()
     }
 
+    @Test func postingToAHostThatNeverReadsReturnsAtOnce() throws {
+        let (script, pidFile) = try host("time.sleep(60)")
+        let exits = Counter()
+        let pipe = pipe(script, exits: exits)
+        try pipe.start()
+        #expect(settle { self.alive(pidFile) })
+        let began = Date()
+
+        for _ in 0..<4 { pipe.post(["pad": String(repeating: "x", count: 256 * 1024)]) }
+
+        #expect(Date().timeIntervalSince(began) < 1)
+        pipe.stop()
+        #expect(settle { exits.count == 1 })
+        #expect(settle { !self.alive(pidFile) })
+    }
+
+    @Test func postedMessagesReachTheHostInOrder() throws {
+        let (script, _) = try host("""
+        while True:
+            message = read()
+            if message is None: break
+            send({"echo": message["n"]})
+        """)
+        let exits = Counter(), messages = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+
+        for n in 0..<20 { pipe.post(["n": n]) }
+
+        #expect(settle { messages.all.count == 20 })
+        #expect(messages.all.compactMap { ($0 as? [String: Any])?["echo"] as? Int } == Array(0..<20))
+        pipe.stop()
+    }
+
     // (f)
     @Test func hostExitingSilentlyFailsWaiters() async throws {
         let (script, _) = try host("read()")
