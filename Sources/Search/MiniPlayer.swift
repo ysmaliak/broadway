@@ -444,8 +444,8 @@ extension MiniPlayer {
             out["detail"] = item.detail
             out["playing"] = item.playing
             out["shown"] = browser.mini.item?.id == item.id
-            out["time"] = Int(item.position?.elapsed(now: Date()) ?? 0)
-            out["duration"] = Int(item.position?.duration ?? 0)
+            out["time"] = MiniRule.whole(item.position?.elapsed(now: Date()) ?? 0)
+            out["duration"] = MiniRule.whole(item.position?.duration ?? 0)
             out["rate"] = item.rate
             out["speed"] = item.speed
         }

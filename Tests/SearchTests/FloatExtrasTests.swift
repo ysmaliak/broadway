@@ -121,4 +121,14 @@ struct FloatExtrasTests {
         #expect(!missing)
         #expect(context.evaluateScript("video.currentTime")!.toDouble() == 180)
     }
+
+    @Test func aRangeEndingFarPastAnyRecordingIsCutToTheCeiling() {
+        let ranges: [[Double]] = [[0, 1e20], [2e20, 3e20]]
+
+        let timeline = FloatTimeline(ranges: ranges)
+        let lag = FloatTime.label(timeline.end - 30)
+
+        #expect(timeline.ranges == [FloatSeekRange(start: 0, end: MiniRule.furthest)])
+        #expect(lag == "99:59:59")
+    }
 }

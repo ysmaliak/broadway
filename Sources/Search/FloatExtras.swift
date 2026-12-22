@@ -11,8 +11,10 @@ struct FloatTimeline: Equatable {
 
     init(ranges: [[Double]] = [], live: Bool = false) {
         self.ranges = ranges.compactMap {
-            guard $0.count == 2, $0[0].isFinite, $0[1].isFinite, $0[0] >= 0, $0[1] > $0[0] else { return nil }
-            return FloatSeekRange(start: $0[0], end: $0[1])
+            guard $0.count == 2, $0[0].isFinite, $0[1].isFinite, $0[0] >= 0 else { return nil }
+            let end = min($0[1], MiniRule.furthest)
+            guard end > $0[0] else { return nil }
+            return FloatSeekRange(start: $0[0], end: end)
         }.sorted { $0.start < $1.start }
         self.live = live
     }

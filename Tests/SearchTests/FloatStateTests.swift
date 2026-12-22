@@ -223,6 +223,14 @@ struct FloatTimeTests {
 
         #expect(labels == ["0:00", "0:09", "1:15", "1:02:05", "0:00"])
     }
+
+    @Test func aTimeFarPastAnyRecordingStillReadsAsATime() {
+        let huge = 1e20
+
+        let label = FloatTime.label(huge)
+
+        #expect(label == "99:59:59")
+    }
 }
 
 @Suite(.sharedWorld, .timeLimit(.minutes(5)))

@@ -133,7 +133,7 @@ struct FloatTime: Equatable {
 
     static func label(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let whole = Int(seconds.rounded(.down))
+        let whole = Int(min(seconds, MiniRule.longest).rounded(.down))
         let hours = whole / 3600, minutes = whole / 60 % 60, rest = whole % 60
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, rest)

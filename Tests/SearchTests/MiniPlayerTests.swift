@@ -499,6 +499,35 @@ struct MiniPlayerTests {
         #expect(b == "1:02:05")
     }
 
+    @Test func aTimeFarPastAnyRecordingStillReadsAsAClock() {
+        let huge = 1e20
+
+        let said = MiniRule.clock(huge)
+
+        #expect(said == "99:59:59")
+    }
+
+    @Test func aReadingWithAHugeDurationIsKeptWithinBounds() {
+        let body: [String: Any] = ["reading": ["playing": true, "time": 1e20, "duration": 1e20, "rate": 1],
+                                   "reported": ["duration": 1e300, "time": 0, "rate": 1],
+                                   "media": [["kind": "audio", "duration": 1e20, "time": 1e20]]]
+
+        let made = MiniReport.parse(body)
+
+        #expect(made.reading?.duration == MiniRule.furthest)
+        #expect(made.reading?.time == MiniRule.furthest)
+        #expect(made.reported?.duration == MiniRule.furthest)
+        #expect(made.media.first?.duration == MiniRule.furthest)
+    }
+
+    @Test func aHugeTimeToldToAnAgentIsAWholeNumberWithinBounds() {
+        let times: [Double] = [1e20, -1e20, .infinity, .nan, 75.9]
+
+        let told = times.map(MiniRule.whole)
+
+        #expect(told == [1_000_000_000_000, -1_000_000_000_000, 0, 0, 75])
+    }
+
     @Test func skipSymbolsFollowTheSetting() {
         let seconds = 30
 

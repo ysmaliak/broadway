@@ -98,7 +98,7 @@ struct MiniReport: Equatable {
         func text(_ any: Any?) -> String { String((any as? String ?? "").prefix(most)) }
         func number(_ any: Any?) -> Double {
             let value = (any as? NSNumber)?.doubleValue ?? 0
-            return value.isFinite ? value : 0
+            return value.isFinite ? min(MiniRule.furthest, max(-MiniRule.furthest, value)) : 0
         }
         func rate(_ any: Any?) -> Double {
             let value = number(any)
@@ -240,9 +240,17 @@ enum MiniRule {
         return back ? "gobackward.\(step)" : "goforward.\(step)"
     }
 
+    static let longest: Double = 359_999
+    static let furthest: Double = 1_000_000_000_000
+
+    static func whole(_ seconds: Double) -> Int {
+        guard seconds.isFinite else { return 0 }
+        return Int(min(furthest, max(-furthest, seconds)))
+    }
+
     static func clock(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let whole = Int(seconds.rounded(.down))
+        let whole = Int(min(seconds, longest).rounded(.down))
         let hours = whole / 3600, minutes = whole / 60 % 60, rest = whole % 60
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
     }
