@@ -342,10 +342,20 @@ enum JSONText {
             let start = member.value.lowerBound
             guard bytes[start] == UInt8(ascii: "["), let items = elements(bytes, at: start),
                   let hit = items.elements.firstIndex(where: { contains(bytes[$0], needle) }) else { continue }
+            if let shared = cutFromSharedGroup(bytes, items.elements[hit], needle) { return shared }
             let next = cut(bytes, items.elements, at: hit, open: start)
             return items.elements.count == 1 ? drop(member.key, from: next) ?? next : next
         }
         return nil
+    }
+
+    static func cutFromSharedGroup(_ bytes: [UInt8], _ group: Range<Int>, _ needle: [UInt8]) -> [UInt8]? {
+        guard bytes[group.lowerBound] == UInt8(ascii: "{"), let inside = members(bytes, at: group.lowerBound),
+              let list = inside.members.first(where: { $0.key == "hooks" }) else { return nil }
+        let open = list.value.lowerBound
+        guard bytes[open] == UInt8(ascii: "["), let entries = elements(bytes, at: open), entries.elements.count > 1,
+              let own = entries.elements.firstIndex(where: { contains(bytes[$0], needle) }) else { return nil }
+        return cut(bytes, entries.elements, at: own, open: open)
     }
 
     static func drop(_ event: String, from bytes: [UInt8]) -> [UInt8]? {

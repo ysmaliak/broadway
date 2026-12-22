@@ -252,6 +252,38 @@ final class HookSetupTests {
         #expect(try read(paths.claudeSettings) == shared)
     }
 
+    private func sharedGroup(_ entries: [String]) -> String {
+        "{\"hooks\": {\"Stop\": [{\"hooks\": [" + entries.joined(separator: ", ") + "]}]}}"
+    }
+
+    private let theirs = "{\"type\": \"command\", \"command\": \"say done\"}"
+    private let ours = "{\"type\": \"command\", \"command\": \"test -x ~/.local/bin/broadway && ~/.local/bin/broadway agents idle --hook claude || true\", \"timeout\": 5}"
+
+    @Test func setupKeepsTheirCommandThatSharesAGroupWithBroadwaysAndASecondRunChangesNothing() throws {
+        let outcome = HookSetup.adding("claude", to: sharedGroup([theirs, ours]))
+
+        guard case .changed(let made) = outcome else {
+            Issue.record("setup left the file as it was or called it foreign")
+            return
+        }
+        #expect(made.contains(theirs))
+        #expect(made.components(separatedBy: HookSetup.marker("claude")).count - 1 == HookSetup.events.count)
+        #expect(HookSetup.installed("claude", in: made))
+        #expect(HookSetup.adding("claude", to: made) == .same)
+    }
+
+    @Test func removeTakesOnlyBroadwaysEntryOutOfAGroupItShares() {
+        let after = HookSetup.removing("claude", from: sharedGroup([theirs, ours]))
+
+        #expect(after == .changed(sharedGroup([theirs])))
+    }
+
+    @Test func removeKeepsTheirCommandWhenBroadwaysEntryComesFirstInTheGroup() {
+        let after = HookSetup.removing("claude", from: sharedGroup([ours, theirs]))
+
+        #expect(after == .changed(sharedGroup([theirs])))
+    }
+
     @Test func refreshLeavesAStrangersSkillsHome() throws {
         try put("---\nname: broadway\n---\nmine\n", paths.claudeSkill)
 
