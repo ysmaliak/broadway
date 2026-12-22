@@ -430,9 +430,9 @@ enum MenuBar {
             act("Shut All Folders", key: "view.foldGroups", enabled: Command.available("view.foldGroups", in: browser)) { $0.foldAllGroups(true) },
             act("Open All Folders", key: "view.unfoldGroups", enabled: Command.available("view.unfoldGroups", in: browser)) { $0.foldAllGroups(false) },
             .separator(),
-            act("Reload Page", key: "view.reload") { $0.reloadPage() },
-            act("Reload Page From Origin", key: "view.reloadOrigin") { $0.reload(fromOrigin: true) },
-            act("Float Video", key: "view.float") { $0.toggleFloat() },
+            act("Reload Page", key: "view.reload", enabled: Command.available("view.reload", in: browser)) { $0.reloadPage() },
+            act("Reload Page From Origin", key: "view.reloadOrigin", enabled: Command.available("view.reloadOrigin", in: browser)) { $0.reload(fromOrigin: true) },
+            act("Float Video", key: "view.float", enabled: Command.available("view.float", in: browser)) { $0.toggleFloat() },
             act("Site Controls", key: "view.siteControls") { SiteCardPanel.toggle($0) },
             act("Mute Call Microphone", key: "view.muteCall", enabled: Command.available("view.muteCall", in: browser)) { $0.muteCall() },
         ]
@@ -461,7 +461,7 @@ enum MenuBar {
         }
         items += [
             .separator(),
-            act("Hide Elements…", key: "view.hide") { $0.toggleHiding() },
+            act("Hide Elements…", key: "view.hide", enabled: Command.available("view.hide", in: browser)) { $0.toggleHiding() },
             act("Hidden on This Site", key: "view.hidden") { $0.reviewing.toggle() },
             .separator(),
             act("Zoom In", key: "view.zoomIn") { $0.zoom(by: 1.1) },
@@ -491,8 +491,8 @@ enum MenuBar {
             act("Back", key: "tabs.back", enabled: Command.available("tabs.back", in: browser)) { $0.back() },
             act("Forward", key: "tabs.forward", enabled: Command.available("tabs.forward", in: browser)) { $0.forward() },
             .separator(),
-            act("Next Tab", key: "tabs.next") { $0.step(1) },
-            act("Previous Tab", key: "tabs.previous") { $0.step(-1) },
+            act("Next Tab", key: "tabs.next", enabled: Command.available("tabs.next", in: browser)) { $0.step(1) },
+            act("Previous Tab", key: "tabs.previous", enabled: Command.available("tabs.previous", in: browser)) { $0.step(-1) },
             act("Search Tabs…", key: "tabs.search") { Command.named("tabs.search")?.run($0) },
             .separator(),
         ]

@@ -382,6 +382,16 @@ struct Command: Identifiable {
             guard browser.callToMute != nil else { return false }
         case "view.dusk":
             guard browser.canDusk else { return false }
+        case "view.hide":
+            guard browser.active?.isWeb == true else { return false }
+        case "view.reload":
+            guard browser.active?.isBlank == false || browser.pickedTabs.count > 1 else { return false }
+        case "view.reloadOrigin":
+            guard browser.active?.isBlank == false else { return false }
+        case "view.float":
+            guard browser.canFloat else { return false }
+        case "tabs.next", "tabs.previous":
+            guard browser.canStep else { return false }
         case "tabs.back":
             guard browser.backGoes(browser.active) else { return false }
         case "tabs.forward":

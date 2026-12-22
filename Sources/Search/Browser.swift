@@ -5335,11 +5335,18 @@ extension Browser {
     /// ⌃Tab, ⌃⇧Tab: the next tab on screen, round to the first again. It
     /// walks the whole row from the tab you are on, so it finds its way out
     /// even when that tab is one the row doesn't show.
-    func step(_ direction: Int) {
+    var canStep: Bool { stepStart != nil }
+
+    private var stepStart: (here: Int, shown: Set<Tab.ID>)? {
         let shown = Set(shownTabs.map(\.id))
         guard let anchor = activeSplit?.left ?? activeID,
               shown.count > 1 || (shown.count == 1 && !shown.contains(anchor)),
-              let here = tabs.firstIndex(where: { $0.id == anchor }) else { return }
+              let here = tabs.firstIndex(where: { $0.id == anchor }) else { return nil }
+        return (here, shown)
+    }
+
+    func step(_ direction: Int) {
+        guard let (here, shown) = stepStart else { return }
         for n in 1..<tabs.count {
             let next = tabs[((here + direction * n) % tabs.count + tabs.count) % tabs.count]
             if shown.contains(next.id) { select(entry(next)); return }
@@ -6202,6 +6209,10 @@ extension Browser {
             return
         }
         lift(active, quietly: false, otherwise: otherPane)
+    }
+
+    var canFloat: Bool {
+        floater.showing || [active, otherPane].contains { $0?.isWeb == true && $0?.asleep == false }
     }
 
     /// The video playing in `tab` into picture in picture (NativePiP).

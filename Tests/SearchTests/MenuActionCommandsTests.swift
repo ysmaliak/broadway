@@ -224,4 +224,58 @@ struct MenuActionCommandsTests {
             #expect(browser.tabs.contains { $0.id == blank.id })
         }
     }
+
+    @Test func hideElementsIsOfferedOnAPageAndNotOnABlankTab() throws {
+        try withBrowser { browser, tabs in
+            browser.select(tabs[0])
+            #expect(Command.available("view.hide", in: browser))
+
+            browser.newTab()
+            try #require(browser.active?.isBlank == true)
+
+            #expect(!Command.available("view.hide", in: browser))
+        }
+    }
+
+    @Test func reloadIsOfferedOnAPageAndNotOnABlankTab() throws {
+        try withBrowser { browser, tabs in
+            browser.select(tabs[0])
+            #expect(Command.available("view.reload", in: browser))
+            #expect(Command.available("view.reloadOrigin", in: browser))
+
+            browser.newTab()
+            try #require(browser.active?.isBlank == true)
+
+            #expect(!Command.available("view.reload", in: browser))
+            #expect(!Command.available("view.reloadOrigin", in: browser))
+        }
+    }
+
+    @Test func floatVideoIsOfferedOnAnAwakePageAndNotOnABlankTab() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        try #require(browser.active?.isBlank == true)
+        #expect(!Command.available("view.float", in: browser))
+
+        browser.open(URL(string: "https://example.com/")!, foreground: true)
+
+        #expect(Command.available("view.float", in: browser))
+    }
+
+    @Test func nextAndPreviousTabNeedASecondTab() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        try #require(browser.tabs.count == 1)
+        #expect(!Command.available("tabs.next", in: browser))
+        #expect(!Command.available("tabs.previous", in: browser))
+
+        browser.newTab()
+
+        #expect(Command.available("tabs.next", in: browser))
+        #expect(Command.available("tabs.previous", in: browser))
+    }
 }
