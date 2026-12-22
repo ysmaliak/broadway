@@ -26,7 +26,8 @@ struct ExtensionRequestManyTests {
         defer {
             ExtensionGrants.forget(id)
             Store.settings.removeObject(forKey: "extensions.granted.\(id)")
-            ExtensionRequest.answered[id] = nil
+            ExtensionRequest.cancel(id)
+            Extensions.clicked[id] = nil
         }
         let browser = Browser(record: WindowRecord())
         Browsers.register(browser)
@@ -89,6 +90,68 @@ struct ExtensionRequestManyTests {
             #expect(titles.isEmpty)
             let now = try granted(context)
             #expect(now == [false, false, false, false])
+        }
+    }
+
+    private func again(_ context: WKWebExtensionContext, mine: [String] = ["clipboardRead"], theirs: [String] = ["cookies", "tabs"],
+                       gesture: Bool = true) async throws -> [String: Any] {
+        try await ExtensionShims.answer([
+            "api": "permissions.ask", "args": [mine, theirs, theirs.isEmpty ? [] : [site], gesture],
+        ], from: context, owner: Extensions.shared) as? [String: Any] ?? [:]
+    }
+
+    @Test func theSameRequestRightAfterANoIsRefusedWithoutASheet() async throws {
+        try await run(answer: false) { context, _, _, _ in
+            let before = Extensions.shared.asked.count
+
+            let reply = try await again(context)
+
+            #expect(reply["value"] as? Bool == false)
+            #expect(Extensions.shared.asked.count == before)
+        }
+    }
+
+    @Test func afterANoAClickOnTheExtensionLetsItAskAgain() async throws {
+        try await run(answer: false) { context, _, _, _ in
+            let before = Extensions.shared.asked.count
+            Extensions.clicked[context.uniqueIdentifier] = Date()
+
+            _ = try await again(context)
+
+            #expect(Extensions.shared.asked.count == before + 1)
+        }
+    }
+
+    @Test func afterANoARequestForSomethingElseIsStillAsked() async throws {
+        try await run(answer: false) { context, _, _, _ in
+            let before = Extensions.shared.asked.count
+            ExtensionRequest.refused[context.uniqueIdentifier]?.names = ["cookies"]
+
+            _ = try await again(context)
+
+            #expect(Extensions.shared.asked.count == before + 1)
+        }
+    }
+
+    @Test func aNoIsForgottenAfterItsQuietTime() {
+        let id = "requestmany\(UUID().uuidString.prefix(8).lowercased())"
+        defer { ExtensionRequest.cancel(id) }
+        let at = Date()
+        ExtensionRequest.refused[id] = ExtensionRequest.Refusal(names: ["history"], at: at)
+
+        #expect(ExtensionRequest.justRefused(["history"], by: id, now: at.addingTimeInterval(ExtensionRequest.quietAfterNo - 1)))
+        #expect(!ExtensionRequest.justRefused(["history"], by: id, now: at.addingTimeInterval(ExtensionRequest.quietAfterNo + 1)))
+    }
+
+    @Test func accessToWhatBroadwayAnswersItselfIsNotAskedForWithoutAClick() async throws {
+        try await run(answer: true, gesture: false) { context, _, _, _ in
+            let before = Extensions.shared.asked.count
+
+            let reply = try await again(context, mine: ["clipboardRead"], theirs: [], gesture: false)
+
+            #expect((reply["error"] as? String)?.contains("user gesture") == true)
+            #expect(Extensions.shared.asked.count == before)
+            #expect(Store.settings.stringArray(forKey: ExtensionGrants.ownKey(context.uniqueIdentifier)) == nil)
         }
     }
 

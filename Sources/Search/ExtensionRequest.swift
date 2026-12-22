@@ -10,10 +10,23 @@ enum ExtensionRequest {
         var at: Date
     }
 
+    struct Refusal {
+        var names: Set<String>
+        var at: Date
+    }
+
     static var answered: [String: Answer] = [:]
+    static var refused: [String: Refusal] = [:]
+    static let quietAfterNo: TimeInterval = 30
 
     static func cancel(_ id: String) {
         answered[id] = nil
+        refused[id] = nil
+    }
+
+    static func justRefused(_ asking: Set<String>, by id: String, now: Date = Date()) -> Bool {
+        guard let last = refused[id], now.timeIntervalSince(last.at) < quietAfterNo else { return false }
+        return asking.isSubset(of: last.names)
     }
 
     static let silent: Set<String> = ["tabGroups", "sidePanel", "offscreen", "idle", "power", "fontSettings", "search",
@@ -43,20 +56,22 @@ enum ExtensionRequest {
         let missing = wanted.filter { !held(context.permissionStatus(for: $0)) }
         let unreached = origins.filter { !reached($0, in: context) }
         guard !ours.isEmpty || !missing.isEmpty || !unreached.isEmpty else { return true }
-        if !missing.isEmpty || !unreached.isEmpty {
+        let spoken = ours.filter { !silent.contains($0) } + missing.map(\.rawValue)
+        let asking = Set(spoken + unreached.map(\.string))
+        if !asking.isEmpty {
+            let used = Extensions.justUsed(id)
             let when = [Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
             guard gesture || when.map({ Date().timeIntervalSince($0) < 10 }) == true else {
                 throw ExtensionShims.Unsupported(what: "Invalid call to permissions.request(). Must be called during a user gesture.")
             }
+            if !used, justRefused(asking, by: id) { return false }
             Extensions.clicked[id] = nil
             Extensions.touched[id] = nil
-        }
-        let spoken = ours.filter { !silent.contains($0) } + missing.map(\.rawValue)
-        if !spoken.isEmpty || !unreached.isEmpty {
             let yes = await owner.ask("asks for more access", detail: detail(names: spoken, sites: unreached),
                                       context: context, generation: generation)
             guard owner.permissionRequestGeneration(for: id) == generation else { return false }
             answered[id] = Answer(permissions: Set(missing), sites: Set(unreached.map(\.string)), allowed: yes, at: Date())
+            refused[id] = yes ? nil : Refusal(names: asking, at: Date())
             guard yes else { return false }
         }
         guard owner.permissionRequestGeneration(for: id) == generation else { return false }
