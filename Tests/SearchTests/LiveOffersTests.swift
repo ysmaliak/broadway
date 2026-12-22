@@ -272,6 +272,62 @@ struct LiveOffersTests {
         #expect(running?.remaining(at: world.now) == LiveOffers.lasts - 15)
     }
 
+    @Test func theClockStopsWhileBroadwayIsBehindAndStartsAgainWithTheSameTimeLeft() async {
+        let world = world()
+        let offers = offers(world)
+        let browser = Browser(record: WindowRecord())
+        await arrive(offers, browser)
+        world.now = start.addingTimeInterval(5)
+        offers.tick()
+        let ranInFront = offers.ticking
+
+        world.front = false
+        offers.tick()
+        let ranBehind = offers.ticking
+        world.now = start.addingTimeInterval(605)
+        let whole = offers.clock(for: browser)
+        world.front = true
+        offers.consider(browser)
+        let back = offers.clock(for: browser)
+
+        #expect(ranInFront)
+        #expect(!ranBehind)
+        #expect(whole?.holds == ["away"])
+        #expect(whole?.remaining(at: world.now) == LiveOffers.lasts - 5)
+        #expect(offers.ticking)
+        #expect(back?.running == true)
+        #expect(back?.remaining(at: world.now) == LiveOffers.lasts - 5)
+    }
+
+    @Test func comingBackToBroadwayStartsTheClockWithoutAVisit() async {
+        let world = world()
+        let offers = offers(world)
+        let browser = Browser(record: WindowRecord())
+        await arrive(offers, browser)
+        world.front = false
+        offers.tick()
+        world.now = start.addingTimeInterval(300)
+        world.front = true
+
+        offers.cameBack()
+
+        #expect(offers.ticking)
+        #expect(offers.clock(for: browser)?.running == true)
+        #expect(offers.clock(for: browser)?.remaining(at: world.now) == LiveOffers.lasts)
+    }
+
+    @Test func theClockStaysStoppedWhenTheOfferHasGone() async {
+        let world = world()
+        let offers = offers(world)
+        let browser = Browser(record: WindowRecord())
+        await arrive(offers, browser)
+
+        offers.turnDown(browser)
+        offers.cameBack()
+
+        #expect(!offers.ticking)
+    }
+
     @Test func leavingTheSiteTakesTheGhostAwayUnspentAndComingBackReturnsIt() async {
         let world = world()
         let offers = offers(world)

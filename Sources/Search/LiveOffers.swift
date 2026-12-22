@@ -165,6 +165,8 @@ final class LiveOffers {
     @ObservationIgnored private var trying: Set<String> = []
     @ObservationIgnored private var said: Set<String> = []
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private(set) var ticking = false
+    @ObservationIgnored private var returnWatch: NSObjectProtocol?
     @ObservationIgnored private let file: URL?
 
     init(file: URL? = nil) {
@@ -396,6 +398,7 @@ final class LiveOffers {
         }
         shown.holds = holds
         if shown != showing[id] { showing[id] = shown }
+        if frontmost() { run() }
         return holds
     }
 
@@ -410,7 +413,7 @@ final class LiveOffers {
             guard let current = showing[id], current.running, current.remaining(at: now) <= 0 else { continue }
             turnDown(browser, byTimer: true)
         }
-        if showing.isEmpty { stop() }
+        if showing.isEmpty || !frontmost() { stop() }
     }
 
     private func spent(_ shown: Showing, at now: Date) -> TimeInterval {
@@ -474,17 +477,35 @@ final class LiveOffers {
     }
 
     private func run() {
+        ticking = true
         guard timer == nil, !Store.unitTests else { return }
+        watchForReturn()
         let made = Timer(timeInterval: Self.beat, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        made.tolerance = 0.05
         RunLoop.main.add(made, forMode: .common)
         timer = made
     }
 
     private func stop() {
+        ticking = false
         timer?.invalidate()
         timer = nil
+    }
+
+    private func watchForReturn() {
+        guard returnWatch == nil else { return }
+        returnWatch = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                                                             queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cameBack() }
+        }
+    }
+
+    func cameBack() {
+        guard !showing.isEmpty, frontmost() else { return }
+        run()
+        tick()
     }
 
     func reason(_ browser: Browser) -> String? {
