@@ -117,6 +117,129 @@ struct KeyFocusTests {
         #expect(!taken)
     }
 
+    private func press(_ characters: String, _ code: UInt16, in window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                      windowNumber: window.windowNumber, context: nil, characters: characters,
+                                      charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+    }
+
+    private func lit(_ view: NSView) -> Bool {
+        view.kitSubviews(of: KitBox.self).contains { $0.fill != nil }
+    }
+
+    @Test func withKeyboardAccessTabVisitsASettingsRowThatOpensSomething() {
+        let row = SettingsDrillRow(id: "languages", symbol: "globe", title: "Languages") {}
+        let field = NSTextField(string: "")
+        let window = window([field, row])
+        defer { window.close() }
+
+        let seen = withKeyboardAccess(true) { walk(window, steps: 6) }
+
+        #expect(seen.contains { $0 === row })
+    }
+
+    @Test func withoutKeyboardAccessTabSkipsASettingsRowThatOpensSomething() {
+        let row = SettingsDrillRow(id: "languages", symbol: "globe", title: "Languages") {}
+        let field = NSTextField(string: "")
+        let window = window([field, row])
+        defer { window.close() }
+
+        let seen = withKeyboardAccess(false) { walk(window, steps: 6) }
+
+        #expect(!seen.contains { $0 === row })
+    }
+
+    @Test func aSettingsRowThatOpensNothingIsSkipped() {
+        let row = SettingsRowView(id: "plain", symbol: nil, title: "Plain")
+        let window = window([row])
+        defer { window.close() }
+
+        let taken = withKeyboardAccess(true) { () -> Bool in
+            _ = walk(window, steps: 0)
+            return row.acceptsFirstResponder
+        }
+
+        #expect(!taken)
+    }
+
+    @Test func spaceAndReturnPressAFocusedSettingsRow() throws {
+        var opened = 0
+        let row = SettingsDrillRow(id: "languages", symbol: "globe", title: "Languages") { opened += 1 }
+        let window = window([row])
+        defer { window.close() }
+        let space = try press(" ", 49, in: window)
+        let enter = try press("\r", 36, in: window)
+
+        withKeyboardAccess(true) {
+            _ = walk(window, steps: 0)
+            _ = window.makeFirstResponder(row)
+        }
+        row.keyDown(with: space)
+        row.keyDown(with: enter)
+
+        #expect(window.firstResponder === row)
+        #expect(opened == 2)
+    }
+
+    @Test func aFocusedSettingsRowWearsItsLitFillUntilFocusLeaves() {
+        let row = SettingsDangerRow(id: "history", symbol: "clock", title: "Clear History…", detail: "") {}
+        let field = NSTextField(string: "")
+        let window = window([field, row])
+        defer { window.close() }
+        let before = lit(row)
+
+        withKeyboardAccess(true) {
+            _ = walk(window, steps: 0)
+            _ = window.makeFirstResponder(row)
+        }
+        let focused = lit(row)
+        _ = window.makeFirstResponder(field)
+
+        #expect(!before)
+        #expect(focused)
+        #expect(!lit(row))
+    }
+
+    @Test func returnPicksAFocusedBrowserInBringThingsOver() throws {
+        var picked = 0
+        let row = ImportSourceRow(name: "Example Browser") { picked += 1 }
+        let window = window([row])
+        defer { window.close() }
+        let enter = try press("\r", 36, in: window)
+
+        let taken = withKeyboardAccess(true) { () -> Bool in
+            _ = walk(window, steps: 0)
+            return window.makeFirstResponder(row)
+        }
+        let focused = lit(row)
+        row.keyDown(with: enter)
+
+        #expect(taken)
+        #expect(window.firstResponder === row)
+        #expect(focused)
+        #expect(picked == 1)
+    }
+
+    @Test func returnOpensAFocusedGroupHeadingInSettingsSearch() throws {
+        var opened = 0
+        let heading = SettingsResultHeading("Privacy", name: "settings.result.privacy") { opened += 1 }
+        let window = window([heading])
+        defer { window.close() }
+        let enter = try press("\r", 36, in: window)
+
+        let taken = withKeyboardAccess(true) { () -> Bool in
+            _ = walk(window, steps: 0)
+            return window.makeFirstResponder(heading)
+        }
+        let focused = lit(heading)
+        heading.keyDown(with: enter)
+
+        #expect(taken)
+        #expect(window.firstResponder === heading)
+        #expect(focused)
+        #expect(opened == 1)
+    }
+
     @Test func tabReachesTheSettingsPageControls() async throws {
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
@@ -240,5 +363,23 @@ struct KeyFocusTests {
 
         #expect(chosen.isEmpty)
         #expect(card.keys == [36])
+    }
+
+    @Test func tabReachesTheRowsThatOpenAPageInSettings() async throws {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let window = SettingsWindow.frame(browser, asked: "general")
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        defer {
+            window.contentViewController = nil
+            window.close()
+        }
+        window.orderFront(nil)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+
+        let seen = withKeyboardAccess(true) { walk(window, steps: 120) }
+
+        #expect(seen.contains { $0 is SettingsDrillRow }, "\(seen.map { String(describing: type(of: $0)) })")
     }
 }

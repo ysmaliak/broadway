@@ -114,6 +114,30 @@ final class SettingsConfirmTests {
         #expect(Ask.asked.first == "Remove \(PreferredLanguages.name("de-DE"))?")
     }
 
+    @Test func aLanguageMovesUpAndDownThroughItsHandlesAccessibilityActions() throws {
+        LanguagePrefs.shared.chosen = ["en-US", "de-DE", "fr-FR"]
+        let view = page { $0.openLanguages(space: nil) }
+        let handles = view.kitSubviews(of: SettingsLanguageHandle.self)
+        let names = handles.map { ($0.accessibilityCustomActions() ?? []).map(\.name) }
+
+        let down = try #require(handles.first?.accessibilityCustomActions()?.first { $0.name == "Move Down" })
+        _ = down.handler?()
+
+        #expect(names == [["Move Down"], ["Move Up", "Move Down"], ["Move Up"]])
+        #expect(LanguagePrefs.shared.chosen == ["de-DE", "en-US", "fr-FR"])
+    }
+
+    @Test func movingALanguageUpPutsItBeforeTheOneAbove() throws {
+        LanguagePrefs.shared.chosen = ["en-US", "de-DE", "fr-FR"]
+        let view = page { $0.openLanguages(space: nil) }
+        let last = try #require(view.kitSubviews(of: SettingsLanguageHandle.self).last)
+
+        let up = try #require(last.accessibilityCustomActions()?.first { $0.name == "Move Up" })
+        _ = up.handler?()
+
+        #expect(LanguagePrefs.shared.chosen == ["en-US", "fr-FR", "de-DE"])
+    }
+
     @Test func forgettingEverySitesChoicesAsksFirst() throws {
         let key = SiteNotifications.key("https://confirm.example")
         Store.settings.set(true, forKey: key)

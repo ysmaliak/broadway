@@ -894,6 +894,7 @@ extension SettingsPageView {
 
 final class SettingsResultHeading: NSView {
     private let act: () -> Void
+    private let glow = KitBox(fill: nil, corners: .radius(6))
 
     init(_ title: String, name: String, act: @escaping () -> Void) {
         self.act = act
@@ -901,8 +902,14 @@ final class SettingsResultHeading: NSView {
         identifier = NSUserInterfaceItemIdentifier(name)
         setAccessibilityIdentifier(name)
         let label = SettingsText(title, font: SettingsMetrics.headingFont)
+        glow.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glow)
         addSubview(label)
         NSLayoutConstraint.activate([
+            glow.leadingAnchor.constraint(equalTo: label.leadingAnchor, constant: -6),
+            glow.trailingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+            glow.topAnchor.constraint(equalTo: label.topAnchor, constant: -3),
+            glow.bottomAnchor.constraint(equalTo: label.bottomAnchor, constant: 3),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsMetrics.headingInset),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             label.topAnchor.constraint(equalTo: topAnchor),
@@ -927,6 +934,24 @@ final class SettingsResultHeading: NSView {
 
     override func mouseDown(with event: NSEvent) {}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var acceptsFirstResponder: Bool { KitFocus.takes(true) }
+
+    override func becomeFirstResponder() -> Bool {
+        glow.fill = SettingsMetrics.litFill
+        scrollToVisible(bounds)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        glow.fill = nil
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard KitFocus.presses(event) else { return super.keyDown(with: event) }
+        act()
+    }
 
     override func accessibilityPerformPress() -> Bool {
         act()

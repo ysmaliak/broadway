@@ -6,6 +6,7 @@ enum SettingsMetrics {
     static var bottom: CGFloat = 0
     static var foot: CGFloat = 20
     static var radius: CGFloat = 14
+    static var litFill: NSColor { NSColor.labelColor.withAlphaComponent(0.1) }
     static var inset: CGFloat = 10
     static var rowPad: CGFloat = 13
     static var rowIcons = false
@@ -322,8 +323,11 @@ class SettingsRowView: NSView, SettingsSeparated, AccessActing {
 
     override var isFlipped: Bool { true }
 
-    var lit = false {
-        didSet { highlight.fill = lit ? NSColor.labelColor.withAlphaComponent(0.1) : nil }
+    var lit = false { didSet { glow() } }
+    private var focused = false { didSet { glow() } }
+
+    private func glow() {
+        highlight.fill = lit || focused ? SettingsMetrics.litFill : nil
     }
 
     func say(_ text: String) {
@@ -502,6 +506,24 @@ class SettingsRowView: NSView, SettingsSeparated, AccessActing {
 
     override func mouseDown(with event: NSEvent) {
         if press == nil { super.mouseDown(with: event) }
+    }
+
+    override var acceptsFirstResponder: Bool { KitFocus.takes(press != nil) }
+
+    override func becomeFirstResponder() -> Bool {
+        focused = true
+        scrollToVisible(bounds)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        focused = false
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let press, KitFocus.presses(event) else { return super.keyDown(with: event) }
+        press()
     }
 
     func dim(_ off: Bool) {

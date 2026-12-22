@@ -678,6 +678,7 @@ final class ImportLooking: NSView {
 
 final class ImportSourceRow: NSView {
     private let pick: () -> Void
+    private let glow = KitBox(fill: nil)
     private let mark = KitSymbol("circle", style: .init(size: 13), tint: .secondaryLabelColor)
     private let name: SettingsText
     private let line = SettingsText("", font: .monospacedDigitSystemFont(ofSize: 12, weight: .regular), color: .secondaryLabelColor)
@@ -697,11 +698,15 @@ final class ImportSourceRow: NSView {
         super.init(frame: .zero)
         for text in [name, line] { text.setContentCompressionResistancePriority(.required, for: .horizontal) }
         let words = NSStackView.kit(.vertical, spacing: 2, alignment: .leading, [name, line])
-        for view in [mark, words] as [NSView] {
+        for view in [glow, mark, words] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         NSLayoutConstraint.activate([
+            glow.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glow.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glow.topAnchor.constraint(equalTo: topAnchor),
+            glow.bottomAnchor.constraint(equalTo: bottomAnchor),
             mark.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsMetrics.inset),
             mark.centerYAnchor.constraint(equalTo: words.centerYAnchor),
             words.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 12),
@@ -725,6 +730,24 @@ final class ImportSourceRow: NSView {
 
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { pick() }
+    }
+
+    override var acceptsFirstResponder: Bool { KitFocus.takes(true) }
+
+    override func becomeFirstResponder() -> Bool {
+        glow.fill = SettingsMetrics.litFill
+        scrollToVisible(bounds)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        glow.fill = nil
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard KitFocus.presses(event) else { return super.keyDown(with: event) }
+        pick()
     }
 
     override func accessibilityPerformPress() -> Bool {

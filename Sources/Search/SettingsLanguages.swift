@@ -72,6 +72,11 @@ extension SettingsPageView {
                     let next = Spaces.moved(shown(), from: index, to: to)
                     if next != shown() { set(next) }
                 }
+                row.handle.steps = (index > 0, index < list.count - 1)
+                row.handle.step = { by in
+                    let next = Spaces.moved(shown(), from: index, to: index + by)
+                    if next != shown() { set(next) }
+                }
                 drag.rows.append(row)
                 put(row, name: "language." + code)
             }
@@ -153,6 +158,8 @@ final class SettingsLanguageHandle: NSView {
     var began: (() -> Void)?
     var moved: ((NSPoint) -> Void)?
     var ended: ((NSPoint) -> Void)?
+    var step: ((Int) -> Void)?
+    var steps = (up: false, down: false)
     private let glyph = KitSymbol("line.3.horizontal", style: KitSymbol.Style(size: 12, weight: .medium), tint: .tertiaryLabelColor)
 
     init(label: String) {
@@ -179,6 +186,13 @@ final class SettingsLanguageHandle: NSView {
     override func mouseDown(with event: NSEvent) { began?() }
     override func mouseDragged(with event: NSEvent) { moved?(event.locationInWindow) }
     override func mouseUp(with event: NSEvent) { ended?(event.locationInWindow) }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        var actions: [NSAccessibilityCustomAction] = []
+        if steps.up { actions.append(NSAccessibilityCustomAction(name: "Move Up") { [weak self] in self?.step?(-1); return true }) }
+        if steps.down { actions.append(NSAccessibilityCustomAction(name: "Move Down") { [weak self] in self?.step?(1); return true }) }
+        return actions
+    }
 }
 
 final class SettingsLanguageRow: SettingsRowView {
