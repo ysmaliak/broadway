@@ -142,6 +142,10 @@ final class SpaceLookEditorView: NSView {
     private var queued = false
     private var shown: (look: SpaceLook, name: String, icon: TabIcon, dark: Bool, editing: Bool)?
     private var motion: KitCurve = .none
+    static let savePause: TimeInterval = 0.3
+    private var unsaved: DispatchWorkItem?
+    private var savedAt: CFTimeInterval = 0
+    private(set) var saves = 0
 
     private let iconButton = KitButton(.plain(press: 1), label: "Change Icon")
     private let iconGround = KitBox(fill: .quaternarySystemFill, corners: .radius(8))
@@ -312,7 +316,8 @@ final class SpaceLookEditorView: NSView {
             guard let self, let picked = (control as? NSColorWell)?.color else { return }
             var next = colours
             next[shownFocus] = picked.code
-            recolour(lasting: true, next)
+            recolour(lasting: false, next)
+            saveSoon()
         }
         box.addSubview(well)
 
@@ -404,7 +409,30 @@ final class SpaceLookEditorView: NSView {
         change(lasting: lasting) { $0.paint(next, dark: dark) }
     }
 
-    private func settled() { browser.setSpaceLook(browser.space.id, to: look, lasting: true) }
+    private func settled() {
+        guard CACurrentMediaTime() - savedAt >= Self.savePause else { return saveSoon() }
+        save()
+    }
+
+    private func save() {
+        unsaved?.cancel()
+        unsaved = nil
+        savedAt = CACurrentMediaTime()
+        saves += 1
+        browser.setSpaceLook(browser.space.id, to: look, lasting: true)
+    }
+
+    private func saveSoon() {
+        unsaved?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.save() }
+        unsaved = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.savePause, execute: work)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil, unsaved != nil { save() }
+    }
 
     private func recolour(lasting: Bool = false, _ colours: [String]) {
         repaint(lasting: lasting) { now in

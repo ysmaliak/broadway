@@ -109,4 +109,67 @@ final class LookPadTests {
         #expect(hypot(handle.position.x - end.x, handle.position.y - end.y) < 4, "the handle is at \(handle.position), the pointer at \(end)")
         popup.close(animated: false)
     }
+
+    private func editorInAWindow() -> (SpaceLookEditorView, NSWindow, Browser) {
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        browser.setSpaceLook(browser.space.id, to: SpaceLook(colours: ["E5E5E5"], intensity: SpaceLook.bold, transparency: 0.3, grain: 0.2, glass: false),
+                             lasting: false)
+        let editor = SpaceLookEditorView(browser: browser)
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: SpaceLookEditorView.width, height: SpaceLookEditorView.open),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = editor
+        windows.append(window)
+        editor.layoutSubtreeIfNeeded()
+        return (editor, window, browser)
+    }
+
+    private func drag(_ well: NSColorWell, ticks: Int) {
+        for step in 0..<ticks {
+            well.color = NSColor(srgbRed: 0.2, green: CGFloat(step) / CGFloat(ticks), blue: 0.9, alpha: 1)
+            _ = well.sendAction(well.action, to: well.target)
+        }
+    }
+
+    @Test func aColourWellDragWritesTheLookOnce() async throws {
+        let (editor, _, browser) = editorInAWindow()
+        let well = try #require(editor.kitSubviews(of: NSColorWell.self).first)
+        let before = browser.space.look?.picked
+
+        drag(well, ticks: 10)
+        let during = editor.saves
+        try await Task.sleep(for: .seconds(SpaceLookEditorView.savePause * 3))
+
+        #expect(browser.space.look?.picked != before)
+        #expect(during == 0)
+        #expect(editor.saves == 1)
+    }
+
+    @Test func anEditorThatLeavesItsWindowMidDragSavesTheLookAtOnce() throws {
+        let (editor, window, _) = editorInAWindow()
+        let well = try #require(editor.kitSubviews(of: NSColorWell.self).first)
+        drag(well, ticks: 3)
+
+        window.contentView = nil
+
+        #expect(editor.saves == 1)
+    }
+
+    @Test func heldArrowKeysOnThePadSaveTheLookOnceAtTheEnd() async throws {
+        let (editor, window, _) = editorInAWindow()
+        let pad = try #require(editor.kitSubviews(of: LookPadView.self).first)
+
+        for _ in 0..<8 {
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                                    isARepeat: true, keyCode: 124))
+            pad.keyDown(with: key)
+        }
+        let during = editor.saves
+        try await Task.sleep(for: .seconds(SpaceLookEditorView.savePause * 3))
+
+        #expect(during == 1)
+        #expect(editor.saves == 2)
+    }
 }
