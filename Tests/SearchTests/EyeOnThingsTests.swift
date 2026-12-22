@@ -147,6 +147,83 @@ final class EyeOnThingsTests {
         #expect(watches.watches.isEmpty)
     }
 
+    private func modified(_ file: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+    }
+
+    @Test func theClockStopsWhenTheLastWatchIsStopped() throws {
+        let watches = ReplyWatches(file: folder.appendingPathComponent("replies.json"))
+        watches.begin(for: browser)
+        watches.reader = FakeReader()
+        watches.add(url: URL(string: "https://mail.example/a")!, title: "A", text: "Anna\nBen")
+        watches.add(url: URL(string: "https://mail.example/b")!, title: "B", text: "Anna\nBen")
+        let started = watches.clockRuns
+
+        watches.stop(try #require(watches.watches.first).id)
+        let withOneLeft = watches.clockRuns
+        watches.stop(try #require(watches.watches.first).id)
+
+        #expect(started)
+        #expect(withOneLeft)
+        #expect(!watches.clockRuns)
+    }
+
+    @Test func theClockStopsWhenTheLastWatchRunsOutAndStartsAgainWithANewOne() async {
+        let start = date("2026-11-02T08:00")
+        let watches = ReplyWatches(file: folder.appendingPathComponent("replies.json"))
+        watches.begin(for: browser)
+        watches.reader = FakeReader()
+        watches.add(url: URL(string: "https://mail.example/a")!, title: "A", text: "Anna\nBen", now: start)
+
+        await watches.check(now: start.addingTimeInterval(8 * 86_400))
+        let afterTheLast = watches.clockRuns
+        watches.add(url: URL(string: "https://mail.example/b")!, title: "B", text: "Anna\nBen")
+
+        #expect(watches.watches.map(\.title) == ["B"])
+        #expect(!afterTheLast)
+        #expect(watches.clockRuns)
+    }
+
+    @Test func aCheckThatFindsNothingNewLeavesTheFileAlone() async throws {
+        let url = URL(string: "https://mail.example/t")!
+        let file = folder.appendingPathComponent("replies.json")
+        let watches = ReplyWatches(file: file)
+        let reader = FakeReader()
+        reader.pages[url] = "Anna: can you look?\nSend"
+        watches.reader = reader
+        watches.add(url: url, title: "Thread", text: "Anna: can you look?\nSend")
+        for _ in 0..<200 where !FileManager.default.fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        let before = try #require(modified(file))
+
+        await watches.check()
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(reader.reads == 1)
+        #expect(modified(file) == before)
+    }
+
+    @Test func aCheckThatFindsAReplyWritesTheFile() async throws {
+        let url = URL(string: "https://mail.example/t")!
+        let file = folder.appendingPathComponent("replies.json")
+        let watches = ReplyWatches(file: file)
+        let reader = FakeReader()
+        reader.pages[url] = "Anna: can you look?\nBen: sure\nSend"
+        watches.reader = reader
+        watches.add(url: url, title: "Thread", text: "Anna: can you look?\nSend")
+        for _ in 0..<200 where !FileManager.default.fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+
+        await watches.check()
+        var saved = ""
+        for _ in 0..<200 where !saved.contains("replied") {
+            try? await Task.sleep(for: .milliseconds(5))
+            saved = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        }
+
+        #expect(saved.contains("replied"))
+    }
+
     @Test func aPrivateTabCantBeWatched() async throws {
         let quiet = Browser(record: WindowRecord(), privateStore: .nonPersistent())
         defer { quiet.closeAll() }

@@ -124,6 +124,14 @@ final class ReplyWatches {
         startClock()
     }
 
+    var clockRuns: Bool { timer != nil }
+
+    private func stopClockWhenIdle() {
+        guard watches.isEmpty else { return }
+        timer?.invalidate()
+        timer = nil
+    }
+
     private func startClock() {
         guard timer == nil, begun, !watches.isEmpty else { return }
         let made = Timer(timeInterval: Self.every, repeats: true) { [weak self] _ in
@@ -147,6 +155,7 @@ final class ReplyWatches {
     func stop(_ id: UUID) {
         watches.removeAll { $0.id == id }
         write()
+        stopClockWhenIdle()
     }
 
     func check(now: Date = Date()) async {
@@ -154,6 +163,7 @@ final class ReplyWatches {
         if let browser = browser ?? Browsers.primary, !browser.prefs.agentsAllowed { return }
         checking = true
         defer { checking = false }
+        let before = watches
         watches.removeAll { now.timeIntervalSince($0.replied ?? $0.started) > ($0.replied == nil ? Self.lasts : Self.rowLasts) }
         for watch in watches where watch.replied == nil {
             let text = await reader.text(of: watch.url, space: watch.space)
@@ -162,7 +172,8 @@ final class ReplyWatches {
             watches[index].unreadable = found == .notTheSamePage
             if case .replied = found { watches[index].replied = now }
         }
-        write()
+        if watches != before { write() }
+        stopClockWhenIdle()
     }
 
     func rows(at now: Date) -> [NowRow] {
