@@ -205,6 +205,7 @@ extension SettingsPageView {
             for (index, rule) in store.rules.enumerated() {
                 let id = rule.id
                 let on = toggle("link.rule.on.\(index)", get: { store.rule(id)?.on ?? false }, set: { value in store.change(id) { $0.on = value } })
+                on.setAccessibilityLabel(LinkRuleWords.sentence(rule, world: world()))
                 let mark = SettingsDrillMark()
                 let controls = NSStackView(views: [on, mark])
                 controls.orientation = .horizontal
@@ -215,10 +216,11 @@ extension SettingsPageView {
                 made.setAccessibilityElement(true)
                 made.setAccessibilityRole(.button)
                 made.setAccessibilityLabel(LinkRuleWords.sentence(rule, world: world()))
-                update { [weak made] in
+                update { [weak made, weak on] in
                     guard let made, let now = store.rule(id) else { return }
                     let here = world()
                     made.rename(LinkRuleWords.sentence(now, world: here))
+                    on?.setAccessibilityLabel(LinkRuleWords.sentence(now, world: here))
                     made.say(LinkRuleWords.line(now, world: here))
                     made.detail.textColor = LinkRouter.problem(now, world: here) == nil ? .secondaryLabelColor : .systemOrange
                     made.alphaValue = now.on ? 1 : 0.55

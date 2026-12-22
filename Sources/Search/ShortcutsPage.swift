@@ -66,7 +66,7 @@ final class ShortcutLineView: NSView, KitFits {
         self.store = store
         self.id = id
         self.browser = browser
-        line = KitFormLine(title, detail: detail, controls: [KeyBoxView(browser: browser, store: store, id: id)])
+        line = KitFormLine(title, detail: detail, controls: [KeyBoxView(browser: browser, store: store, id: id, spoken: "Key for \(title)")])
         line.firstLine = 1
         super.init(frame: .zero)
         kitPin(line)
@@ -184,6 +184,7 @@ final class KeyBoxView: KitBroadwayButton {
         words.color = listening ? KitPill.ink(.primary) : store.key(for: id) != nil ? .labelColor : .secondaryLabelColor
         look = .pill(listening ? .primary : .secondary)
         setAccessibilityLabel(spoken ?? text)
+        setAccessibilityValue(spoken == nil ? nil : text)
     }
 
     func listen() {

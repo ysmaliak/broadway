@@ -119,6 +119,24 @@ struct SettingsSheetTests {
         }
     }
 
+    @Test(arguments: [SettingsPage.field, .websites, .tabs])
+    func everyPopUpOnAPageIsNamedAfterItsRow(page: SettingsPage) {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let shell = SettingsShell()
+        shell.go(to: page)
+        let view = SettingsPageView(browser: browser, shell: shell)
+        view.rebuild()
+
+        let named = view.kitSubviews(of: SettingsRowView.self).compactMap { row in
+            (row.control as? SettingsPopUp).map { (row.title.stringValue, $0.button.accessibilityLabel() ?? "") }
+        }
+
+        #expect(!named.isEmpty)
+        for (title, label) in named { #expect(label == title) }
+    }
+
     @Test(arguments: [
         ("keyboard", "shortcuts", SettingsPage.shortcuts),
         ("camera", "privacy.permissions", .websites),

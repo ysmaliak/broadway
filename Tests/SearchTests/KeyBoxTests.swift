@@ -85,6 +85,15 @@ final class KeyBoxTests {
         first.stop()
     }
 
+    @Test func aShortcutLinesKeyBoxSaysItsCommandAndThenItsKey() throws {
+        let line = ShortcutLineView(browser: browser, store: store, id: "view.reload", title: "Reload Page")
+
+        let made = try #require(line.kitSubviews(of: KeyBoxView.self).first)
+
+        #expect(made.accessibilityLabel() == "Key for Reload Page")
+        #expect(made.accessibilityValue() as? String == store.key(for: "view.reload")?.display)
+    }
+
     @Test func aClickOutsideTheBoxEndsListening() throws {
         let first = box("view.reload")
         first.listen()

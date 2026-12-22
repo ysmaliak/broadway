@@ -247,6 +247,7 @@ final class SettingsPageView: SettingsFormStack {
                                    more: item?.more, wide: wide || item?.kind == .wide, control: control)
         made.lit = shell.lit == id
         if let control, !(control is SettingsPopUp) { control.kitAccess(id: "settings." + id, label: item?.title ?? id) }
+        name(control, item?.title ?? id)
         if let detail {
             update { [weak made] in made?.say(detail()) }
         }
@@ -261,8 +262,14 @@ final class SettingsPageView: SettingsFormStack {
     func line(_ title: String, _ detail: String? = nil, symbol: String? = nil, id: String? = nil, control: NSView? = nil) -> SettingsRowView {
         let made = SettingsRowView(id: id ?? title, symbol: symbol, title: title, detail: detail ?? "", control: control)
         control?.kitAccess(label: title)
+        name(control, title)
         put(made)
         return made
+    }
+
+    private func name(_ control: NSView?, _ title: String) {
+        guard let button = (control as? SettingsPopUp)?.button, button.accessibilityLabel()?.isEmpty != false else { return }
+        button.setAccessibilityLabel(title)
     }
 
     func drillRow(_ detail: SettingsDetail, line: String? = nil, count: (() -> Int?)? = nil, value: (() -> String?)? = nil) {
