@@ -199,6 +199,83 @@ final class SidebarPressTests {
         #expect(!standIn.isAccessibilitySelected())
     }
 
+    private func carrying(_ page: SidePageView) -> Bool {
+        !((page.benchHand()["carry"] as? [Any])?.isEmpty ?? true)
+    }
+
+    @Test func aDragWhoseTabClosesIsPutDown() async throws {
+        let browser = makeBrowser()
+        let first = browser.tabs[0]
+        let window = makeWindow(browser)
+        try await settle()
+        let page = try #require(window.contentView?.kitSubviews(of: SidePageView.self).first { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor })
+        let start = rowPoint(0, in: window)
+        try await send(.leftMouseDown, at: start, in: window)
+        for distance in [8.0, 20] {
+            try await send(.leftMouseDragged, at: NSPoint(x: start.x, y: start.y - distance), in: window)
+        }
+        let lifted = carrying(page)
+
+        browser.close(first)
+        try await settle()
+
+        let hand = page.benchHand()
+        #expect(lifted)
+        #expect(!browser.tabs.contains { $0 === first })
+        #expect(!carrying(page))
+        #expect(hand["pending"] as? Bool == false)
+        #expect(hand["morphCarried"] as? Bool == false)
+        #expect(page.morphView == nil)
+    }
+
+    private func dragThenClose(_ browser: Browser, in window: NSWindow) async throws {
+        let first = browser.tabs[0]
+        let start = rowPoint(0, in: window)
+        try await send(.leftMouseDown, at: start, in: window)
+        for distance in [8.0, 20] {
+            try await send(.leftMouseDragged, at: NSPoint(x: start.x, y: start.y - distance), in: window)
+        }
+        browser.close(first)
+        try await settle()
+        try await send(.leftMouseUp, at: NSPoint(x: start.x, y: start.y - 20), in: window)
+        try await settle()
+    }
+
+    @Test func afterADragIsPutDownTheNextDragMovesItsOwnRow() async throws {
+        let browser = makeBrowser()
+        let second = browser.tabs[1], third = browser.tabs[2]
+        let window = makeWindow(browser)
+        try await settle()
+        try await dragThenClose(browser, in: window)
+        let start = rowPoint(0, in: window)
+        let step = Metrics.sideRowHeight + 5
+
+        try await send(.leftMouseDown, at: start, in: window)
+        for distance in [8.0, 20, step, step * 1.5] {
+            try await send(.leftMouseDragged, at: NSPoint(x: start.x, y: start.y - distance), in: window)
+        }
+        try await send(.leftMouseUp, at: NSPoint(x: start.x, y: start.y - step * 1.5), in: window)
+        try await settle()
+
+        #expect(browser.tabs.map(\.id) == [third.id, second.id])
+    }
+
+    @Test func afterADragIsPutDownUndoHearsTheNextStep() async throws {
+        let browser = makeBrowser()
+        let third = browser.tabs[2]
+        let window = makeWindow(browser)
+        browser.window = window
+        defer { browser.window = nil }
+        window.undoManager?.removeAllActions()
+        try await settle()
+        try await dragThenClose(browser, in: window)
+        let before = browser.undoSteps.count
+
+        browser.newFolder(with: [third], named: "Trips", editing: false)
+
+        #expect(browser.undoSteps.count == before + 1)
+    }
+
     @Test func siblingControlsDoNotSelectTheRow() async throws {
         let browser = makeBrowser()
         let first = browser.tabs[0], before = browser.activeID

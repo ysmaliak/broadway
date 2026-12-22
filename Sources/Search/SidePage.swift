@@ -378,6 +378,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     var morphView: PinMorphView?
     var morphCarried: UUID?
     var swallowRelease = false
+    fileprivate var abandoning = false
     var morphArrived: UUID?
     var hand = SideHand()
     var gridRect: NSRect?
@@ -833,6 +834,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     override func layout() {
         reads.track { layoutNow() }
         settleHover()
+        dropLostCarry()
     }
 
     private func layoutNow() {
@@ -2004,6 +2006,10 @@ extension SidePageView {
             return true
         }
         guard let carry else { return false }
+        if lost(carry.tab) {
+            abandonCarry()
+            return true
+        }
         let point = convert(event.locationInWindow, from: nil)
         let tab = carry.tab
         defer { finishCarry() }
@@ -2179,6 +2185,37 @@ extension SidePageView {
         animateNext = true
         needsLayout = true
         aimShortcut()
+    }
+
+    private func lost(_ tab: Tab) -> Bool {
+        !([browser] + Browsers.all).contains { held in (held.tabs + held.parkedTabs).contains { $0 === tab } }
+    }
+
+    fileprivate func dropLostCarry() {
+        guard preview == nil, !abandoning else { return }
+        if carry == nil, let held = pending, Self.tab(of: held.view) == nil { pending = nil }
+        guard let gone = carry?.tab, lost(gone) else { return }
+        abandoning = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            defer { abandoning = false }
+            guard let carry, carry.tab === gone, lost(gone) else { return }
+            abandonCarry()
+        }
+    }
+
+    private func abandonCarry() {
+        pending = nil
+        swallowRelease = false
+        guard let carry else { return }
+        _ = TabDrag.shared.finish(browser: browser, tab: carry.tab)
+        if crossing != nil { crossing = nil }
+        clearListDrop()
+        if morphCarried == carry.tab.id {
+            flights += 1
+            finishMorph(flights)
+        }
+        finishCarry()
     }
 
     private func finishCarry() {

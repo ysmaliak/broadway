@@ -1615,7 +1615,11 @@ final class TabRowView: KitHoverView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard state.interactive, let tab, let browser else { return }
+        guard state.interactive else { return }
+        guard let tab, let browser else {
+            _ = host?.rowReleased(self, event: event)
+            return
+        }
         give(false)
         let wasDown = pressedDown
         pressedDown = false
