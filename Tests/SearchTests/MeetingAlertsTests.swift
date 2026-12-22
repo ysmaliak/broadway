@@ -7,6 +7,8 @@ private final class AlertCalendar: CalendarSource, @unchecked Sendable {
     var stored: [CalendarEvent]
     var granted: Bool
     var reads = 0
+    var holds: DispatchSemaphore?
+    let began = DispatchSemaphore(value: 0)
 
     init(_ events: [CalendarEvent] = [], granted: Bool = true) {
         stored = events
@@ -19,6 +21,10 @@ private final class AlertCalendar: CalendarSource, @unchecked Sendable {
 
     func events(from start: Date, to end: Date) -> [CalendarEvent] {
         reads += 1
+        if let holds {
+            began.signal()
+            holds.wait()
+        }
         return stored.filter { $0.end > start && $0.start < end }
     }
 
@@ -391,13 +397,19 @@ final class MeetingAlertsTests {
         alerts.stop()
     }
 
-    @Test func threeCalendarChangesInARowCostTheAlertsOneMoreRead() async {
+    @Test func threeCalendarChangesDuringAReadCostTheAlertsOneMoreRead() async {
         let source = AlertCalendar([event("later", in: 30)])
+        let gate = DispatchSemaphore(value: 0)
+        source.holds = gate
         let clock = Clock(now)
         let alerts = alerts(source, clock: clock)
         alerts.start()
+        await Task.detached { source.began.wait() }.value
 
         for _ in 0..<3 { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) }
+        gate.signal()
+        await Task.detached { source.began.wait() }.value
+        gate.signal()
         await alerts.reading?.value
 
         #expect(source.reads == 2)

@@ -34,6 +34,7 @@ private final class SlowCalendar: CalendarSource, @unchecked Sendable {
     let started = DispatchSemaphore(value: 0)
     let gate = DispatchSemaphore(value: 0)
     var stored: [CalendarEvent]
+    var reads = 0
 
     init(_ events: [CalendarEvent] = []) {
         stored = events
@@ -43,6 +44,7 @@ private final class SlowCalendar: CalendarSource, @unchecked Sendable {
     func requestAccess() async -> Bool { true }
 
     func events(from start: Date, to end: Date) -> [CalendarEvent] {
+        reads += 1
         started.signal()
         gate.wait()
         return stored.filter { $0.end > start && $0.start < end }
@@ -500,16 +502,22 @@ struct NextMeetingTests {
         #expect(fake.reads == 2)
     }
 
-    @Test func threeCalendarChangesInARowCostThePinOneMoreRead() async throws {
-        let fake = FakeCalendar(events: [])
-        let meetings = Meetings(source: fake)
+    @Test func threeCalendarChangesDuringAReadCostThePinOneMoreRead() async throws {
+        let source = SlowCalendar([])
+        let meetings = Meetings(source: source)
         meetings.start()
-        defer { meetings.stop() }
+        defer {
+            meetings.stop()
+            for _ in 0..<4 { source.gate.signal() }
+        }
+        await Task.detached { source.started.wait() }.value
 
         for _ in 0..<3 { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) }
-        for _ in 0..<300 where fake.reads < 2 { try await Task.sleep(for: .milliseconds(10)) }
-        try await Task.sleep(for: .milliseconds(200))
+        source.gate.signal()
+        await Task.detached { source.started.wait() }.value
+        source.gate.signal()
+        try await Task.sleep(for: .milliseconds(300))
 
-        #expect(fake.reads == 2)
+        #expect(source.reads == 2)
     }
 }
