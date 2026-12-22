@@ -84,4 +84,51 @@ struct SidebarButtonSettingTests {
 
         #expect(try door(in: helm).isHidden)
     }
+
+    @Test func theDoorsTeachTheKeysAsTheyAreNow() async throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let helm = HelmView(browser: browser)
+        helm.frame = NSRect(x: 0, y: 0, width: 240, height: 40)
+        helm.layoutSubtreeIfNeeded()
+        let side = try door(in: helm)
+        let back = try #require(helm.kitSubviews(of: DoorView.self).first { $0.icon == "arrow.left" })
+        let before = (side.help, back.help)
+        defer {
+            ShortcutStore.shared.reset("view.fold")
+            ShortcutStore.shared.reset("tabs.back")
+        }
+
+        ShortcutStore.shared.assign(KeyCombo("9", option: true, control: true), to: "view.fold")
+        ShortcutStore.shared.clear("tabs.back")
+        await settle(helm)
+
+        #expect(before.0 == "Hide Sidebar   ⌘S")
+        #expect(before.1 == "Back   ⌘[")
+        #expect(side.help == "Hide Sidebar   ⌃⌥⌘9")
+        #expect(side.toolTip == side.help)
+        #expect(back.help == "Back")
+        #expect(side.accessibilityLabel() == "Hide Sidebar")
+    }
+
+    @Test func aFoldedSidebarsDoorAndColumnMenuSayShowSidebar() async throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let helm = HelmView(browser: browser)
+        helm.frame = NSRect(x: 0, y: 0, width: 240, height: 40)
+        helm.layoutSubtreeIfNeeded()
+        let side = try door(in: helm)
+        let docked = PlusMenu.column(for: browser).items.map(\.title)
+
+        browser.folded = true
+        await settle(helm)
+
+        #expect(docked.contains("Hide Sidebar"))
+        #expect(side.help.hasPrefix("Show Sidebar"))
+        #expect(side.accessibilityLabel() == "Show Sidebar")
+        #expect(PlusMenu.column(for: browser).items.map(\.title).contains("Show Sidebar"))
+        #expect(!PlusMenu.column(for: browser).items.map(\.title).contains("Hide Sidebar"))
+    }
 }

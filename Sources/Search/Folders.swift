@@ -454,7 +454,7 @@ enum PlusMenu {
         menu.addItem(item("New Tab") { browser.launch() }.symbol(MenuSymbol.newTab))
         menu.addItem(item("New Folder") { browser.newFolder() }.symbol(MenuSymbol.newFolder))
         menu.addItem(.separator())
-        menu.addItem(item("Hide Sidebar") { browser.toggleFold() }.symbol(MenuSymbol.sidebar))
+        menu.addItem(item(browser.folded ? "Show Sidebar" : "Hide Sidebar") { browser.toggleFold() }.symbol(MenuSymbol.sidebar))
         menu.addItem(item(prefs.sidePosition == .right ? "Sidebar on Left" : "Sidebar on Right") {
             prefs.sidePosition = prefs.sidePosition == .right ? .left : .right
         })

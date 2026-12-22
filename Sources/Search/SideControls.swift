@@ -316,7 +316,13 @@ class DoorView: KitHoverView {
     var icon: String { didSet { if icon != oldValue { symbol.swap(to: icon) } } }
     var on = false { didSet { if on != oldValue { paint(animated: true) } } }
     var confirmed = false { didSet { if confirmed != oldValue { paint(animated: true) } } }
-    var help = "" { didSet { toolTip = help.isEmpty ? nil : help } }
+    var help = "" {
+        didSet {
+            guard help != oldValue else { return }
+            toolTip = help.isEmpty ? nil : help
+            setAccessibilityLabel(help.components(separatedBy: "   ").first ?? help)
+        }
+    }
     var size: CGFloat = 12 { didSet { restyle() } }
     var weight: NSFont.Weight = IconLook.control { didSet { restyle() } }
     var box: CGFloat = 26 { didSet { invalidateIntrinsicContentSize(); needsLayout = true } }

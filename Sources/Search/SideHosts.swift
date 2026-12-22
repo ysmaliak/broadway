@@ -56,7 +56,15 @@ final class HelmView: NSView {
         reads.track { refresh(animated: animated) }
     }
 
+    static func help(_ title: String, key id: String) -> String {
+        guard let key = ShortcutStore.shared.key(for: id)?.display else { return title }
+        return title + "   " + key
+    }
+
     private func refresh(animated: Bool) {
+        side.help = Self.help(browser.folded ? "Show Sidebar" : "Hide Sidebar", key: "view.fold")
+        back.help = Self.help("Back", key: "tabs.back")
+        forward.help = Self.help("Forward", key: "tabs.forward")
         let shows = browser.prefs.sideButton
         if shows != button {
             button = shows
