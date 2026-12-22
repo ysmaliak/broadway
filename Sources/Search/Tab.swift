@@ -395,6 +395,7 @@ final class Tab: Identifiable {
         held = nil
         heldOver = nil
         failure = nil
+        retry.network.end()
         address = built?.url
         let shown = built?.title ?? ""
         if !shown.isEmpty { title = shown }

@@ -147,6 +147,17 @@ final class LoadRetryWorldTests {
         #expect(!front.waitingForNetwork)
     }
 
+    @Test func aFailurePageThatWasLeftNoLongerWaitsForTheNetwork() async throws {
+        let port = try freePort()
+        let front = browser.open(URL(string: "http://127.0.0.1:\(port)/page")!, foreground: true)
+        #expect(await until { front.failure != nil && front.waitingForNetwork })
+
+        front.leaveFailure()
+
+        #expect(!front.waitingForNetwork)
+        #expect(front.retry.network.returned(onScreen: true) == nil)
+    }
+
     @Test func aWaitingTabOutsideTheBenchTableLoadsWhenTheNetworkComesBack() async throws {
         let port = try freePort()
         let front = browser.open(URL(string: "http://127.0.0.1:\(port)/page")!, foreground: true)
