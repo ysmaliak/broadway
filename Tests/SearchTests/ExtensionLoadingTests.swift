@@ -59,4 +59,27 @@ struct ExtensionLoadingTests {
 
         #expect(extensions.contexts[made.id] != nil)
     }
+
+    @Test func eachRevivalInARowWaitsTwiceAsLongAndTheFourthIsNotMade() {
+        #expect((0..<5).map { Extensions.reviveWait(after: $0) } == [60, 120, 240, nil, nil])
+    }
+
+    @Test func aWorkerThatNeverAnswersIsRevivedThreeTimesAndThenLeftUntilItIsHeard() async throws {
+        let extensions = Extensions.shared
+        let made = try await installed("Revive bound", in: extensions)
+        defer {
+            extensions.remove(made.id)
+            try? FileManager.default.removeItem(at: made.folder)
+        }
+        let start = Date()
+
+        let tried = [61, 122, 250, 600, 5000, 90000].map {
+            extensions.revive(made.id, because: "a test", now: start.addingTimeInterval($0))
+        }
+        extensions.workerHeard(made.id)
+        let afterHeard = extensions.revive(made.id, because: "a test", now: start.addingTimeInterval(90100))
+
+        #expect(tried == [true, false, true, true, false, false])
+        #expect(afterHeard)
+    }
 }

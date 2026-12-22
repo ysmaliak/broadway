@@ -573,6 +573,7 @@ final class Extensions: NSObject {
     private func load(_ item: Installed) async -> Bool {
         let began = loading.insert(item.id).inserted
         defer { if began { loading.remove(item.id) } }
+        revivals[item.id] = nil
         if let forgetting = forgetting[item.id] { await forgetting.value }
         // The shim this build of Search carries, in place of whatever the
         // build that installed it carried — away from the main thread: the
@@ -863,6 +864,15 @@ final class Extensions: NSObject {
     /// as a relaunch would — at most once a minute, so one that can never
     /// start doesn't go round in circles.
     private var revived: [String: Date] = [:]
+    private var revivals: [String: Int] = [:]
+
+    nonisolated static func reviveWait(after revivals: Int) -> TimeInterval? {
+        revivals < 3 ? 60 * pow(2, Double(revivals)) : nil
+    }
+
+    func workerHeard(_ id: String) {
+        revivals[id] = nil
+    }
     private var reloading: Set<String> = []
     /// Recent failed native messages, per extension and host.
     private var failures: [String: [Date]] = [:]
@@ -870,6 +880,7 @@ final class Extensions: NSObject {
 
     private func forgetMemory(of id: String) {
         revived[id] = nil
+        revivals[id] = nil
         failures = failures.filter { !$0.key.hasPrefix(id + "→") }
         if let watcher = errorWatchers.removeValue(forKey: id) { NotificationCenter.default.removeObserver(watcher) }
         Extensions.clicked[id] = nil
@@ -884,13 +895,16 @@ final class Extensions: NSObject {
     }
 
     @discardableResult
-    func revive(_ id: String, because reason: String, clearingWorkers: Bool = false) -> Bool {
+    func revive(_ id: String, because reason: String, clearingWorkers: Bool = false, now: Date = Date()) -> Bool {
+        let before = revivals[id, default: 0]
         guard let item = installed.first(where: { $0.id == id }), item.enabled,
               let context = contexts[id],
-              Date().timeIntervalSince(revived[id] ?? .distantPast) > 60 else { return false }
+              let wait = Extensions.reviveWait(after: before),
+              now.timeIntervalSince(revived[id] ?? .distantPast) > wait else { return false }
         let popup = ExtensionPopup.shared.extensionID == id ? ExtensionPopup.shared.view?.url : nil
         guard unload(id, replacingContext: false) else { return false }
-        revived[id] = Date()
+        revived[id] = now
+        revivals[id] = before + 1
         if clearingWorkers { workersChanged() }
         noteError("restarted the extension: \(reason)", for: id)
         // WebKit API objects held by existing pages address this context's

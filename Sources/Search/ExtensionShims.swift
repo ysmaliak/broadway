@@ -4430,6 +4430,7 @@ enum ExtensionShims {
         // Whether this extension was loaded before in this run of the
         // browser — an "install" then is really a restart (see the shim).
         case "runtime.installed":
+            owner.workerHeard(id)
             return ExtensionInstalled.take(id)
         // A page found the worker gone though WebKit believes it runs (see
         // the shim's ping).
