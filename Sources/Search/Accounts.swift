@@ -57,12 +57,12 @@ final class AccountCardView: NSView {
                                        detail: "Passkey" + (passkey.provider.map { " · \($0)" } ?? "")) { [weak browser] in browser?.choose(passkey) })
         }
         for login in asked.logins {
-            rows.append(AccountRowView(mark: letter(login.user), name: login.user.isEmpty ? "No name" : login.user, detail: login.host) { [weak browser] in
+            rows.append(AccountRowView(mark: letter(login.user), name: login.user.isEmpty ? "No username" : login.user, detail: login.host) { [weak browser] in
                 browser?.choose(login)
             })
         }
         for login in asked.apple {
-            rows.append(AccountRowView(mark: letter(login.user), name: login.user.isEmpty ? "No name" : login.user, detail: "Apple Passwords") { [weak browser] in
+            rows.append(AccountRowView(mark: letter(login.user), name: login.user.isEmpty ? "No username" : login.user, detail: "Apple Passwords") { [weak browser] in
                 browser?.choose(login)
             })
         }

@@ -348,7 +348,7 @@ final class FormFill {
         case .address(let address): kept = book.save(address: address)
         }
         guard kept else {
-            browser?.announce("Broadway couldn't keep that in your keychain", kind: .error)
+            browser?.announce("The keychain refused it", kind: .error)
             return
         }
         offer = nil

@@ -262,7 +262,7 @@ final class FormFillTests {
         failed.keepOffer()
 
         #expect(failed.offer != nil)
-        #expect(browser.announcement == "Broadway couldn't keep that in your keychain")
+        #expect(browser.announcement == "The keychain refused it")
     }
 
     @Test func aKnownCardIsNotOfferedAgain() async {

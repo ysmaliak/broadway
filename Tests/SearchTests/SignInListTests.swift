@@ -45,4 +45,14 @@ final class SignInListTests {
         #expect(log.call(1).query[kSecAttrServer as String] as? String == "id.shop.example")
         #expect(browser.suggesting?.wide == false)
     }
+
+    @Test func anAccountKeptWithNoNameIsListedAsNoUsername() throws {
+        let tab = try page("https://shop.example/login")
+        let card = AccountCardView(browser: browser)
+
+        card.asked = Browser.Suggesting(tab: tab.id, spot: spot, logins: [Kept(host: "shop.example", user: "")], host: "shop.example", clear: false)
+
+        func rows(in view: NSView) -> [AccountRowView] { view.subviews.flatMap { ($0 as? AccountRowView).map { [$0] } ?? rows(in: $0) } }
+        #expect(rows(in: card).map { $0.accessibilityLabel() } == ["No username"])
+    }
 }

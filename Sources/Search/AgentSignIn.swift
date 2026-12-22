@@ -132,7 +132,7 @@ enum PersonSignIn {
     }
 
     static func label(_ kept: Kept, marked: Bool) -> String {
-        let name = kept.user.isEmpty ? "No name" : kept.user
+        let name = kept.user.isEmpty ? "No username" : kept.user
         guard marked else { return kept.user }
         return name + (kept.item != nil ? " · 1Password" : " · Broadway")
     }
