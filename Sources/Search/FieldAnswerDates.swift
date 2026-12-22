@@ -64,15 +64,16 @@ enum FieldDates {
                            detail: formatted(target, template: "EEEE", context: context))
     }
 
+    private static let offsets: [(NSRegularExpression, Int)] = [
+        (#"^([0-9]+) ([a-z]+) (?:from today|from now)$"#, 1),
+        (#"^in ([0-9]+) ([a-z]+)$"#, 1),
+        (#"^([0-9]+) ([a-z]+) ago$"#, -1),
+        (#"^через ([0-9]+) ([а-яё]+)$"#, 1),
+        (#"^([0-9]+) ([а-яё]+) назад$"#, -1),
+    ].compactMap { pattern, sign in (try? NSRegularExpression(pattern: pattern)).map { ($0, sign) } }
+
     private static func offset(_ text: String) -> (component: Calendar.Component, value: Int)? {
-        let patterns: [(String, Int)] = [
-            (#"^([0-9]+) ([a-z]+) (?:from today|from now)$"#, 1),
-            (#"^in ([0-9]+) ([a-z]+)$"#, 1),
-            (#"^([0-9]+) ([a-z]+) ago$"#, -1),
-            (#"^через ([0-9]+) ([а-яё]+)$"#, 1),
-            (#"^([0-9]+) ([а-яё]+) назад$"#, -1),
-        ]
-        for (pattern, sign) in patterns {
+        for (pattern, sign) in offsets {
             guard let parts = captures(pattern, in: text), let amount = Int(parts[0]), amount <= 10_000,
                   let component = units[parts[1]] else { continue }
             return (component, amount * sign)
@@ -141,8 +142,11 @@ enum FieldDates {
     }
 
     private static func captures(_ pattern: String, in text: String) -> [String]? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        (try? NSRegularExpression(pattern: pattern)).flatMap { captures($0, in: text) }
+    }
+
+    private static func captures(_ regex: NSRegularExpression, in text: String) -> [String]? {
+        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               match.range == NSRange(text.startIndex..., in: text)
         else { return nil }
         return (1..<match.numberOfRanges).compactMap { index in

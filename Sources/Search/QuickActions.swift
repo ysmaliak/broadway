@@ -143,6 +143,15 @@ final class QuickActions {
 
     private(set) var saved = Saved()
 
+    private struct Shown {
+        weak var history: History?
+        let edition: Int
+        let saved: Saved
+        let list: [QuickAction]
+    }
+
+    @ObservationIgnored private var lastShown: Shown?
+
     private let file: URL
 
     init(file: URL) {
@@ -331,6 +340,13 @@ final class QuickActions {
     }
 
     func shown(history: History) -> [QuickAction] {
+        if let last = lastShown, last.history === history, last.edition == history.edition, last.saved == saved { return last.list }
+        let list = ordered(history: history)
+        lastShown = Shown(history: history, edition: history.edition, saved: saved, list: list)
+        return list
+    }
+
+    private func ordered(history: History) -> [QuickAction] {
         let slots = QuickCatalog.slots.filter { !saved.hidden.contains($0.id) }.map { builtIn($0, history: history) }
         let all = slots + keptOffers + saved.custom
         guard !saved.order.isEmpty else { return all }
@@ -342,7 +358,10 @@ final class QuickActions {
     }
 
     func reachable(history: History) -> [QuickAction] {
-        let shown = shown(history: history)
+        reachable(from: shown(history: history))
+    }
+
+    private func reachable(from shown: [QuickAction]) -> [QuickAction] {
         let known = Set(shown.map(\.id))
         return shown + QuickCatalog.offers.map { changedAction($0.action.id) ?? $0.action }.filter { !known.contains($0.id) }
     }
@@ -390,7 +409,7 @@ final class QuickActions {
         guard word.count >= 2 else { return (nil, []) }
         let leading = shown(history: history)
         let lead = leading.first { $0.aliases.contains(word) }
-        let others = reachable(history: history).filter { action in
+        let others = reachable(from: leading).filter { action in
             action.id != lead?.id && FieldName.score(word, title: action.name, aliases: action.aliases) != nil
         }
         return (lead, Array(others.prefix(2)))

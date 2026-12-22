@@ -53,6 +53,27 @@ final class QuickActionsTests {
         #expect(quick.builtIn(doc, history: Shared.history).address == "notion.new")
     }
 
+    @Test func whatTheFieldMatchesFollowsVisitsMadeBetweenTwoLooks() {
+        let quick = store()
+        let before = quick.matches("meet", history: Shared.history).lead?.address
+
+        visit("https://zoom.us/j/123", count: 9)
+
+        #expect(before == "meet.new")
+        #expect(quick.matches("meet", history: Shared.history).lead?.address == "zoom.new")
+    }
+
+    @Test func whatTheFieldMatchesFollowsAnActionAddedBetweenTwoLooks() {
+        let quick = store()
+        let before = quick.matches("standup", history: Shared.history).lead?.id
+
+        let added = quick.add(name: "Standup notes", alias: "standup", address: "https://notes.example/standup")
+
+        #expect(before == nil)
+        #expect(added != nil)
+        #expect(quick.matches("standup", history: Shared.history).lead?.id == added?.id)
+    }
+
     @Test func somethingYouKeepCreatingIsOfferedWithAReason() {
         let quick = store()
         for number in 1...4 { visit("https://docs.google.com/spreadsheets/d/\(number)/edit") }

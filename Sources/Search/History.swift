@@ -94,12 +94,14 @@ private struct PageText {
 @Observable
 final class History {
     private(set) var revision = 0
+    @ObservationIgnored private(set) var edition = 0
 
     @ObservationIgnored private var visits: [String: Visit] = [:] {
         didSet {
             recentCache = nil
             frequentCache = nil
             revision &+= 1
+            edition &+= 1
         }
     }
     /// The last few places, as the History menu lists them. The menu bar is

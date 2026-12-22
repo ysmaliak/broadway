@@ -15,10 +15,12 @@ enum AnswerBoard {
 }
 
 extension Browser {
-    func addAnswerRow() {
-        guard siteChip == nil, fieldPlace == nil, !summoning else { return }
+    @discardableResult
+    func addAnswerRow() -> Bool {
+        guard siteChip == nil, fieldPlace == nil, !summoning else { return false }
         let question = FieldCurrency.question(typed)
-        let answer = FieldAnswers.answer(for: typed) ?? question.flatMap {
+        let plain = FieldAnswers.answer(for: typed)
+        let answer = plain ?? question.flatMap {
             FieldCurrency.answer($0, rates: CurrencyRates.shared.cache.rates)
         }
         if let question, question.from != "RUB", question.to != "RUB",
@@ -31,12 +33,13 @@ extension Browser {
                 self.retype()
             }
         }
-        guard let answer else { return }
+        guard let answer else { return false }
         for index in offers.indices { offers[index].leads = false }
         var row = Suggestion(key: answer.answer, title: answer.expression, url: FieldAction.nowhere, kind: .answer(answer))
         row.leads = true
         offers.insert(row, at: 0)
         ending = nil
+        return plain != nil
     }
 
     func copyAnswer(_ answer: FieldAnswer, whole: Bool) {

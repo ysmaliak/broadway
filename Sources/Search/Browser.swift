@@ -6905,10 +6905,10 @@ extension Browser {
         // question changes.
         picked = nil
         addFieldRows()
-        addAnswerRow()
+        let answered = addAnswerRow()
         addSnippetRows()
         askPages()
-        askEngine()
+        askEngine(answered: answered)
     }
 
     // MARK: - the engine's suggestions
@@ -6916,9 +6916,9 @@ extension Browser {
     /// The question this field may ask the engine, or nil when it may not:
     /// the switch off, a private tab, ⌘K, a site or a shortcut in charge,
     /// or words that look like anything but a search.
-    func engineQuestion(for typed: String) -> URL? {
+    func engineQuestion(for typed: String, answered: Bool? = nil) -> URL? {
         guard prefs.engineSuggests, !summoning, siteChip == nil, fieldPlace == nil, active?.shy != true,
-              FieldAnswers.answer(for: typed) == nil,
+              !(answered ?? (FieldAnswers.answer(for: typed) != nil)),
               !FieldCurrency.isQuery(typed),
               !SnippetStore.shared.isQuery(typed),
               issueRef(for: typed) == nil,
@@ -6929,8 +6929,9 @@ extension Browser {
         return EngineSuggest.url(for: words, engine: prefs.engine, test: EngineSuggest.testEndpoint)
     }
 
-    private func askEngine() {
-        guard let question = engineQuestion(for: typed) else {
+    private func askEngine(answered: Bool) {
+        let asked = typed
+        guard let question = engineQuestion(for: typed, answered: answered) else {
             suggester.stop()
             engineWords = ("", [])
             return
@@ -6947,7 +6948,7 @@ extension Browser {
             guard let self else { return }
             // Typed on since, or the field gone: nothing to answer.
             guard self.typed.trimmingCharacters(in: .whitespacesAndNewlines) == words,
-                  self.fieldShowing, self.engineQuestion(for: self.typed) != nil
+                  self.fieldShowing, self.engineQuestion(for: self.typed, answered: self.typed == asked ? answered : nil) != nil
             else { return }
             let mine = self.offers.filter { $0.kind != .suggested }
             // A row of the engine's that the arrow keys are on stays put.
