@@ -2359,9 +2359,14 @@ extension Browser {
             let seated = row.filter { $0.groupID == folder.id }
             let holds = folder.items.contains { live.turning($0.key) }
             let groupsBefore = holds && folder.groupsByStatus ? PullGroups.groups(seated) : [:]
+            var tabOf: [String: Tab] = [:]
+            for tab in seated {
+                guard let identity = tab.liveKey.map(LiveIdentity.of), tabOf[identity] == nil else { continue }
+                tabOf[identity] = tab
+            }
             for item in folder.items {
                 let identity = LiveIdentity.of(item.key)
-                if let tab = row.first(where: { $0.groupID == folder.id && $0.liveKey.map(LiveIdentity.of) == identity }) {
+                if let tab = tabOf[identity] {
                     if tab.liveKey != item.key {
                         tab.liveKey = item.key
                         changed = true
@@ -2389,6 +2394,7 @@ extension Browser {
                 tab.liveKey = item.key
                 tab.liveItem = item
                 row.append(tab)
+                tabOf[identity] = tab
                 made.insert(tab.id)
                 changed = true
             }

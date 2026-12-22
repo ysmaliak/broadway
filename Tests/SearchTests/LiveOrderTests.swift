@@ -58,6 +58,40 @@ final class LiveOrderTests {
         browser.move(tab(made, number), toGroup: GroupDropTarget(group: made.id, member: member, after: after != nil))
     }
 
+    @Test func aLongFolderSyncedAgainMakesNoNewTabAndKeepsItsOrder() {
+        let made = LiveFolders.shared.add(name: "News", source: LiveSource(kind: .feed, address: "https://example.com/feed"),
+                                          space: browser.spaceID)
+        let items = (1...300).map { LiveItem(key: "https://example.com/story/\($0)", title: "Story \($0)") }
+
+        fill(made, items)
+        let first = browser.tabs(in: made.id)
+        let all = browser.tabs.count
+        browser.syncLive()
+        let second = browser.tabs(in: made.id)
+
+        #expect(first.count == 300)
+        #expect(second.map(\.id) == first.map(\.id))
+        #expect(browser.tabs.count == all)
+        #expect(Set(second.compactMap(\.liveKey)) == Set(items.map(\.key)))
+    }
+
+    @Test func twoAddressesOfOnePullRequestShareOneTabAcrossSyncs() {
+        let made = folder()
+        let plain = pull(5)
+        let files = LiveItem(key: plain.key + "/files", title: "Lantern 5")
+
+        fill(made, [plain])
+        let first = browser.tabs(in: made.id).map(\.id)
+        fill(made, [files])
+        let second = browser.tabs(in: made.id)
+        fill(made, [plain, files])
+        let third = browser.tabs(in: made.id)
+
+        #expect(first.count == 1)
+        #expect(second.map(\.id) == first)
+        #expect(third.map(\.id) == first)
+    }
+
     @Test func aTabWhoseItemLeftKeepsItsSeatUntilItGoes() {
         let order = [1, 3].map { LiveIdentity.of(pull($0).key) }
         let keys: [String?] = [1, 2, 3].map { pull($0).key }
