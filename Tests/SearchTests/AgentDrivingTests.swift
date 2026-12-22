@@ -111,6 +111,40 @@ final class AgentDrivingTests {
         #expect(tab.driving)
     }
 
+    @Test func aClickOnAViewLaidOverThePageKeepsTheQuestionAndAClickOnTheBarePageTakesOver() async {
+        browser.select(tab)
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 600, height: 400), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        window.contentView = content
+        tab.web.frame = content.bounds
+        content.addSubview(tab.web)
+        let card = NSButton(frame: NSRect(x: 200, y: 20, width: 200, height: 60))
+        content.addSubview(card)
+        defer {
+            tab.web.removeFromSuperview()
+            window.contentView = nil
+            window.close()
+        }
+        var question = AgentQuestion(kind: .approval(.send), title: "Send on shop.example?")
+        question.task = task
+        question.tab = tab.id
+        let asking = Task { await AgentDesk.shared.ask(question) }
+        for _ in 0..<100 where AgentDesk.shared.pending.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+
+        browser.clickTakesOver(in: window, at: card.convert(NSPoint(x: 100, y: 30), to: nil))
+        let onCard = tab.driving
+        let kept = AgentDesk.shared.pending.contains { $0.id == question.id }
+        browser.clickTakesOver(in: window, at: NSPoint(x: 20, y: 300))
+        let answer = await asking.value
+
+        #expect(!onCard)
+        #expect(kept)
+        #expect(tab.driving)
+        #expect(answer == .dropped)
+    }
+
     @Test func commandReturnHandsBackOnlyWhileDriving() {
         browser.select(tab)
 

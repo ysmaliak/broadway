@@ -32,6 +32,10 @@ extension Browser {
     func clickTakesOver(in window: NSWindow?, at point: NSPoint) {
         guard let tab = active, tab.agentHere, !tab.driving, let web = tab.built, web.window === window else { return }
         guard web.bounds.contains(web.convert(point, from: nil)) else { return }
+        if let content = window?.contentView {
+            let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+            guard hit?.isDescendant(of: web) == true else { return }
+        }
         takeOver()
     }
 
