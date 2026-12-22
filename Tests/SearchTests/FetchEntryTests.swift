@@ -64,6 +64,24 @@ struct FetchEntryTests {
         #expect(entry.webView == nil)
     }
 
+    @Test func aFailureOfOneSentenceIsShownWithoutItsFullStop() {
+        let entry = FetchEntry(name: "archive.zip", request: nil, webView: nil)
+        entry.failed(said("The network connection was lost."), resumeData: nil)
+
+        #expect(entry.errorDescription == "The network connection was lost")
+    }
+
+    @Test func aFailureOfSeveralSentencesKeepsItsLastFullStop() {
+        let entry = FetchEntry(name: "archive.zip", request: nil, webView: nil)
+        entry.failed(said("The disk is full. Free some space and try again."), resumeData: nil)
+
+        #expect(entry.errorDescription == "The disk is full. Free some space and try again.")
+    }
+
+    private func said(_ words: String) -> NSError {
+        NSError(domain: "DownloadFixture", code: 1, userInfo: [NSLocalizedDescriptionKey: words])
+    }
+
     private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()

@@ -123,7 +123,7 @@ final class FieldDownloadsTests {
         let failed = try item("ubuntu-26.10-desktop-arm64.iso")
         #expect(failed.hints(splits: true).map { $0.keys + " " + $0.word } == ["⌃X Remove"])
         #expect(failed.returnWord == "Retry")
-        #expect(failed.fetch?.entry.detailText == "The network connection was lost.")
+        #expect(failed.fetch?.entry.detailText == "The network connection was lost")
 
         let kept = try item("Installer.dmg")
         #expect(kept.hints(splits: true).map(\.keys) == ["⌘R", "⇧⌘C", "⌃X"])

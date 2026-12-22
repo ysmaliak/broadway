@@ -296,7 +296,7 @@ def case_staged(folder):
     paused = row(s, "dataset.tar.gz")
     t.ok("a paused one says so with its bytes", bool(paused) and paused["progress"].startswith("Paused · "), paused)
     failed = row(s, "ubuntu-26.10-desktop-arm64.iso")
-    t.ok("a failed one says why, with no bar", bool(failed) and not failed["bar"] and failed["progress"] == "The network connection was lost."
+    t.ok("a failed one says why, with no bar", bool(failed) and not failed["bar"] and failed["progress"] == "The network connection was lost"
          and failed["aside"] == "Failed", failed)
     gone = row(s, "Gone already.pdf")
     t.ok("a file that is gone looks gone", bool(gone) and gone["dimmed"] and gone["aside"] == "Moved or deleted", gone)

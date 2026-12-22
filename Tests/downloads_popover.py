@@ -148,7 +148,7 @@ def case_rows():
          and paused["detail"].startswith("Paused · "), paused)
     failed = named(found, "ubuntu-26.10-desktop-arm64.iso")
     t.ok("failed: no bar, the reason, Retry and Remove", failed and not failed["bar"]
-         and failed["detail"] == "The network connection was lost." and failed["keys"] == ["retry", "remove"], failed)
+         and failed["detail"] == "The network connection was lost" and failed["keys"] == ["retry", "remove"], failed)
     t.ok("failed: a shorter row than a running one", failed and running and failed["height"] < running["height"])
     kept = named(found, "Installer.dmg")
     t.ok("kept: its icon, where it came from, Show in Finder; a click opens it",

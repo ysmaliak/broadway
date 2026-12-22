@@ -96,7 +96,7 @@ final class DownloadsPopoverTests {
         let running = FetchEntry.bench("a.zip", .downloading, done: 10, total: 100)
         let pausing = FetchEntry.bench("b.zip", .pausing, done: 10, total: 100)
         let paused = FetchEntry.bench("c.zip", .paused, done: 10, total: 100)
-        let failed = FetchEntry.bench("d.zip", .failed, done: 10, total: 100, error: "The network connection was lost.")
+        let failed = FetchEntry.bench("d.zip", .failed, done: 10, total: 100, error: "The network connection was lost")
 
         #expect(running.verbs == [.pause, .cancel])
         #expect(pausing.verbs == [.cancel])
@@ -108,13 +108,13 @@ final class DownloadsPopoverTests {
         let sized = FetchEntry.bench("a.zip", .downloading, done: 1_000_000, total: 4_000_000)
         let unsized = FetchEntry.bench("b.mov", .downloading, done: 1_000_000, total: 0)
         let paused = FetchEntry.bench("c.zip", .paused, done: 1_000_000, total: 4_000_000)
-        let failed = FetchEntry.bench("d.zip", .failed, done: 1_000_000, total: 4_000_000, error: "The network connection was lost.")
+        let failed = FetchEntry.bench("d.zip", .failed, done: 1_000_000, total: 4_000_000, error: "The network connection was lost")
         let silent = FetchEntry.bench("e.zip", .failed, done: 0, total: 0)
 
         #expect(sized.detailText.contains(" of "))
         #expect(unsized.detailText.hasSuffix(" downloaded"))
         #expect(paused.detailText == "Paused · \(paused.sizeText)")
-        #expect(failed.detailText == "The network connection was lost.")
+        #expect(failed.detailText == "The network connection was lost")
         #expect(silent.detailText == "The download failed")
         #expect(sized.showsBar && paused.showsBar && !failed.showsBar)
     }

@@ -235,7 +235,9 @@ final class FetchEntry: Identifiable {
 
     private static func reason(for error: Error) -> String {
         let text = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? "The download failed for an unknown reason" : text
+        guard !text.isEmpty else { return "The download failed for an unknown reason" }
+        let oneSentence = text.hasSuffix(".") && !text.hasSuffix("..") && !text.dropLast().contains(". ")
+        return oneSentence ? String(text.dropLast()) : text
     }
 
     private func trackPartialFile() {
@@ -719,7 +721,7 @@ extension Fetches {
             keep("Screenshot 2026-11-13.png", from: "", ago: 10)
         case "failed":
             staged = [.bench("ubuntu-26.10-desktop-arm64.iso", .failed, done: 310_000_000, total: 6_100_000_000,
-                             error: "The network connection was lost.")]
+                             error: "The network connection was lost")]
             keep("Invoice 1042.pdf", from: "billing.example.com", ago: 30)
             keep("broadway-press-kit.zip", from: "example.org", ago: 20)
         case "many":
@@ -729,7 +731,7 @@ extension Fetches {
                 .bench(long, .downloading, done: 2_400_000, total: 9_800_000),
                 .bench("dataset.tar.gz", .paused, done: 710_000_000, total: 1_200_000_000),
                 .bench("ubuntu-26.10-desktop-arm64.iso", .failed, done: 310_000_000, total: 6_100_000_000,
-                       error: "The network connection was lost."),
+                       error: "The network connection was lost"),
             ]
             keep("Notes.txt", from: "example.com", ago: 60)
             keep("Installer.dmg", from: "downloads.example.com", ago: 50)
