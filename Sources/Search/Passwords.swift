@@ -352,10 +352,10 @@ final class PasswordsList: NSOutlineView, NSOutlineViewDataSource, NSOutlineView
         let next = rows.map { "\($0.host)\u{1}" + $0.logins.map(\.id).joined(separator: "\u{2}") }
         guard next != said else { return }
         said = next
-        let old = Dictionary(uniqueKeysWithValues: sites.map { ($0.host, $0) })
+        let old = Dictionary(sites.map { ($0.host, $0) }, uniquingKeysWith: { first, _ in first })
         sites = rows.map { row in
-            let kept = old[row.host].map { Dictionary(uniqueKeysWithValues: $0.logins.map { ($0.login.id, $0) }) } ?? [:]
-            return PasswordsSiteItem(host: row.host, logins: row.logins.map { kept[$0.id] ?? PasswordsAccountItem(login: $0) })
+            var kept = old[row.host].map { Dictionary($0.logins.map { ($0.login.id, $0) }, uniquingKeysWith: { first, _ in first }) } ?? [:]
+            return PasswordsSiteItem(host: row.host, logins: row.logins.map { kept.removeValue(forKey: $0.id) ?? PasswordsAccountItem(login: $0) })
         }
         reloadData()
         if let open, let site = sites.first(where: { $0.host == open }) {
