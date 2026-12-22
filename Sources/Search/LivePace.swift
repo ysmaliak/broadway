@@ -166,6 +166,71 @@ enum LiveTouch {
     }
 }
 
+final class LiveSession: Sendable {
+    let session: URLSession
+
+    init() {
+        session = URLSession(configuration: LiveSessions.configuration())
+    }
+
+    deinit {
+        session.finishTasksAndInvalidate()
+    }
+}
+
+@MainActor
+enum LiveSessions {
+    private struct Kept {
+        let session: URLSession
+        var used: Date
+    }
+
+    static let room = 16
+    static let idle: TimeInterval = 90
+    private static var kept: [String: Kept] = [:]
+
+    nonisolated static func configuration() -> URLSessionConfiguration {
+        let made = URLSessionConfiguration.ephemeral
+        made.httpCookieStorage = nil
+        made.urlCache = nil
+        return made
+    }
+
+    nonisolated static func key(for request: URLRequest) -> String? {
+        guard (request.httpMethod ?? "GET").uppercased() == "GET", let url = request.url, let host = url.host()?.lowercased() else { return nil }
+        let signed = [request.value(forHTTPHeaderField: "Cookie") ?? "", request.value(forHTTPHeaderField: "Authorization") ?? ""]
+            .joined(separator: "\n")
+        let mark = SHA256.hash(data: Data(signed.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\(url.scheme?.lowercased() ?? "")://\(host):\(url.port ?? 0)|\(mark)"
+    }
+
+    static func session(for request: URLRequest, now: Date = Date()) -> URLSession? {
+        guard let key = key(for: request) else { return nil }
+        for (old, entry) in kept where now.timeIntervalSince(entry.used) > idle {
+            entry.session.finishTasksAndInvalidate()
+            kept[old] = nil
+        }
+        if let found = kept[key] {
+            kept[key]?.used = now
+            return found.session
+        }
+        if kept.count >= room, let oldest = kept.min(by: { $0.value.used < $1.value.used }) {
+            oldest.value.session.finishTasksAndInvalidate()
+            kept[oldest.key] = nil
+        }
+        let made = URLSession(configuration: configuration())
+        kept[key] = Kept(session: made, used: now)
+        return made
+    }
+
+    static var count: Int { kept.count }
+
+    static func forgetAll() {
+        for entry in kept.values { entry.session.finishTasksAndInvalidate() }
+        kept = [:]
+    }
+}
+
 struct LiveConditional {
     struct Kept: Equatable {
         var tag: String?
@@ -221,8 +286,9 @@ struct LiveConditional {
     @MainActor
     static func exchange(_ request: URLRequest, delegate: URLSessionTaskDelegate) async -> (Data, Int, [String: String])? {
         let asked = shared.asking(request)
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.finishTasksAndInvalidate() }
+        let kept = LiveSessions.session(for: asked)
+        let session = kept ?? URLSession(configuration: .ephemeral)
+        defer { if kept == nil { session.finishTasksAndInvalidate() } }
         guard let (data, response) = try? await session.data(for: asked, delegate: delegate) else { return nil }
         let http = response as? HTTPURLResponse
         let headers = Dictionary((http?.allHeaderFields ?? [:]).compactMap { key, value in (key as? String).map { ($0, "\(value)") } },

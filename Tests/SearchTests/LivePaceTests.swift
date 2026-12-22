@@ -185,6 +185,74 @@ struct LivePaceTests {
         #expect(mine.label == "Done")
     }
 
+    @Test @MainActor func twoReadsOfOneHostWithOneSignInShareASessionAndAnotherSignInGetsItsOwn() throws {
+        LiveSessions.forgetAll()
+        defer { LiveSessions.forgetAll() }
+        var first = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications?page=1")))
+        first.setValue("user_session=one", forHTTPHeaderField: "Cookie")
+        var second = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications?page=2")))
+        second.setValue("user_session=one", forHTTPHeaderField: "Cookie")
+        var other = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications?page=1")))
+        other.setValue("user_session=two", forHTTPHeaderField: "Cookie")
+        var elsewhere = URLRequest(url: try #require(URL(string: "https://feeds.example.org/notifications?page=1")))
+        elsewhere.setValue("user_session=one", forHTTPHeaderField: "Cookie")
+
+        let mine = try #require(LiveSessions.session(for: first))
+        let again = try #require(LiveSessions.session(for: second))
+        let theirs = try #require(LiveSessions.session(for: other))
+        let far = try #require(LiveSessions.session(for: elsewhere))
+
+        #expect(mine === again)
+        #expect(mine !== theirs)
+        #expect(mine !== far)
+        #expect(LiveSessions.count == 3)
+    }
+
+    @Test @MainActor func aPostNeverUsesAKeptSession() throws {
+        var post = URLRequest(url: try #require(URL(string: "https://api.example.com/graphql")))
+        post.httpMethod = "POST"
+
+        #expect(LiveSessions.session(for: post) == nil)
+    }
+
+    @Test func aKeptSessionHoldsNoCookiesAndNoCache() {
+        let made = LiveSessions.configuration()
+
+        #expect(made.httpCookieStorage == nil)
+        #expect(made.urlCache == nil)
+    }
+
+    @Test func aKeptSessionsKeyNeverHoldsTheSignInItself() throws {
+        var request = URLRequest(url: try #require(URL(string: "https://api.example.com/notifications")))
+        request.setValue("user_session=one", forHTTPHeaderField: "Cookie")
+        request.setValue("Bearer invented-token", forHTTPHeaderField: "Authorization")
+
+        let key = try #require(LiveSessions.key(for: request))
+
+        #expect(key.hasPrefix("https://api.example.com:0|"))
+        #expect(!key.contains("user_session"))
+        #expect(!key.contains("invented-token"))
+    }
+
+    @Test @MainActor func anIdleKeptSessionIsLetGoAndTheOldestMakesRoom() throws {
+        LiveSessions.forgetAll()
+        defer { LiveSessions.forgetAll() }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let request = URLRequest(url: try #require(URL(string: "https://api.example.com/a")))
+        let first = try #require(LiveSessions.session(for: request, now: start))
+
+        let later = try #require(LiveSessions.session(for: request, now: start.addingTimeInterval(LiveSessions.idle + 1)))
+        for index in 0..<LiveSessions.room {
+            let host = URLRequest(url: try #require(URL(string: "https://host\(index).example.com/a")))
+            _ = LiveSessions.session(for: host, now: start.addingTimeInterval(LiveSessions.idle + 2 + Double(index)))
+        }
+        let after = try #require(LiveSessions.session(for: request, now: start.addingTimeInterval(LiveSessions.idle + 60)))
+
+        #expect(first !== later)
+        #expect(later !== after)
+        #expect(LiveSessions.count == LiveSessions.room)
+    }
+
     @Test func aConditionalReadReplaysTheKeptAnswerOnNotModified() throws {
         var store = LiveConditional()
         var request = URLRequest(url: try #require(URL(string: "https://github.com/notifications?page=1")))

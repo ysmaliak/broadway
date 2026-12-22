@@ -338,6 +338,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         let all = await store.httpCookieStore.allCookies()
         let host = page.host()
         let fields = HTTPCookie.requestHeaderFields(with: cookies(all, for: page))
+        let kept = LiveSession()
         return { asked in
             var url = asked
             if let root, asked.host()?.lowercased() == "github.com",
@@ -348,9 +349,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
             var request = URLRequest(url: url, timeoutInterval: LiveRefs.budget)
             request.httpShouldHandleCookies = false
             for (field, value) in fields { request.setValue(value, forHTTPHeaderField: field) }
-            let session = URLSession(configuration: .ephemeral)
-            defer { session.finishTasksAndInvalidate() }
-            guard let (data, response) = try? await session.data(for: request, delegate: LiveRedirects()) else { return nil }
+            guard let (data, response) = try? await kept.session.data(for: request, delegate: LiveRedirects()) else { return nil }
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 200)
         }
     }
