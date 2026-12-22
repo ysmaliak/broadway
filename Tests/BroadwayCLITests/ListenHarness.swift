@@ -168,6 +168,11 @@ final class Caller {
         all.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
     }
 
+    func raw(_ text: String) {
+        let all = Data(text.utf8)
+        all.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
+    }
+
     private func fill() -> Bool {
         var chunk = [UInt8](repeating: 0, count: 65536)
         let count = read(fd, &chunk, chunk.count)

@@ -31,6 +31,48 @@ final class ListenServerTests {
         #expect(world.app.hellos.isEmpty)
     }
 
+    @Test func aRequestWithoutATokenIsTurnedAwayBeforeItsBodyArrives() throws {
+        let caller = try world.caller()
+
+        caller.raw("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1000000\r\n\r\n")
+        let reply = try #require(caller.reply())
+
+        #expect(reply.status == 401)
+    }
+
+    @Test func aHostileChunkSizeWithoutATokenIsTurnedAwayAndTheListenerGoesOnAnswering() throws {
+        let token = try world.tokens.create("Courier")
+        let stranger = try world.caller()
+
+        stranger.raw("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n7fffffffffffffff\r\n")
+        let reply = try #require(stranger.reply())
+        let after = world.open(try world.caller(), token: token)
+
+        #expect(reply.status == 401)
+        #expect(after != nil)
+    }
+
+    @Test func aHostileChunkSizeFromAKnownBotIsTooLargeAndTheListenerGoesOnAnswering() throws {
+        let token = try world.tokens.create("Courier")
+        let caller = try world.caller()
+
+        caller.raw("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer \(token)\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n7fffffffffffffff\r\n")
+        let reply = try #require(caller.reply())
+        let after = world.open(try world.caller(), token: token)
+
+        #expect(reply.status == 413)
+        #expect(after != nil)
+    }
+
+    @Test func aHugeContentLengthIsRefusedWithNoBodyRead() throws {
+        let caller = try world.caller()
+
+        caller.raw("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 9223372036854775807\r\n\r\n")
+        let reply = try #require(caller.reply())
+
+        #expect(reply.status == 413)
+    }
+
     @Test func aWrongTokenIsTurnedAwayAndManyAreThrottled() throws {
         _ = try world.tokens.create("Courier")
         let caller = try world.caller()

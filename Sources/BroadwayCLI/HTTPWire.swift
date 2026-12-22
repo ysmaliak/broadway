@@ -30,7 +30,13 @@ struct HTTPRequest {
         (header("accept") ?? "").lowercased().contains(type)
     }
 
-    static func parse(_ buffer: inout Data) throws -> HTTPRequest? {
+    struct Head {
+        var request: HTTPRequest
+        var start: Data.Index
+        var length: Int?
+    }
+
+    static func head(_ buffer: Data) throws -> Head? {
         guard let end = buffer.range(of: Data("\r\n\r\n".utf8)) else {
             if buffer.count > headLimit { throw Problem.tooLarge }
             return nil
@@ -48,24 +54,33 @@ struct HTTPRequest {
             guard !name.isEmpty else { throw Problem.malformed }
             headers[name] = headers[name].map { $0 + ", " + value } ?? value
         }
-        let start = end.upperBound
-        let body: Data
-        let used: Int
+        let request = HTTPRequest(method: first[0].uppercased(), target: first[1], version: first[2], headers: headers, body: Data())
         if headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
-            guard let found = try chunked(buffer[start...]) else { return nil }
-            (body, used) = found
-        } else {
-            let length = try headers["content-length"].map { text -> Int in
-                guard let number = Int(text), number >= 0 else { throw Problem.malformed }
-                return number
-            } ?? 0
-            guard length <= bodyLimit else { throw Problem.tooLarge }
+            return Head(request: request, start: end.upperBound, length: nil)
+        }
+        let length = try headers["content-length"].map { text -> Int in
+            guard let number = Int(text), number >= 0 else { throw Problem.malformed }
+            return number
+        } ?? 0
+        guard length <= bodyLimit else { throw Problem.tooLarge }
+        return Head(request: request, start: end.upperBound, length: length)
+    }
+
+    static func parse(_ buffer: inout Data) throws -> HTTPRequest? {
+        guard let head = try head(buffer) else { return nil }
+        let start = head.start
+        var request = head.request
+        let used: Int
+        if let length = head.length {
             guard buffer.endIndex - start >= length else { return nil }
-            body = Data(buffer[start..<(start + length)])
+            request.body = Data(buffer[start..<(start + length)])
             used = length
+        } else {
+            guard let found = try chunked(buffer[start...]) else { return nil }
+            (request.body, used) = found
         }
         buffer = Data(buffer[(start + used)...])
-        return HTTPRequest(method: first[0].uppercased(), target: first[1], version: first[2], headers: headers, body: body)
+        return request
     }
 
     static func chunked(_ data: Data) throws -> (Data, Int)? {
@@ -90,7 +105,7 @@ struct HTTPRequest {
                 }
                 return (body, close.upperBound - data.startIndex)
             }
-            guard body.count + size <= bodyLimit else { throw Problem.tooLarge }
+            guard size <= bodyLimit - body.count else { throw Problem.tooLarge }
             guard data.endIndex - at >= size + 2 else { return nil }
             body.append(data[at..<(at + size)])
             at += size
@@ -131,9 +146,12 @@ enum HTTPStatus {
 final class HTTPConnection {
     enum Next {
         case request(HTTPRequest)
+        case refused(keep: Bool)
         case closed
         case bad(Int)
     }
+
+    static let skipLimit = 64 * 1024
 
     let fd: Int32
     let peer: String
@@ -151,20 +169,39 @@ final class HTTPConnection {
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
     }
 
-    func next(idle: TimeInterval = 300, whole: TimeInterval = 30) -> Next {
+    func next(idle: TimeInterval = 300, whole: TimeInterval = 30, admit: ((HTTPRequest) -> Bool)? = nil) -> Next {
         let opened = Date()
         var started: Date? = buffer.isEmpty ? nil : opened
+        var admitted = admit == nil
+        var skipping: (left: Int, keep: Bool)?
         while true {
-            do {
-                if let found = try HTTPRequest.parse(&buffer) { return .request(found) }
-            } catch HTTPRequest.Problem.tooLarge {
-                return .bad(413)
-            } catch {
-                return .bad(400)
+            if let skip = skipping {
+                let dropped = min(skip.left, buffer.count)
+                buffer = Data(buffer.dropFirst(dropped))
+                if skip.left == dropped { return .refused(keep: skip.keep) }
+                skipping = (skip.left - dropped, skip.keep)
+            } else {
+                do {
+                    if !admitted, let admit, let head = try HTTPRequest.head(buffer) {
+                        if admit(head.request) {
+                            admitted = true
+                        } else {
+                            guard let length = head.length, length <= Self.skipLimit else { return .refused(keep: false) }
+                            buffer = Data(buffer[head.start...])
+                            skipping = (length, head.request.keepAlive)
+                            continue
+                        }
+                    }
+                    if admitted, let found = try HTTPRequest.parse(&buffer) { return .request(found) }
+                } catch HTTPRequest.Problem.tooLarge {
+                    return .bad(413)
+                } catch {
+                    return .bad(400)
+                }
             }
             let now = Date()
             let left = started.map { whole - now.timeIntervalSince($0) } ?? idle - now.timeIntervalSince(opened)
-            if left <= 0 { return started == nil ? .closed : .bad(408) }
+            if left <= 0 { return started == nil || skipping != nil ? .closed : .bad(408) }
             var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let ready = poll(&poller, 1, Int32(min(left, 1) * 1000))
             if ready < 0 {

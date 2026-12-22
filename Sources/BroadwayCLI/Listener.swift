@@ -183,14 +183,21 @@ final class Listener {
 
     func serve(_ connection: HTTPConnection) {
         while !isStopped {
-            switch connection.next(idle: connection.trusted ? 300 : firstWait) {
+            var bot: AgentToken?
+            let next = connection.next(idle: connection.trusted ? 300 : firstWait) { [self] head in
+                bot = admit(head, on: connection)
+                return bot != nil
+            }
+            switch next {
             case .closed:
                 return
+            case .refused(let keep):
+                guard keep else { return }
             case .bad(let status):
                 connection.respond(status, body: Self.error(HTTPStatus.reason(status)), type: "application/json", close: true)
                 return
             case .request(let request):
-                guard handle(request, on: connection), request.keepAlive else { return }
+                guard let bot, handle(request, bot: bot, on: connection), request.keepAlive else { return }
             }
         }
     }
@@ -220,14 +227,28 @@ final class Listener {
         return token.isEmpty ? nil : token
     }
 
-    func handle(_ request: HTTPRequest, on connection: HTTPConnection) -> Bool {
-        guard request.path == "/mcp" else { return refuse(connection, 404, "Broadway answers at /mcp") }
-        if let origin = request.header("origin"), !allowed(origin: origin) { return refuse(connection, 403, "That origin may not call Broadway") }
-        if throttle.blocked(connection.peer) { return refuse(connection, 429, "Too many tries without a good token", [("Retry-After", String(Int(throttle.window)))]) }
+    func admit(_ request: HTTPRequest, on connection: HTTPConnection) -> AgentToken? {
+        guard request.path == "/mcp" else {
+            _ = refuse(connection, 404, "Broadway answers at /mcp")
+            return nil
+        }
+        if let origin = request.header("origin"), !allowed(origin: origin) {
+            _ = refuse(connection, 403, "That origin may not call Broadway")
+            return nil
+        }
+        if throttle.blocked(connection.peer) {
+            _ = refuse(connection, 429, "Too many tries without a good token", [("Retry-After", String(Int(throttle.window)))])
+            return nil
+        }
         guard let token = Self.bearer(request.header("authorization")), let bot = book.bot(for: token) else {
             throttle.failed(connection.peer)
-            return refuse(connection, 401, "Broadway needs a bot's token", [("WWW-Authenticate", "Bearer realm=\"broadway\"")])
+            _ = refuse(connection, 401, "Broadway needs a bot's token", [("WWW-Authenticate", "Bearer realm=\"broadway\"")])
+            return nil
         }
+        return bot
+    }
+
+    func handle(_ request: HTTPRequest, bot: AgentToken, on connection: HTTPConnection) -> Bool {
         connection.trusted = true
         book.note(bot.name)
         if let version = request.header("mcp-protocol-version"), !Self.httpVersions.contains(version) {

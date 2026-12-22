@@ -163,6 +163,22 @@ final class ListenPartsTests {
         #expect(buffer == Data("NEXT".utf8))
     }
 
+    @Test func aChunkSizeThatWouldOverflowIsRefusedAsTooLarge() {
+        var hostile = Data("POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n7fffffffffffffff\r\n".utf8)
+
+        #expect(throws: HTTPRequest.Problem.tooLarge) { try HTTPRequest.parse(&hostile) }
+    }
+
+    @Test func theHeadIsReadBeforeAnyOfTheBodyHasArrived() throws {
+        let waiting = Data("POST /mcp HTTP/1.1\r\nContent-Length: 4096\r\nAuthorization: Bearer abc\r\n\r\n".utf8)
+
+        let head = try #require(try HTTPRequest.head(waiting))
+
+        #expect(head.request.header("authorization") == "Bearer abc")
+        #expect(head.length == 4096)
+        #expect(head.request.body.isEmpty)
+    }
+
     @Test func aBadOrHugeRequestIsRefused() {
         var bad = Data("NONSENSE\r\n\r\n".utf8)
         var huge = Data("POST /mcp HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n".utf8)

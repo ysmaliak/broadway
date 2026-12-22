@@ -104,7 +104,7 @@ What Broadway can't do:
 ## Security
 
 - Only Tailscale or loopback addresses unless `--any-address`.
-- A request without a good token gets 401 with `WWW-Authenticate: Bearer`. Ten failures from one address within a minute get 429 until that minute has passed.
+- A request without a good token gets 401 with `WWW-Authenticate: Bearer`. Ten failures from one address within a minute get 429 until that minute has passed. The path, the origin and the token are judged from the headers, before any of the body is read, and a request turned away with a body of more than 64 KB or a chunked one has its connection closed.
 - A request whose `Origin` header is present and isn't the listener's own address gets 403, so a web page can't reach the listener through DNS rebinding.
 - Requests are capped at 32 KB of headers and 8 MB of body, and a started request has 30 seconds to arrive. A new connection has 10 seconds to send its first request, and after a request with a good token it may stay idle for 5 minutes.
 - The listener takes at most 64 connections and 64 sessions at a time, and 8 sessions for one bot. A ninth session of one bot ends that bot's session that has been quiet longest, or gets 503 when all eight are busy.
