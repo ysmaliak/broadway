@@ -119,6 +119,27 @@ struct SettingsSheetTests {
         }
     }
 
+    @Test func theCalendarsSwitchGoesBackOffWhenAccessIsRefused() async throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        Meetings.shared.use(nil)
+        let shell = SettingsShell()
+        shell.go(to: .general)
+        let view = SettingsPageView(browser: browser, shell: shell)
+        view.rebuild()
+        func calendars() -> KitSwitch? {
+            view.kitSubviews(of: SettingsRowView.self).first { $0.rowID == "calendars" }?.control as? KitSwitch
+        }
+        let flipped = try #require(calendars())
+
+        flipped.set(true, animated: false)
+        flipped.onChange?(true)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(calendars()?.isOn == false)
+    }
+
     @Test(arguments: [SettingsPage.field, .websites, .tabs])
     func everyPopUpOnAPageIsNamedAfterItsRow(page: SettingsPage) {
         _ = NSApplication.shared

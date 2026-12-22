@@ -157,7 +157,7 @@ extension SettingsPageView {
     private func calendarsRow() {
         let prefs = prefs
         let browser = browser
-        row("calendars", control: toggle("calendars", get: { prefs.usesCalendars && Meetings.shared.hasAccess }, set: { on in
+        row("calendars", control: toggle("calendars", get: { prefs.usesCalendars && Meetings.shared.hasAccess }, set: { [weak self] on in
             guard on else {
                 MeetingAlertPrefs.shared.chosen = false
                 Meetings.shared.turnOff()
@@ -169,13 +169,14 @@ extension SettingsPageView {
                 } else {
                     browser.announce("Allow Broadway in System Settings › Privacy & Security › Calendars")
                 }
+                self?.refresh()
             }
         }))
     }
 
     private func facesRow() {
         let browser = browser
-        row("meetings.faces", control: toggle("meetings.faces", get: { ContactFaces.on }, set: { on in
+        row("meetings.faces", control: toggle("meetings.faces", get: { ContactFaces.on }, set: { [weak self] on in
             guard on else {
                 ContactFaces.chosen = false
                 return
@@ -187,6 +188,7 @@ extension SettingsPageView {
                 } else {
                     browser.announce("Allow Broadway in System Settings › Privacy & Security › Contacts")
                 }
+                self?.refresh()
             }
         }), detail: { ContactFaces.on || ContactFaces.undecided ? SettingsIndex.item("meetings.faces")?.detail ?? "" : "Broadway isn't allowed to read Contacts" })
     }
