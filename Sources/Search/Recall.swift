@@ -127,7 +127,12 @@ enum RecallQuick {
 final class RecallTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     enum Line {
         case header(String)
-        case row(NSView & RecallRow)
+        case row(stamp: AnyHashable, height: CGFloat, make: () -> NSView & RecallRow)
+
+        var stamp: AnyHashable? {
+            if case .row(let stamp, _, _) = self { return stamp }
+            return nil
+        }
     }
 
     let scroll = NSScrollView()
@@ -180,24 +185,27 @@ final class RecallTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSM
     func set(_ made: [(id: String, line: Line)]) {
         let old = lines.map(\.id)
         let new = made.map(\.id)
-        guard old != new else { return }
+        let had = Dictionary(lines.map { ($0.id, $0.line.stamp) }, uniquingKeysWith: { first, _ in first })
+        var stale = IndexSet()
+        for (index, line) in made.enumerated() {
+            if let before = had[line.id], before != line.line.stamp { stale.insert(index) }
+        }
         let motion: NSTableView.AnimationOptions = Motion.reduced || window == nil ? [] : .effectFade
-        if !old.isEmpty, let gone = Self.dropped(from: old, to: new) {
-            lines = lines.filter { new.contains($0.id) }
+        if old == new {
+            lines = made
+        } else if !old.isEmpty, let gone = Self.dropped(from: old, to: new) {
+            lines = made
             table.removeRows(at: gone, withAnimation: motion.isEmpty ? [] : [.effectFade, .slideUp])
-            markRules()
-            return
-        }
-        if !old.isEmpty, let added = Self.dropped(from: new, to: old) {
-            let had = Dictionary(lines.map { ($0.id, $0.line) }, uniquingKeysWith: { first, _ in first })
-            lines = made.map { line in (line.id, had[line.id] ?? line.line) }
+        } else if !old.isEmpty, let added = Self.dropped(from: new, to: old) {
+            lines = made
             table.insertRows(at: added, withAnimation: motion.isEmpty ? [] : [.effectFade, .slideDown])
-            markRules()
+        } else {
+            lines = made
+            table.reloadData()
             return
         }
-        lines = made
+        if !stale.isEmpty { table.reloadData(forRowIndexes: stale, columnIndexes: IndexSet(integer: 0)) }
         markRules()
-        table.reloadData()
     }
 
     private static func dropped(from longer: [String], to shorter: [String]) -> IndexSet? {
@@ -211,9 +219,16 @@ final class RecallTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSM
     }
 
     private func markRules() {
-        for (index, line) in lines.enumerated() {
-            if case .row(let view) = line.line { view.rule.isHidden = index == lines.count - 1 }
+        let last = lines.count - 1
+        table.enumerateAvailableRowViews { shown, row in
+            guard shown.numberOfColumns > 0, let view = shown.view(atColumn: 0) as? RecallRow else { return }
+            view.rule.isHidden = row == last
         }
+    }
+
+    private func view(at row: Int, making: Bool = false) -> (NSView & RecallRow)? {
+        guard lines.indices.contains(row), case .row = lines[row].line else { return nil }
+        return table.view(atColumn: 0, row: row, makeIfNecessary: making) as? NSView & RecallRow
     }
 
     func heightsChanged() {
@@ -225,18 +240,17 @@ final class RecallTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSM
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch lines[row].line {
         case .header: return KitPageRow.header + (row == 0 ? 0 : KitPageRow.headerAir)
-        case .row(let view): return view.rowHeight
+        case .row(_, let height, _): return height
         }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        guard let picks, lines.indices.contains(row), case .row(let view) = lines[row].line else { return false }
+        guard let picks, let view = view(at: row, making: true) else { return false }
         return picks(view)
     }
 
     func copySelected() -> Bool {
-        let row = table.selectedRow
-        guard lines.indices.contains(row), case .row(let view) = lines[row].line else { return false }
+        guard let view = view(at: table.selectedRow, making: true) else { return false }
         return view.copyFile()
     }
 
@@ -244,22 +258,21 @@ final class RecallTable: NSView, NSTableViewDataSource, NSTableViewDelegate, NSM
         switch lines[row].line {
         case .header(let title):
             return RecallHeader(title)
-        case .row(let view):
+        case .row(_, _, let make):
+            let view = make()
             view.resized = { [weak self] in self?.heightsChanged() }
+            view.rule.isHidden = row == lines.count - 1
             return view
         }
     }
 
     @objc private func clicked() {
-        let row = table.clickedRow
-        guard lines.indices.contains(row), case .row(let view) = lines[row].line else { return }
-        view.open()
+        view(at: table.clickedRow)?.open()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let row = table.clickedRow
-        guard lines.indices.contains(row), case .row(let view) = lines[row].line else { return }
+        guard let view = view(at: table.clickedRow) else { return }
         if let items = view.fileMenuItems() {
             for item in items { menu.addItem(item) }
             return
@@ -494,13 +507,16 @@ final class HistoryPage: RecallPage {
         let calendar = Calendar.current
         var lines: [(id: String, line: RecallTable.Line)] = []
         func row(_ trace: History.Trace, _ hit: PageHit?) -> (id: String, line: RecallTable.Line) {
-            (hit.map { "passage " + $0.key } ?? trace.id, .row(HistoryLineView(trace: trace, note: hit?.snippet, go: { [weak browser] in
-                guard let browser else { return }
-                (browser.pageTab(.history) ?? browser.active)?.go(to: hit?.opening ?? trace.url)
-            }, forget: { [weak self, weak browser] in
-                browser?.forgetPage(trace.key) { self?.refresh() }
-                self?.refresh()
-            })))
+            let stamp: [AnyHashable] = [trace.title, trace.address, hit?.snippet ?? "", trace.last]
+            return (hit.map { "passage " + $0.key } ?? trace.id, .row(stamp: stamp, height: KitPageRow.height, make: { [weak self, weak browser] in
+                HistoryLineView(trace: trace, note: hit?.snippet, go: {
+                    guard let browser else { return }
+                    (browser.pageTab(.history) ?? browser.active)?.go(to: hit?.opening ?? trace.url)
+                }, forget: {
+                    browser?.forgetPage(trace.key) { self?.refresh() }
+                    self?.refresh()
+                })
+            }))
         }
         if !hits.isEmpty {
             lines.append(("day passages", .header("In page text")))
