@@ -1889,6 +1889,7 @@ final class BookmarksBody: KitFlippedView {
     private let foundScroll: BookmarkScroll
     private let nothing = KitEmptyView("Nothing matches", line: "No bookmark by that name or address", symbol: "magnifyingglass")
     private(set) var query = ""
+    private var watch: AnyCancellable?
 
     init(browser: Browser, bookmarks: Bookmarks, asTab: Bool) {
         self.browser = browser
@@ -1910,6 +1911,7 @@ final class BookmarksBody: KitFlippedView {
         for view in [field, none, tree, foundScroll, nothing] as [NSView] { addSubview(view) }
         field.onChange = { [weak self] in self?.search($0) }
         field.onSubmit = { [weak self] in self?.openFirst() }
+        watch = kitObserve(initial: false, { [weak bookmarks] in bookmarks?.roots }) { [weak self] _ in self?.needsLayout = true }
     }
 
     @available(*, unavailable)
@@ -1976,6 +1978,7 @@ final class BookmarksFoot: KitFlippedView {
     private let file: KitButton
     private let folder: KitButton
     private let count = KitLabel("", font: KitPageRow.footFont, color: .secondaryLabelColor)
+    private var watch: AnyCancellable?
 
     init(browser: Browser, bookmarks: Bookmarks) {
         self.bookmarks = bookmarks
@@ -1986,6 +1989,7 @@ final class BookmarksFoot: KitFlippedView {
         super.init(frame: .zero)
         lead.setAccessibilityElement(true)
         for view in [lead, another, file, folder, count] as [NSView] { addSubview(view) }
+        watch = kitObserve(initial: false, { [weak bookmarks] in bookmarks?.roots }) { [weak self] _ in self?.needsLayout = true }
     }
 
     @available(*, unavailable)

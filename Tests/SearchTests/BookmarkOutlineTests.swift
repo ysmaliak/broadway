@@ -102,6 +102,56 @@ struct BookmarkOutlineTests {
         #expect(rowMenu(folder: true) == ["Rename…", "New Folder Inside…", "Move", "Remove"])
     }
 
+    private func page(over bookmarks: Bookmarks, _ browser: Browser) -> BookmarksPageView {
+        let page = BookmarksPageView(browser: browser, bookmarks: bookmarks)
+        page.frame = NSRect(x: 0, y: 0, width: 1200, height: 800)
+        page.layoutSubtreeIfNeeded()
+        return page
+    }
+
+    private func counts(_ page: BookmarksPageView) -> [String] {
+        page.kitSubviews(of: KitLabel.self).filter { !$0.isHidden && ($0.text.hasSuffix("bookmark") || $0.text.hasSuffix("bookmarks")) }.map(\.text)
+    }
+
+    @Test func thePageLeavesItsEmptyStateWhenAFolderIsMadeWhileItIsOpen() async {
+        _ = NSApplication.shared
+        let bookmarks = Bookmarks()
+        emptied(bookmarks)
+        defer { emptied(bookmarks) }
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let page = page(over: bookmarks, browser)
+        let wasEmpty = page.body.outline.isHiddenOrHasHiddenAncestor
+
+        _ = bookmarks.insert(.folder("Work", []), into: nil)
+        try? await Task.sleep(for: .milliseconds(50))
+        page.layoutSubtreeIfNeeded()
+
+        #expect(wasEmpty)
+        #expect(!page.body.outline.isHiddenOrHasHiddenAncestor)
+        #expect(page.body.kitSubviews(of: KitEmptyView.self).allSatisfy { $0.isHidden })
+    }
+
+    @Test func thePagesCountFollowsABookmarkRemovedWhileItIsOpen() async {
+        _ = NSApplication.shared
+        let bookmarks = Bookmarks()
+        emptied(bookmarks)
+        defer { emptied(bookmarks) }
+        _ = bookmarks.insert(Bookmark(title: "Plans", url: "https://docs.example/plans"), into: nil)
+        let gone = bookmarks.insert(Bookmark(title: "Notes", url: "https://docs.example/notes"), into: nil)
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let page = page(over: bookmarks, browser)
+        let before = counts(page)
+
+        bookmarks.remove(gone.id)
+        try? await Task.sleep(for: .milliseconds(50))
+        page.layoutSubtreeIfNeeded()
+
+        #expect(before == ["2 bookmarks"])
+        #expect(counts(page) == ["1 bookmark"])
+    }
+
     @Test func theDropdownListsALoneFolderUnderItsName() {
         let folder = Bookmark.folder("Only", [])
         let site = Bookmark.site("Site", URL(string: "https://example.com")!)
