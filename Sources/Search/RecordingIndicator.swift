@@ -46,7 +46,7 @@ final class RecordingIndicator {
         if self.lines != lines { self.lines = lines }
         let capturing = Set(pages.map(ObjectIdentifier.init))
         for browser in Browsers.all {
-            for tab in browser.tabs {
+            for tab in browser.tabs + browser.parkedTabs {
                 let now = tab.built.map { capturing.contains(ObjectIdentifier($0)) } ?? false
                 if tab.recording != now { tab.recording = now }
             }

@@ -93,4 +93,37 @@ struct RecordingPillTests {
         #expect(rep.pixelsHigh == 68)
         #expect(middle.alphaComponent > 0.9 && middle.redComponent > 0.95)
     }
+
+    @Test func stoppingClearsTheMarkOnATabInAnotherSpace() {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
+        defer {
+            Browsers.forget(browser)
+            browser.closeAll()
+        }
+        let tab = browser.benchOpen(URL(string: "https://example.com/meeting")!, space: UUID())
+        _ = tab.web
+        tab.recording = true
+
+        RecordingIndicator().update([], pages: [])
+
+        #expect(browser.parkedTabs.contains { $0 === tab })
+        #expect(!tab.recording)
+    }
+
+    @Test func aCaptureStartingOnATabInAnotherSpaceMarksIt() {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
+        defer {
+            Browsers.forget(browser)
+            browser.closeAll()
+        }
+        let tab = browser.benchOpen(URL(string: "https://example.com/meeting")!, space: UUID())
+
+        RecordingIndicator().update([], pages: [tab.web])
+
+        #expect(tab.recording)
+    }
 }
