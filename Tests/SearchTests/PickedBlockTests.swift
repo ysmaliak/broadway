@@ -263,7 +263,7 @@ struct PickedBlockTests {
     }
 
     @Test func aFolderMenuCountsOnlyTheTabsItsNewFolderWillTake() throws {
-        try withBrowser(count: 5) { browser, t, _ in
+        try withBrowser(count: 5) { browser, t, undo in
             let folder = makeFolder(browser, [t[4]])
             browser.quietly { browser.pin(t[0]) }
             browser.select(t[0])
@@ -272,7 +272,7 @@ struct PickedBlockTests {
             let menu = FolderMenus.menu(browser: browser, group: group)
             let item = try #require(menu.items.first { $0.title.hasPrefix("New Folder with") })
 
-            menu.performActionForItem(at: menu.index(of: item))
+            act(undo) { menu.performActionForItem(at: menu.index(of: item)) }
 
             let made = try #require(browser.tabGroups.first { $0.parent == folder })
             #expect(item.title == "New Folder with 2 Tabs")
