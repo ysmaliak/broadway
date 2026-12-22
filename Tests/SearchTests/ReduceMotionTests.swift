@@ -126,6 +126,8 @@ struct ReduceMotionTests {
     }
 
     @Test func underReduceMotionTheChoiceThumbDoesNotTravel() {
+        keepSettings("motion.testReduced")
+        Store.settings.set(false, forKey: "motion.testReduced")
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 300, height: 80), styleMask: .borderless, backing: .buffered,
                               defer: false)
         window.isReleasedWhenClosed = false
@@ -133,26 +135,24 @@ struct ReduceMotionTests {
         window.contentView?.wantsLayer = true
         let choice = KitChoice("Look", options: [.init(title: "Light"), .init(title: "Dark")], picked: 0)
         choice.frame = NSRect(x: 20, y: 20, width: choice.intrinsicContentSize.width, height: KitChoice.height)
+        choice.wantsLayer = true
         window.contentView?.addSubview(choice)
         choice.layoutSubtreeIfNeeded()
+        let thumb = choice.subviews.compactMap { $0 as? KitGlass }.last
+        thumb?.wantsLayer = true
         func travelling() -> [String] {
-            var found: [String] = []
-            func walk(_ layer: CALayer) {
-                found += (layer.animationKeys() ?? []).filter { $0 == "kit.choice.position" || $0 == "kit.choice.bounds" }
-                layer.sublayers?.forEach(walk)
-            }
-            if let layer = choice.layer { walk(layer) }
-            return found
+            (thumb?.layer?.animationKeys() ?? []).filter { $0 == "kit.choice.position" || $0 == "kit.choice.bounds" }
         }
 
         choice.picked = 1
         let plain = travelling()
-        choice.layer?.sublayers?.forEach { $0.removeAllAnimations() }
+        thumb?.layer?.removeAllAnimations()
         let under: [String] = reduced {
             choice.picked = 0
             return travelling()
         }
 
+        #expect(thumb?.layer != nil)
         #expect(plain.sorted() == ["kit.choice.bounds", "kit.choice.position"])
         #expect(under.isEmpty)
     }
