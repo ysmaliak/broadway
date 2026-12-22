@@ -2281,6 +2281,9 @@ final class Tab: Identifiable {
         if !blockedPopups.isEmpty { blockedPopups = [] }
         translationGone(sleeping: true)
         watch = []
+        if loading { loading = false }
+        if progress != 0 { progress = 0 }
+        if ownLoad { ownLoad = false }
         ears.stop()
         quiet?.invalidate()
         quiet = nil

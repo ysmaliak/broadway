@@ -52,6 +52,23 @@ final class PinSleepTests {
         #expect(browser.awake(because: here) == "pinned")
     }
 
+    @Test func aPinPutDownInTheMiddleOfALoadNoLongerSaysItIsLoading() async throws {
+        let server = try LocalPageServer(["/slow": .init(type: "text/html", body: "<!doctype html><p>Slow</p>", hold: 15)])
+        defer { server.stop() }
+        let tab = pin(server.url("/slow").absoluteString)
+        defer { tab.close() }
+        tab.web.load(URLRequest(url: server.url("/slow")))
+        let end = Date().addingTimeInterval(10)
+        while Date() < end, !tab.loading { try? await Task.sleep(for: .milliseconds(20)) }
+        try #require(tab.loading)
+
+        tab.rest()
+
+        #expect(!tab.loading)
+        #expect(tab.progress == 0)
+        #expect(HoverCards.doing(tab) == nil)
+    }
+
     @Test func pinInAnotherSpaceMaySleep() {
         let away = pin(site)
         park([away])
