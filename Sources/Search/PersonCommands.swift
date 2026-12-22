@@ -241,7 +241,7 @@ enum PersonCommands {
             call.channel = channel
             if entry.tabbed {
                 let named = call.arguments["tab"] as? String
-                switch await socket.target(named, browser: browser, link: call.link?.id) {
+                switch await socket.target(named, browser: browser, link: call.link?.id, reads: (entry.softer?(call) ?? entry.kind) != .arrange) {
                 case .failure(let refused): throw PersonRefusal(refused.code, refused.message, hint: refused.hint)
                 case .success(let id):
                     call.tab = box.find(["tab": id])

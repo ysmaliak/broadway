@@ -188,6 +188,33 @@ final class AgentWorkTabsTests {
         #expect(data(read)["notice"] as? String == "Reading the person's tab \(front). Your own: broadway open URL.")
     }
 
+    @Test func anArrangeVerbFromASessionWithoutATabLeavesThePersonsTabAloneAndAReadStillAnswers() async throws {
+        let before = Front.shared.browser
+        Front.shared.set(browser)
+        defer { Front.shared.set(before) }
+        let link = session()
+        browser.arrive(server.url("/help"))
+        let person = try #require(browser.active)
+        await until { person.committed != nil && person.built?.isLoading == false }
+        defer { person.resetZoom() }
+        func zoom(_ arguments: [String: Any]) async -> [String: Any] {
+            await PersonCommands.perform(["noun": "page", "verb": "zoom", "arguments": arguments], browser: browser, socket: socket,
+                                         channel: PersonChannel { _ in }) { AgentLinks.shared.link(link) }
+        }
+
+        let acted = await zoom(["value": "150"])
+        let untouched = person.zoom
+        let read = await zoom([:])
+        let named = await zoom(["value": "150", "tab": "front"])
+
+        let refused = acted["error"] as? [String: Any]
+        #expect(refused?["code"] as? String == "no_tab")
+        #expect(refused?["message"] as? String == "You have no tab. Open one with broadway open URL, or name one with --tab ID.")
+        #expect(untouched == 1)
+        #expect((read["data"] as? [String: Any])?["zoom"] as? Int == 100)
+        #expect((named["data"] as? [String: Any])?["zoom"] as? Int == 150)
+    }
+
     @Test func goMovesTheCurrentTabAndAnswersAfterTheLoad() async {
         let link = session()
         let id = await open("/shop", link)
