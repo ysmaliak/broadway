@@ -1281,6 +1281,8 @@ final class AgentsAreaView: NSView {
         band.locations = stops.locations.map { NSNumber(value: Double($0)) }
         CATransaction.commit()
         bandShown = strength
+        let seen = scroll.documentVisibleRect
+        for head in heads.values { head.inView = head.frame.intersects(seen) }
         let plain = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         var kept: [ObjectIdentifier: CGFloat] = [:]
         for view in list.subviews {
@@ -1412,6 +1414,12 @@ final class AgentHeadView: KitHoverView {
     private let plate = KitPlate(radius: AgentsLayout.corner)
     private let live = KitPlate(radius: AgentsLayout.corner)
     private var faces: [UUID: NSView] = [:]
+    var inView = true {
+        didSet {
+            guard inView != oldValue else { return }
+            for face in faces.values { (face as? AgentCharacterFace)?.inView = inView }
+        }
+    }
     private let title = KitLabel("", font: .systemFont(ofSize: 13, weight: SideLook.headingWeight))
     private let line = AgentLineView()
     private let chevron = KitSymbol("chevron.right", style: KitSymbol.Style(size: SideLook.chevron, weight: .semibold), tint: Palette.NS.muted)
@@ -1452,6 +1460,7 @@ final class AgentHeadView: KitHoverView {
         for face in next.faces {
             let view = faces[face.id] ?? {
                 let made = AgentFaces.make()
+                (made as? AgentCharacterFace)?.inView = inView
                 faces[face.id] = made
                 addSubview(made, positioned: .below, relativeTo: title)
                 return made

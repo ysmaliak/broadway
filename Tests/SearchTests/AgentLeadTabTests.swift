@@ -106,6 +106,28 @@ final class AgentLeadTabTests {
         #expect(row.toolTip == "example.com")
     }
 
+    @Test func aFaceScrolledOutOfTheAgentsAreaStopsLoopingAndStartsAgainWhenScrolledBack() async throws {
+        AgentCharacterFace.shownInTests = true
+        defer { AgentCharacterFace.shownInTests = false }
+        for index in 1...14 { _ = agentTab(AgentLinks.shared.join(.named("worker-\(index)"), name: "Worker \(index)"), "Page \(index)") }
+        let area = shownArea()
+        try await settle(area)
+        let scroll = try #require(area.kitSubviews(of: NSScrollView.self).first)
+        let top = try #require(listed(area).compactMap { $0 as? AgentHeadView }.min { $0.frame.minY < $1.frame.minY })
+        let far = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
+        try #require(far > top.frame.maxY)
+
+        let before = top.faceStates.first?["looping"] as? Bool
+        scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: far))
+        let away = top.faceStates.first?["looping"] as? Bool
+        scroll.contentView.setBoundsOrigin(.zero)
+        let back = top.faceStates.first?["looping"] as? Bool
+
+        #expect(before == true)
+        #expect(away == false)
+        #expect(back == true)
+    }
+
     @Test func everyAgentStartsFoldedUnderItsHeading() throws {
         let links = AgentLinks.shared
         let claude = links.join(.named("claude"), name: "Claude Code")
