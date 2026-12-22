@@ -118,10 +118,14 @@ extension Browser {
     func copyLinkToHighlight(_ asked: Tab? = nil) {
         guard let tab = asked ?? active, let url = tab.address, tab.page == nil, let web = tab.built else { return }
         web.evaluateJavaScript(HighlightLink.read, in: nil, in: Web.world) { [weak self, weak tab] result in
-            guard let self, let tab, let found = (try? result.get()) as? [String: Any],
+            guard let self, let tab else { return }
+            guard let found = (try? result.get()) as? [String: Any],
                   let text = found["text"] as? String,
                   let link = HighlightLink.address(url, selection: text, before: found["before"] as? String ?? "")
-            else { return }
+            else {
+                self.announce("Select some text first")
+                return
+            }
             guard LinkCopy.copy([LinkCopy.Link(tab.title, link)], as: .address, to: LinkCopy.board) else { return }
             self.announce("Link to highlight copied")
         }
