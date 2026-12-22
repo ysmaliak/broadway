@@ -46,12 +46,14 @@ enum ExtensionsLogic {
     }
 
     static func detail(_ item: Installed, _ context: WKWebExtensionContext?, _ extensions: Extensions) -> String {
-        detail(item, context, extensions, starting: extensions.starting, updateTrouble: extensions.updateTrouble[item.id])
+        detail(item, context, extensions, starting: extensions.starting, loading: extensions.loading.contains(item.id),
+               updateTrouble: extensions.updateTrouble[item.id])
     }
 
-    static func detail(_ item: Installed, _ context: WKWebExtensionContext?, _ extensions: Extensions, starting: Bool, updateTrouble: String?) -> String {
+    static func detail(_ item: Installed, _ context: WKWebExtensionContext?, _ extensions: Extensions, starting: Bool, loading: Bool = false,
+                       updateTrouble: String?) -> String {
         var parts = ["Version \(item.version)", item.fromStore ? "Chrome Web Store" : folder(item)]
-        if item.enabled, context == nil { parts.append(starting ? "starting" : "couldn't start") }
+        if item.enabled, context == nil { parts.append(starting || loading ? "starting" : "couldn't start") }
         if let updateTrouble { parts.append("couldn't update: \(updateTrouble)") }
         if extensions.newTabPageID == item.id { parts.append("shows in new tabs") }
         if context?.hasAccessToPrivateData == true { parts.append("allowed in private windows") }

@@ -69,6 +69,7 @@ final class Extensions: NSObject {
     /// Bumped when any extension's button changes — icon, badge, enabled.
     private(set) var actionsChanged = 0
     private(set) var busy: String?
+    private(set) var loading: Set<String> = []
     private(set) var revision = 0
     /// Errors an extension's pages and worker ran into, newest last, a few
     /// dozen at most per extension.
@@ -569,6 +570,8 @@ final class Extensions: NSObject {
 
     @discardableResult
     private func load(_ item: Installed) async -> Bool {
+        let began = loading.insert(item.id).inserted
+        defer { if began { loading.remove(item.id) } }
         if let forgetting = forgetting[item.id] { await forgetting.value }
         // The shim this build of Search carries, in place of whatever the
         // build that installed it carried — away from the main thread: the

@@ -19,6 +19,12 @@ struct ExtensionRowDetailTests {
         #expect(detail == "Version 2 · Chrome Web Store · couldn't start")
     }
 
+    @Test func anExtensionBeingLoadedAfterLaunchSaysStarting() {
+        let detail = ExtensionsLogic.detail(item, nil, Extensions.shared, starting: false, loading: true, updateTrouble: nil)
+
+        #expect(detail == "Version 2 · Chrome Web Store · starting")
+    }
+
     @Test func aStoreReplyWithoutAnUpdateCheckIsNotAnAnswer() {
         let page = Data("<html><body>Sign in to the network</body></html>".utf8)
 
