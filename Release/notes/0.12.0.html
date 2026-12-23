@@ -1,0 +1,42 @@
+<h2>Broadway 0.12.0</h2>
+<p>A sweep of the whole browser: more than a hundred fixes, and less work done behind your back.</p>
+<h3>Fixes you may notice</h3>
+<ul>
+  <li><strong>Chinese, Japanese and Korean in the address field.</strong> While you compose, Escape, Tab, Return and the arrows go to the input method, and a completion no longer writes over what you are composing.</li>
+  <li><strong>A page comes back with the network.</strong> A page that could not load because the network was down loads by itself when the network returns.</li>
+  <li><strong>No more commands into a closed window.</strong> With the last window closed, shortcuts and menu commands no longer change tabs you cannot see. A command that needs a window brings it back first.</li>
+  <li><strong>Passwords.</strong> Picking a saved account replaces a name you had started to type. Show, Copy and Remove for a saved password are in the row's menu and reachable from the keyboard.</li>
+  <li><strong>Tabs and windows.</strong> A tab dragged out lands in the window you see under the pointer, never in one behind it, minimised or on another desktop. In Split View you can answer a page's alert with Return and Escape. Menu commands with nothing to act on are dimmed.</li>
+  <li><strong>Peek.</strong> A peek whose page cannot load says so and offers to try again. Copy Page as Markdown and Copy Link to Highlight work in a peek.</li>
+  <li><strong>Floating video.</strong> Deleting a space no longer leaves its floating video on screen. When a page crashes while its video floats, the little window closes and the tab reloads.</li>
+  <li><strong>History and bookmarks.</strong> The History page shows a page's title as soon as it is known. The Bookmarks page follows changes made while it is open, and a bookmark in a folder can have its address edited from its menu.</li>
+</ul>
+<h3>Faster and lighter</h3>
+<ul>
+  <li>Pages no longer stall for a moment while a site's certificate is checked.</li>
+  <li>Broadway uses less memory when many tabs are asleep.</li>
+  <li>The History page and bookmark search are faster when there is a lot in them.</li>
+  <li>Bringing in a large profile from another browser no longer freezes the window.</li>
+  <li>Less work while a video plays, while a file downloads, while you scroll the sidebar and while Broadway sits in the background.</li>
+</ul>
+<h3>Extensions</h3>
+<ul>
+  <li>A damaged extension package is refused and can no longer crash Broadway. A native app that stops answering an extension no longer freezes it.</li>
+  <li>An extension cannot put up the same access question again right after you said no. When an update wants more access, Broadway asks whether to update, not whether to add. Revoke Extra Access also takes back access to history, bookmarks or downloads given while the extension ran.</li>
+</ul>
+<h3>Accessibility</h3>
+<ul>
+  <li>VoiceOver says which tab, pin and space is the current one, says when a control is dimmed, names the pop-up menus and switches in Settings, announces an agent's question, and can open History rows and press Undo on a notice.</li>
+  <li>With Full Keyboard Access on, Tab reaches the rows in Settings that open a page and the choices on the New Space card. The icon picker can be walked with the arrow keys.</li>
+  <li>The shortcut editor says so when a key belongs to macOS screenshots, Mission Control or the Dock.</li>
+</ul>
+<h3>Agents and the broadway command</h3>
+<ul>
+  <li>A click on an agent's approval card answers the question and no longer takes the tab over.</li>
+  <li>An agent with no tab of its own can no longer zoom, translate or hide elements on your front tab.</li>
+  <li><code>broadway serve --stop</code> quits only a Broadway that is being served, and leaves your own browser open.</li>
+  <li>The listener for bots on other machines checks the token before it reads a request, and a malformed request can no longer crash it.</li>
+  <li>An MCP client's Broadway comes back at the next tool call after it quit from idling, and calls stop when the client goes away.</li>
+  <li><code>broadway setup</code> keeps your own hooks. Errors say why something failed and what to type next. Tab completion no longer holds the prompt, and it completes tab ids, file paths and more options.</li>
+</ul>
+<p>Requires macOS 27 on a Mac with Apple silicon.</p>
