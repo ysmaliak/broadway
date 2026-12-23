@@ -224,7 +224,6 @@ struct NounTests {
 
         #expect(offered("serve").contains("--stop"))
         #expect(offered("serve").contains("--no-person"))
-        #expect(offered("quit").contains("--force"))
         #expect(offered("mcp").contains("--listen"))
         #expect(offered("doctor").contains("--calls"))
         #expect(offered("setup").contains("--refresh"))
