@@ -322,50 +322,6 @@ final class MeetingAlertsTests {
         alerts.stop()
     }
 
-    @Test func aMeetingAlreadyOpenInATabGetsNoCardUntilTheTabIsGone() async {
-        let meeting = event("standup", in: 1, link: "https://meet.google.com/abc-defg-hij")
-        let other = event("review", in: 1, link: "https://meet.google.com/xyz-uvwx-rst")
-        let source = AlertCalendar([meeting, other])
-        let clock = Clock(now)
-        let alerts = alerts(source, clock: clock)
-        var on: Set<String> = ["abc-defg-hij"]
-        alerts.open = { link in on.contains(link.lastPathComponent) }
-
-        alerts.start()
-        await alerts.reading?.value
-        let whileOpen = alerts.due.map(\.event.id)
-        let nextWhileOpen = alerts.fireAt
-        on = []
-        alerts.replan()
-        let afterwards = alerts.due.map(\.event.id)
-
-        #expect(whileOpen == ["review"])
-        #expect(nextWhileOpen == meeting.start.addingTimeInterval(600))
-        #expect(afterwards == ["review", "standup"])
-        #expect(store.stringArray(forKey: "meetings.dismissed") == nil)
-        alerts.stop()
-    }
-
-    @Test func aCardAlreadyUpGoesWhenItsMeetingIsOpenInATab() async {
-        let meeting = event("standup", in: 1, link: "https://meet.google.com/abc-defg-hij")
-        let source = AlertCalendar([meeting])
-        let clock = Clock(now)
-        let alerts = alerts(source, clock: clock)
-        var on = false
-        alerts.open = { _ in on }
-        alerts.start()
-        await alerts.reading?.value
-        let before = alerts.due.map(\.event.id)
-
-        on = true
-        alerts.replan()
-
-        #expect(before == ["standup"])
-        #expect(alerts.due.isEmpty)
-        #expect(clock.shown.last == [])
-        alerts.stop()
-    }
-
     @Test func reschedulesWhenTheCalendarChangesTheMacWakesOrTheZoneMoves() async {
         let later = event("later", in: 30)
         let source = AlertCalendar([later])

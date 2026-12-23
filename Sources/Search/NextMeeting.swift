@@ -448,10 +448,6 @@ extension Browser {
         tabs.first { $0.address.map { MeetingLink.same($0, link) } == true }
     }
 
-    func onMeeting(_ link: URL) -> Bool {
-        (tabs + parkedTabs).contains { tab in tab.address.map { MeetingLink.same($0, link) } == true && onCall(tab) }
-    }
-
     func pinLabel(for meeting: Meeting?, at now: Date) -> Meeting.PinLabel? {
         guard let meeting, let label = meeting.pinLabel(at: now) else { return nil }
         guard label == .join, let link = meeting.link, tab(on: link) != nil else { return label }

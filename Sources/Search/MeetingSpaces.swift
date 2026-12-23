@@ -381,7 +381,6 @@ extension Browser {
         let home = tabs.contains(where: { $0 === tab }) ? spaceID : parked.first { $0.value.tabs.contains { $0 === tab } }?.key ?? spaceID
         let memory = MeetingSpaceMemory.shared
         let call = MeetingSpaceChoice.linkKey(url) != nil
-        if call { MeetingAlerts.shared.replan() }
         if !call, let email = MeetingSpaceChoice.account(inTitle: tab.title, at: url) {
             memory.saw(account: email, in: home)
         }
