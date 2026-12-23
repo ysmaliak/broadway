@@ -51,10 +51,6 @@ enum ExtensionShims {
     /// beside an extension — which permissions it added, which shim it
     /// carries — is Search's to say, never the package's: anything by those
     /// names that came inside it goes before a word of it is read.
-    nonisolated static func prepared(_ folder: URL, workerGeneration: Int) -> Bool {
-        (try? String(contentsOf: folder.appendingPathComponent(stamp), encoding: .utf8)) == version + "-worker-\(workerGeneration)"
-    }
-
     nonisolated static func prepare(_ folder: URL, fresh: Bool = false, workerGeneration: Int = 0) throws {
         let files = FileManager.default
         if fresh {
@@ -62,7 +58,7 @@ enum ExtensionShims {
         }
         let stampURL = folder.appendingPathComponent(stamp)
         let revision = version + "-worker-\(workerGeneration)"
-        if prepared(folder, workerGeneration: workerGeneration) { return }
+        if (try? String(contentsOf: stampURL, encoding: .utf8)) == revision { return }
         defer { try? revision.write(to: stampURL, atomically: true, encoding: .utf8) }
         let manifestURL = folder.appendingPathComponent("manifest.json")
         guard var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any]

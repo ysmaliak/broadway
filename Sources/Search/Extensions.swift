@@ -654,27 +654,6 @@ final class Extensions: NSObject {
         installed.contains { $0.id == id && $0.enabled }
     }
 
-    func stagingGeneration(for id: String) -> Int {
-        ExtensionWorkerRecovery.shared.generation(for: id) + (contexts[id] == nil ? 0 : 1)
-    }
-
-    nonisolated static func stage(_ crx: Data, id: String, at staged: URL, generation: Int) async throws {
-        try await Task.detached(priority: .userInitiated) {
-            let zip = try Crx.verifiedZip(crx, id: id)
-            try Crx.unpack(zip, into: staged)
-            try ExtensionShims.prepare(staged, fresh: true, workerGeneration: generation)
-        }.value
-    }
-
-    nonisolated static func stage(copying source: URL, at staged: URL, generation: Int) async throws {
-        try await Task.detached(priority: .userInitiated) {
-            // The folder itself, wherever a link to it leads.
-            try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: staged)
-            try Extensions.unlinkOutside(staged)
-            try ExtensionShims.prepare(staged, fresh: true, workerGeneration: generation)
-        }.value
-    }
-
     @discardableResult
     private func unload(_ id: String, replacingContext: Bool = true) -> Bool {
         revokePermissionRequests(for: id)
@@ -753,9 +732,10 @@ final class Extensions: NSObject {
         defer { try? FileManager.default.removeItem(at: staged) }
         do {
             let crx = try await Crx.fetch(id)
+            let zip = try Crx.verifiedZip(crx, id: id)
             let target = Extensions.folder(for: id)
-            try await Extensions.stage(crx, id: id, at: staged, generation: stagingGeneration(for: id))
-            guard !installed.contains(where: { $0.id == id }) else { return }
+            try Crx.unpack(zip, into: staged)
+            try ExtensionShims.prepare(staged, fresh: true)
             try await admit(staged, as: id, fromStore: true, finalFolder: target, confirm: confirm || !Store.testing)
         } catch {
             browser?.announce(error.localizedDescription)
@@ -790,7 +770,10 @@ final class Extensions: NSObject {
             defer { try? FileManager.default.removeItem(at: staged) }
             do {
                 try FileManager.default.createDirectory(at: Extensions.folder, withIntermediateDirectories: true)
-                try await Extensions.stage(copying: source, at: staged, generation: stagingGeneration(for: id))
+                // The folder itself, wherever a link to it leads.
+                try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: staged)
+                try Extensions.unlinkOutside(staged)
+                try ExtensionShims.prepare(staged, fresh: true)
                 try await admit(staged, as: id, fromStore: false, finalFolder: Extensions.folder(for: id), confirm: confirm || !Store.testing, source: source)
             } catch {
                 browser?.announce("Couldn't install the extension: \(error.localizedDescription)", kind: .error)
@@ -823,7 +806,9 @@ final class Extensions: NSObject {
                     return
                 }
                 do {
-                    try await Extensions.stage(copying: source, at: staged, generation: stagingGeneration(for: id))
+                    try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: staged)
+                    try Extensions.unlinkOutside(staged)
+                    try ExtensionShims.prepare(staged, fresh: true)
                 } catch {
                     browser?.announce("Couldn't copy \(original.name) from its folder: \(error.localizedDescription)", kind: .error)
                     return
@@ -1312,10 +1297,11 @@ final class Extensions: NSObject {
             return
         }
         do {
-            let crx = try await Crx.fetch(item.id)
+            let zip = try Crx.verifiedZip(try await Crx.fetch(item.id), id: item.id)
             let staged = Extensions.stagingFolder(for: item.id)
             defer { try? FileManager.default.removeItem(at: staged) }
-            try await Extensions.stage(crx, id: item.id, at: staged, generation: stagingGeneration(for: item.id))
+            try Crx.unpack(zip, into: staged)
+            try ExtensionShims.prepare(staged, fresh: true)
             let found = try await WKWebExtension(resourceBaseURL: staged)
             guard let current = installed.first(where: { $0.id == item.id }), current.fromStore,
                   current.version == item.version else { return }

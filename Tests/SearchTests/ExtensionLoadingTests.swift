@@ -60,37 +60,6 @@ struct ExtensionLoadingTests {
         #expect(extensions.contexts[made.id] != nil)
     }
 
-    @Test func aPackageStagedForARunningExtensionIsNotPreparedAgainWhenItLoads() async throws {
-        let extensions = Extensions.shared
-        let made = try await installed("Stage once", in: extensions)
-        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("staged-\(UUID())", isDirectory: true)
-        defer {
-            extensions.remove(made.id)
-            try? FileManager.default.removeItem(at: made.folder)
-            try? FileManager.default.removeItem(at: staged)
-        }
-
-        try await Extensions.stage(copying: made.folder, at: staged, generation: extensions.stagingGeneration(for: made.id))
-        extensions.setEnabled(made.id, false)
-
-        #expect(ExtensionShims.prepared(staged, workerGeneration: ExtensionWorkerRecovery.shared.generation(for: made.id)))
-    }
-
-    @Test func aPackageStagedForAnExtensionThatIsNotRunningIsNotPreparedAgainWhenItLoads() async throws {
-        let extensions = Extensions.shared
-        let made = try fixture("Stage first")
-        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("staged-\(UUID())", isDirectory: true)
-        defer {
-            try? FileManager.default.removeItem(at: made.folder)
-            try? FileManager.default.removeItem(at: staged)
-        }
-
-        try await Extensions.stage(copying: made.folder, at: staged, generation: extensions.stagingGeneration(for: made.id))
-
-        #expect(ExtensionShims.prepared(staged, workerGeneration: ExtensionWorkerRecovery.shared.generation(for: made.id)))
-        #expect(FileManager.default.fileExists(atPath: staged.appendingPathComponent("manifest.json").path))
-    }
-
     @Test func eachRevivalInARowWaitsTwiceAsLongAndTheFourthIsNotMade() {
         #expect((0..<5).map { Extensions.reviveWait(after: $0) } == [60, 120, 240, nil, nil])
     }
