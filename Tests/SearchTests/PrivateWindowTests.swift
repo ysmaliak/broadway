@@ -82,6 +82,65 @@ struct PrivateWindowTests {
         #expect(browser.tabsInSession.isEmpty)
     }
 
+    private func quiet(count: Int) -> (Browser, [Tab]) {
+        let browser = quiet()
+        for n in 0..<count {
+            if n > 0 { browser.newTab() }
+            browser.tabs.last?.restore(url: URL(string: "about:blank#quiet-\(n)")!, title: "Quiet \(n)")
+        }
+        #expect(browser.tabs.count == count)
+        return (browser, browser.tabs)
+    }
+
+    @Test func itsTabsMoveUpAndDownInTheColumn() {
+        let (browser, t) = quiet(count: 4)
+        defer { browser.closeAll() }
+
+        browser.moveLoose(t[3], before: .tab(t[0].id))
+        #expect(browser.tabs.map(\.id) == [t[3], t[0], t[1], t[2]].map(\.id))
+
+        browser.moveLoose(t[0], before: nil)
+        #expect(browser.tabs.map(\.id) == [t[3], t[1], t[2], t[0]].map(\.id))
+    }
+
+    @Test func itsPickedTabsMoveAsOneBlock() {
+        let (browser, t) = quiet(count: 5)
+        defer { browser.closeAll() }
+
+        browser.moveBlock([t[2], t[4]], to: .loose(LoosePlace(before: .tab(t[0].id))))
+
+        #expect(browser.tabs.map(\.id) == [t[2], t[4], t[0], t[1], t[3]].map(\.id))
+    }
+
+    @Test func itsSplitPairMovesWhole() throws {
+        let (browser, t) = quiet(count: 4)
+        defer { browser.closeAll() }
+        let split = browser.prefs.splitView
+        browser.prefs.splitView = true
+        defer { browser.prefs.splitView = split }
+        browser.pair(t[2], with: t[3], onLeft: true)
+        let pair = try #require(browser.split(for: t[2]))
+
+        browser.moveLoose(t[2], before: .tab(t[0].id))
+
+        #expect(browser.tabs.map(\.id) == pair.tabs + [t[0].id, t[1].id])
+        #expect(browser.split(for: t[2]) != nil)
+    }
+
+    @Test func itsTabsStayOutOfFolders() throws {
+        let (browser, t) = quiet(count: 3)
+        defer { browser.closeAll() }
+        let folder = try #require(browser.newFolder(named: "Garden", editing: false))
+        let before = browser.tabs.map(\.id)
+
+        browser.moveBlock([t[1], t[2]], to: .folder(GroupDropTarget(group: folder)))
+        browser.move(t[1], toGroup: GroupDropTarget(group: folder))
+
+        #expect(browser.newFolder(with: [t[0], t[1]], editing: false) == nil)
+        #expect(browser.tabs.allSatisfy { $0.groupID == nil })
+        #expect(browser.tabs.map(\.id) == before)
+    }
+
     @Test func itShowsOnePlainSpaceWithoutPins() {
         let browser = quiet()
         defer { browser.closeAll() }

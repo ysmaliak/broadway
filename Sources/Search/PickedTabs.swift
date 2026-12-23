@@ -196,7 +196,7 @@ extension Browser {
     }
 
     func blockMovers(_ chosen: [Tab]) -> [Tab]? {
-        let movers = wholePairs(chosen).filter { $0.pin == nil && !$0.shy && !$0.bench }
+        let movers = wholePairs(chosen).filter { $0.pin == nil && !$0.bench }
         let live = Set(tabGroups.filter(\.live).map(\.id))
         guard !movers.isEmpty,
               !movers.contains(where: { $0.liveKey != nil || $0.groupID.map(live.contains) == true }) else { return nil }
@@ -212,7 +212,7 @@ extension Browser {
         var anchor: (index: Int, after: Bool)?
         switch place {
         case .folder(let target):
-            guard tabGroups.contains(where: { $0.id == target.group && !$0.live }) else { return }
+            guard !movers.contains(where: \.shy), tabGroups.contains(where: { $0.id == target.group && !$0.live }) else { return }
             guard let member = target.member else {
                 for tab in movers { move(tab, toGroup: target.group) }
                 return

@@ -2283,7 +2283,7 @@ extension SidePageView {
         guard let carry else { return }
         let tab = carry.tab
         _ = destination(tab, at: point)
-        guard carry.block == .loose, dropOn == nil else {
+        guard carry.block == .loose, !tab.shy, dropOn == nil else {
             hold.over(nil) { [weak self] in self?.joining = $0 }
             return
         }
@@ -2366,7 +2366,7 @@ extension SidePageView {
         }
         var frames = dropFrames()
         if carried { frames[tab.id] = nil }
-        let groups = browser.tabGroups.filter { !$0.live || $0.id == tab.groupID && tab.liveKey != nil }
+        let groups = tab.shy ? [] : browser.tabGroups.filter { !$0.live || $0.id == tab.groupID && tab.liveKey != nil }
         let place = carried || browser.group(of: tab) != nil
             ? ListDrop.resolve(point, items: itemsNow, below: raisedNow.map(\.maxY).max() ?? -.greatestFiniteMagnitude,
                                frames: frames, groups: groups, excluding: tab.id,

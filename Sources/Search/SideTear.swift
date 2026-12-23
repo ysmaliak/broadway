@@ -8,7 +8,7 @@ extension SidePageView {
             return nil
         }
         let place = ListDrop.resolve(point, items: itemsNow, below: raisedNow.map(\.maxY).max() ?? -.greatestFiniteMagnitude,
-                                     frames: dropFrames(), groups: browser.tabGroups.filter { !$0.live },
+                                     frames: dropFrames(), groups: tab.shy ? [] : browser.tabGroups.filter { !$0.live },
                                      excluding: tab.id, band: 0)
         var target: GroupDropTarget?
         var loose: LoosePlace?

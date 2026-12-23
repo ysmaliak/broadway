@@ -360,7 +360,7 @@ extension Browser {
 
     private func placeInList(_ tab: Tab, before item: ListItem?, leaving: Bool) {
         let moving = split(for: tab).map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } } ?? [tab]
-        guard moving.allSatisfy({ $0.pin == nil && !$0.shy && !$0.bench }) else { return }
+        guard moving.allSatisfy({ $0.pin == nil && !$0.bench }) else { return }
         let ids = Set(moving.map(\.id))
         let anchor: Int? = switch item {
         case .tab(let id)?: tabs.firstIndex { $0.id == id }
