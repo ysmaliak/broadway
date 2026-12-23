@@ -284,6 +284,101 @@ final class TabTearOffTests {
         #expect(target.activeID == moved.id)
     }
 
+    private func pick(_ browser: Browser, _ tabs: [Tab]) {
+        browser.select(tabs[0])
+        for tab in tabs.dropFirst() { browser.extendTabSelection(to: tab, modifiers: .command) }
+    }
+
+    @Test func pickedTabsLetGoOverAnotherWindowsSidebarAllLandWhereTheLineShowed() async throws {
+        let source = makeBrowser(count: 5)
+        let target = makeBrowser(count: 3)
+        let from = makeWindow(source, x: -20_000)
+        let to = makeWindow(target, x: -19_000)
+        try await settle(from, source)
+        try await settle(to, target)
+        let moved = [source.tabs[1], source.tabs[3]]
+        let stays = source.tabs.filter { tab in !moved.contains { $0.id == tab.id } }.map(\.id)
+        let there = target.tabs.map(\.id)
+        pick(source, moved)
+        let over = screen(try row(target.tabs[1], in: to, at: 0.2), of: to)
+        let last = try await carry(from: try row(moved[0], in: from), through: [over], in: from)
+        #expect(TearOff.shared.target === target)
+        #expect(TearOff.shared.place == .loose(LoosePlace(before: .tab(there[1]))))
+        try await send(.leftMouseUp, at: last, in: from)
+        try await waitUntil("the tabs did not arrive") { target.tabs.count == 5 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(target.tabs.map(\.id) == [there[0], moved[0].id, moved[1].id, there[1], there[2]])
+        #expect(source.tabs.map(\.id) == stays)
+        #expect(!TearOff.shared.ghost.up)
+    }
+
+    @Test func pickedTabsLetGoOverNothingShareOneNewWindow() async throws {
+        let source = makeBrowser(count: 5)
+        let window = makeWindow(source, x: -20_000)
+        try await settle(window, source)
+        let moved = [source.tabs[0], source.tabs[2], source.tabs[3]]
+        pick(source, moved)
+        let away = screen(NSPoint(x: window.frame.width + 200, y: 250), of: window)
+        let last = try await carry(from: try row(moved[1], in: window), through: [away], in: window)
+        #expect(TearOff.shared.out && TearOff.shared.ghost.up)
+        try await hideApp()
+        try await send(.leftMouseUp, at: last, in: window)
+        try await waitUntil("no window took the tabs") { strangers.contains { $0.tabs.contains { $0.id == moved[0].id } } }
+        let made = try #require(strangers.first)
+        #expect(strangers.count == 1)
+        #expect(made.tabs.map(\.id) == moved.map(\.id))
+        #expect(source.tabs.count == 2)
+    }
+
+    @Test func everyTabOfAWindowPickedAndLetGoOverNothingStays() async throws {
+        let source = makeBrowser(count: 3)
+        let window = makeWindow(source, x: -20_000)
+        try await settle(window, source)
+        let order = source.tabs.map(\.id)
+        pick(source, source.tabs)
+        let away = screen(NSPoint(x: window.frame.width + 200, y: 250), of: window)
+        let last = try await carry(from: try row(source.tabs[1], in: window), through: [away], in: window)
+        try await send(.leftMouseUp, at: last, in: window)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(source.tabs.map(\.id) == order)
+        #expect(strangers.isEmpty)
+    }
+
+    @Test func aPickedDragCalledOffLeavesEveryTabWhereItWas() async throws {
+        let source = makeBrowser(count: 5)
+        let window = makeWindow(source, x: -20_000)
+        try await settle(window, source)
+        let order = source.tabs.map(\.id)
+        let moved = [source.tabs[1], source.tabs[3]]
+        pick(source, moved)
+        let page = try #require(window.contentView?.kitSubviews(of: SidePageView.self).first { $0.preview == nil })
+        let last = try await carry(from: try row(moved[0], in: window), through: [screen(try row(source.tabs[4], in: window), of: window)], in: window)
+        #expect(page.looseOn != nil)
+        page.cancelCarry()
+        #expect(page.looseOn == nil && page.carry == nil)
+        try await send(.leftMouseDragged, at: NSPoint(x: last.x, y: last.y + 6), in: window)
+        try await send(.leftMouseUp, at: last, in: window)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(source.tabs.map(\.id) == order)
+    }
+
+    @Test func aPrivateTabGoesIntoAnotherPrivateWindowWhereTheLineShowed() async throws {
+        let source = makeBrowser(count: 3, isPrivate: true)
+        let target = makeBrowser(count: 3, isPrivate: true)
+        let from = makeWindow(source, x: -20_000)
+        let to = makeWindow(target, x: -19_000)
+        try await settle(from, source)
+        try await settle(to, target)
+        let moved = source.tabs[1]
+        let there = target.tabs.map(\.id)
+        let over = screen(try row(target.tabs[2], in: to, at: 0.2), of: to)
+        let last = try await carry(from: try row(moved, in: from), through: [over], in: from)
+        #expect(TearOff.shared.place == .loose(LoosePlace(before: .tab(there[2]))))
+        try await send(.leftMouseUp, at: last, in: from)
+        try await waitUntil("the tab did not arrive") { target.tabs.contains { $0.id == moved.id } }
+        #expect(target.tabs.map(\.id) == [there[0], there[1], moved.id, there[2]])
+    }
+
     @Test func aRowInALiveFolderNeverComesAwayEvenWithoutItsKey() async throws {
         let browser = makeBrowser(count: 3)
         let folder = folded(browser, [browser.tabs[0]])

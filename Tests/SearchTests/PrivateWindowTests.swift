@@ -92,6 +92,17 @@ struct PrivateWindowTests {
         return (browser, browser.tabs)
     }
 
+    @Test func itMakesNoFolderAndOffersNone() {
+        let browser = quiet()
+        defer { browser.closeAll() }
+
+        #expect(browser.newFolder() == nil)
+        #expect(browser.tabGroups.isEmpty)
+        let offered = (PlusMenu.menu(for: browser).items + PlusMenu.column(for: browser).items).map(\.title)
+        #expect(!offered.contains { $0.hasPrefix("New Folder") })
+        #expect(offered.contains("New Tab"))
+    }
+
     @Test func itsTabsMoveUpAndDownInTheColumn() {
         let (browser, t) = quiet(count: 4)
         defer { browser.closeAll() }
@@ -127,10 +138,11 @@ struct PrivateWindowTests {
         #expect(browser.split(for: t[2]) != nil)
     }
 
-    @Test func itsTabsStayOutOfFolders() throws {
+    @Test func itsTabsStayOutOfFolders() {
         let (browser, t) = quiet(count: 3)
         defer { browser.closeAll() }
-        let folder = try #require(browser.newFolder(named: "Garden", editing: false))
+        let folder = UUID()
+        browser.tabGroups.append(TabGroup(id: folder, name: "Garden", collapsed: false))
         let before = browser.tabs.map(\.id)
 
         browser.moveBlock([t[1], t[2]], to: .folder(GroupDropTarget(group: folder)))

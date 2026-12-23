@@ -1933,16 +1933,21 @@ final class Browser: NSObject {
     /// `group`. The page stays as it is.
     @discardableResult
     func unpinDropped(_ tab: Tab, at slot: Int, group: UUID? = nil) -> Bool {
+        if let group, tabGroups.contains(where: { $0.id == group }) {
+            return unpinDropped(tab, onto: .folder(GroupDropTarget(group: group)))
+        }
+        let peers = tabs(in: nil).filter(standsInRow)
+        let before = peers.dropFirst(max(0, slot)).first
+        return unpinDropped(tab, onto: .loose(LoosePlace(before: before.map { .tab($0.id) })))
+    }
+
+    @discardableResult
+    func unpinDropped(_ tab: Tab, onto place: ListDrop) -> Bool {
         let mark = beginStep("Unpin Tab")
         defer { endStep(mark) }
         guard tab.pin != nil, tabs.contains(where: { $0.id == tab.id }) else { return false }
         if let pair = shownPinnedSplit(of: tab) { unpinSplit(pair) } else { unpin(tab) }
-        if let group, tabGroups.contains(where: { $0.id == group }) {
-            move(tab, toGroup: group)
-        } else {
-            let peers = tabs(in: nil).filter(standsInRow)
-            move(tab, within: nil, to: min(max(0, slot), peers.count - 1))
-        }
+        placeTorn(tab, place)
         writeSession(now: true)
         return true
     }
@@ -3529,6 +3534,8 @@ extension Browser {
 
     func pair(_ dragged: Tab, with target: Tab, onLeft: Bool) {
         guard canSplit(dragged, with: target) else { return }
+        let mark = beginStep("Split Tabs")
+        defer { endStep(mark) }
         if floating == dragged.id || floating == target.id { land() }
         let dragged = splittable(dragged)
         let target = splittable(target)
@@ -3560,6 +3567,8 @@ extension Browser {
         guard canSplit(source, with: target) else { return }
         guard split(for: target) != nil else { return select(source) }
         if pinnedSplit(of: target) != nil { return pair(source, with: target, onLeft: false) }
+        let mark = beginStep("Replace Page")
+        defer { endStep(mark) }
         if floating == source.id || floating == target.id { land() }
         let source = splittable(source)
         detachSplit(source)

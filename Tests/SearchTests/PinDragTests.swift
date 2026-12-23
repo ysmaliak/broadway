@@ -45,19 +45,6 @@ final class PinDragTests {
         #expect(PinDrop.zone(CGPoint(x: 400, y: 10), width: 212, gridBottom: 34) == .none, "over the page: not the column")
     }
 
-    @Test func rowSlots() {
-        let rows: [CGFloat] = [28, 28, 28]
-        #expect(PinDrop.rowSlot(y: 5, heights: rows, gap: 2, ghost: nil) == 0)
-        #expect(PinDrop.rowSlot(y: 20, heights: rows, gap: 2, ghost: nil) == 1)
-        #expect(PinDrop.rowSlot(y: 200, heights: rows, gap: 2, ghost: nil) == 3)
-        // A line open at 1: anywhere on it keeps it, and the rows after it
-        // are where they now are.
-        #expect(PinDrop.rowSlot(y: 31, heights: rows, gap: 2, ghost: (1, 28)) == 1)
-        #expect(PinDrop.rowSlot(y: 57, heights: rows, gap: 2, ghost: (1, 28)) == 1)
-        #expect(PinDrop.rowSlot(y: 70, heights: rows, gap: 2, ghost: (1, 28)) == 1, "upper half of the row now under it")
-        #expect(PinDrop.rowSlot(y: 80, heights: rows, gap: 2, ghost: (1, 28)) == 2)
-    }
-
     @Test func gridSlots() {
         let cells = (0..<3).map { CGRect(x: CGFloat($0) * 70, y: 0, width: 66, height: 34) }
         #expect(PinDrop.gridSlot(CGPoint(x: 10, y: 17), cells: cells) == 0)
@@ -388,7 +375,128 @@ final class PinDragTests {
         #expect(browser.group(of: t[0]) == folder)
     }
 
+    // MARK: - where the line stands
+
+    @Test func aPinCarriedBetweenATabAndAFolderLandsBetweenThem() async throws {
+        let browser = makeBrowser(count: 6)
+        let t = browser.tabs
+        let folder = browser.addTabGroup(containing: t[3], pinned: false)
+        browser.editingGroupID = nil
+        browser.pin(t[0])
+        browser.select(t[5])
+        let window = makeWindow(browser)
+        try await settle(in: window)
+        #expect(browser.listItems(browser.displayedTabs) == [.tab(t[1].id), .tab(t[2].id), .folder(folder), .tab(t[4].id), .tab(t[5].id)])
+        let pin = try square(t[0], in: window)
+        let above = try #require(Bench.rowFrames[t[2].id])
+
+        let last = try await carry(from: point(x: pin.midX, y: pin.midY, in: window), through: [
+            point(x: 70, y: above.midY - 40, in: window),
+            point(x: 70, y: above.maxY - 4, in: window),
+        ], in: window)
+        let line = try #require(SidePageView.benchDrop["line"] as? [Double])
+        let row = try #require(Bench.rowFrames[t[2].id])
+        #expect(line[1] >= Double(row.maxY) - 1 && line[1] < Double(row.maxY) + 10, "the line is under the tab, over the folder")
+        try await send(.leftMouseUp, at: last, in: window)
+        try await waitUntil("the pin stayed pinned") { t[0].pin == nil }
+        try await settle(in: window)
+
+        #expect(browser.listItems(browser.displayedTabs)
+            == [.tab(t[1].id), .tab(t[2].id), .tab(t[0].id), .folder(folder), .tab(t[4].id), .tab(t[5].id)])
+    }
+
+    @Test func aPinCarriedIntoANestedFolderJoinsTheInnerOneWhereItWasLetGo() async throws {
+        let browser = makeBrowser(count: 7)
+        let t = browser.tabs
+        let outer = browser.addTabGroup(containing: t[1], pinned: false)
+        let inner = browser.addTabGroup(containing: t[2], inside: outer)
+        browser.move(t[3], toGroup: GroupDropTarget(group: inner, member: t[2].id, after: true))
+        browser.editingGroupID = nil
+        browser.pin(t[0])
+        browser.select(t[6])
+        let window = makeWindow(browser)
+        try await settle(in: window)
+        let pin = try square(t[0], in: window)
+        let member = try #require(Bench.rowFrames[t[3].id])
+
+        try await drag(from: point(x: pin.midX, y: pin.midY, in: window), through: [
+            point(x: 90, y: member.midY - 40, in: window),
+            point(x: 90, y: member.minY + 5, in: window),
+        ], in: window, until: { t[0].pin == nil })
+
+        #expect(browser.group(of: t[0]) == inner)
+        #expect(browser.tabs(in: inner).map(\.id) == [t[2].id, t[0].id, t[3].id])
+    }
+
+    @Test func aTabHeldAtTheFootOfALongListScrollsItAndLandsPastWhatWasInSight() async throws {
+        let browser = makeBrowser(count: 40)
+        let t = browser.tabs
+        browser.select(t[0])
+        let window = makeWindow(browser)
+        try await settle(in: window)
+        let page = try #require(livePage(in: window))
+        let clip = page.listScroll.contentView
+        let start = try #require(Bench.rowFrames[t[1].id])
+        let foot = page.convert(page.listScroll.frame, to: nil).minY + page.heldRoomNow + 6
+
+        let last = try await carry(from: point(x: 70, y: start.midY, in: window), through: [NSPoint(x: 70, y: foot)], in: window)
+        try await waitUntil("the list did not scroll") { clip.bounds.minY > 500 }
+        let place = try #require(page.looseOn)
+        guard case .tab(let next)? = place.before else { return #expect(Bool(false), "a tab under the line") }
+        #expect(try #require(t.firstIndex { $0.id == next }) > 15)
+        try await send(.leftMouseUp, at: last, in: window)
+        try await settle(in: window)
+        let rest = clip.bounds.minY
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(abs(clip.bounds.minY - rest) < 1, "let go, it stops")
+        let order = browser.tabs.map(\.id)
+        let at = try #require(order.firstIndex(of: t[1].id))
+        #expect(at > 15)
+        #expect(order.filter { $0 != t[1].id } == t.map(\.id).filter { $0 != t[1].id }, "nothing else moved")
+        #expect(abs(at - 1 - (t.firstIndex { $0.id == next } ?? 0) + 2) <= 2, "by the line")
+    }
+
+    @Test func aPinDragCalledOffPutsThePinsBack() async throws {
+        let browser = makeBrowser(count: 6)
+        let t = browser.tabs
+        for tab in t.prefix(3) { browser.pin(tab) }
+        browser.select(t[5])
+        let window = makeWindow(browser)
+        try await settle(in: window)
+        let from = try square(t[0], in: window)
+        let to = try square(t[2], in: window)
+        let page = try #require(livePage(in: window))
+
+        let last = try await carry(from: point(x: from.midX, y: from.midY, in: window),
+                                   through: [point(x: to.midX, y: to.midY, in: window)], in: window)
+        #expect(browser.squarePins.map(\.id) == [t[1], t[2], t[0]].map(\.id))
+        page.cancelCarry()
+        try await send(.leftMouseDragged, at: NSPoint(x: last.x + 2, y: last.y), in: window)
+        try await send(.leftMouseUp, at: last, in: window)
+        try await settle(in: window)
+
+        #expect(browser.squarePins.map(\.id) == [t[0], t[1], t[2]].map(\.id))
+        #expect(page.carry == nil)
+    }
+
+    @Test func theEdgeScrollIsFastestAtTheEdgeAndStillInTheMiddle() {
+        #expect(EdgeScroll.speed(300, top: 100, bottom: 500) == 0)
+        #expect(EdgeScroll.speed(100, top: 100, bottom: 500) == -EdgeScroll.fastest)
+        #expect(EdgeScroll.speed(520, top: 100, bottom: 500) == EdgeScroll.fastest)
+        let near = EdgeScroll.speed(500 - EdgeScroll.zone + 4, top: 100, bottom: 500)
+        #expect(near > 0 && near < 100)
+        #expect(EdgeScroll.speed(10, top: 0, bottom: 0) == 0)
+    }
+
     // MARK: - helpers
+
+    private func square(_ tab: Search.Tab, in window: NSWindow) throws -> NSRect {
+        let page = try #require(livePage(in: window))
+        let view = try #require(subviews(of: PinSquareView.self, in: page).first { $0.tab?.id == tab.id })
+        let frame = view.convert(view.bounds, to: nil)
+        return NSRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
+    }
 
     private func livePage(in window: NSWindow) -> SidePageView? {
         guard let root = window.contentView else { return nil }

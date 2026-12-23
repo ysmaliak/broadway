@@ -244,6 +244,7 @@ extension Browser {
 
     @discardableResult
     func newFolder(inside parent: UUID? = nil, named name: String? = nil, editing: Bool = true, pinned: Bool = false) -> UUID? {
+        guard !isPrivate else { return nil }
         let mark = beginStep("New Folder")
         defer { endStep(mark) }
         guard FolderTree.canAddChild(to: parent, groups: tabGroups) else {
@@ -341,6 +342,19 @@ extension Browser {
         tabGroups = groups
         if row.elementsEqual(tabs, by: { $0.id == $1.id }) { arrangeGroupedTabs() } else { setRow(row) }
         writeSession(now: true)
+    }
+
+    func landing(_ item: ListItem?, carrying: Set<UUID> = []) -> ListItem? {
+        let items = listItems(displayedTabs).filter { item in if case .tab(let id) = item { !carrying.contains(id) } else { true } }
+        func empty(_ item: ListItem) -> Bool {
+            guard case .folder(let id) = item else { return false }
+            return folderTabs(id).isEmpty
+        }
+        let top = items.prefix { item in empty(item) && FolderTree.leads(item.id, in: tabGroups) }.count
+        let end = items.count - items.reversed().prefix { item in empty(item) && !FolderTree.leads(item.id, in: tabGroups) }.count
+        let at = item.flatMap { items.firstIndex(of: $0) } ?? items.count
+        let place = min(max(at, top), max(top, end))
+        return items.indices.contains(place) ? items[place] : nil
     }
 
     func moveOut(_ tab: Tab, before item: ListItem?) {
@@ -452,7 +466,7 @@ enum PlusMenu {
         let menu = NSMenu()
         let prefs = browser.prefs
         menu.addItem(item("New Tab") { browser.launch() }.symbol(MenuSymbol.newTab))
-        menu.addItem(item("New Folder") { browser.newFolder() }.symbol(MenuSymbol.newFolder))
+        if !browser.isPrivate { menu.addItem(item("New Folder") { browser.newFolder() }.symbol(MenuSymbol.newFolder)) }
         menu.addItem(.separator())
         menu.addItem(item(browser.folded ? "Show Sidebar" : "Hide Sidebar") { browser.toggleFold() }.symbol(MenuSymbol.sidebar))
         menu.addItem(item(prefs.sidePosition == .right ? "Sidebar on Left" : "Sidebar on Right") {
@@ -470,8 +484,10 @@ enum PlusMenu {
             newTab.keyEquivalentModifierMask = key.mask
         }
         menu.addItem(newTab)
-        menu.addItem(item("New Folder") { browser.newFolder() }.symbol(MenuSymbol.newFolder))
-        menu.addItem(item("New Folder from Search…") { browser.askForFolderFromSearch() }.symbol(MenuSymbol.folderFromSearch))
+        if !browser.isPrivate {
+            menu.addItem(item("New Folder") { browser.newFolder() }.symbol(MenuSymbol.newFolder))
+            menu.addItem(item("New Folder from Search…") { browser.askForFolderFromSearch() }.symbol(MenuSymbol.folderFromSearch))
+        }
         if browser.prefs.liveFolders {
             let live = NSMenuItem(title: "New Live Folder", action: nil, keyEquivalent: "")
             live.submenu = LiveMenu.menu(for: browser)

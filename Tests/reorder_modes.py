@@ -96,6 +96,48 @@ def run(mode, private):
             row = order()
             check(f"{label}: held on a row it still moves", row[4], row[1], 0.45, row[1], hold=1.0)
             t.ok(f"{label}: and no folder is made", not grid()["headings"])
+    long_list(mode, where, grid, mouse)
+
+
+def long_list(mode, where, grid, mouse):
+    """A row held at the foot of a list longer than the window, then at its head."""
+    for n in range(45):
+        sv.sp("open", url=f"{sv.BASE}/long-{n}", foreground=False, **where)
+    ids = [short(x["id"]) for x in sv.sp("state", **where)["tabs"]]
+    sv.sp("select", id=ids[0], **where)
+    time.sleep(1.2)
+    carried = ids[1]
+
+    def now(): return [short(x["id"]) for x in sv.sp("state", **where)["tabs"]]
+    def place(id): return next((r["frame"] for r in grid()["rows"] if r["id"] == id), None)
+
+    top, foot = grid()["room"]
+    seen = [r["id"] for r in grid()["rows"] if top <= r["frame"][1] < foot]
+    head = place(ids[0])[1] + 4
+    for label, y, far in (("foot partway", foot - 20, lambda at: at >= len(seen)), ("head", head, lambda at: at <= 3),
+                          ("foot", foot - 4, lambda at: at >= len(ids) - 3), ("head again", head, lambda at: at <= 3)):
+        a = place(carried)
+        x, y0 = a[0] + a[2] * 0.42, min(a[1] + a[3] / 2, foot - 4)
+        way = 1 if y > y0 else -1
+        mouse([[x, y0], [x, y0 + 4 * way], [x, y0 + 7 * way]], hold=True)
+        mouse([[x, y0 + (y - y0) * i / 10] for i in range(1, 11)], resume=True, hold=True)
+        began, last = time.time(), None
+        while time.time() - began < (2.5 if label == "foot partway" else 10):
+            time.sleep(0.4)
+            now_at = grid()["scrolled"]
+            if now_at == last:
+                break
+            last = now_at
+        took = time.time() - began
+        mouse([[x, y]], resume=True)
+        time.sleep(0.4)
+        row = now()
+        at = row.index(carried)
+        t.ok(f"{mode}: held at the {label} of a long list, it scrolls on to land out of what was in sight", far(at), (at, len(seen)))
+        t.ok(f"{mode}: {label}: it gets there in good time ({took:.1f} s, {last:.0f} points)", took < 6, took)
+        t.ok(f"{mode}: {label}: every other tab kept its place", [i for i in row if i != carried] == [i for i in ids if i != carried])
+        shown = place(carried)
+        t.ok(f"{mode}: {label}: and it is in sight where it landed", shown is not None and top - 1 <= shown[1] < foot, shown)
 
 
 only = sys.argv[1] if len(sys.argv) > 1 else ""

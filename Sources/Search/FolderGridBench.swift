@@ -53,6 +53,7 @@ enum FolderGridBench {
             return
         }
         content.layoutSubtreeIfNeeded()
+        let room = content.kitSubviews(of: SidePageView.self).first { $0.preview == nil && !$0.isHiddenOrHasHiddenAncestor }?.dragRoom
         func placed(_ view: NSView) -> [Double] {
             let rect = view.convert(view.bounds, to: content)
             let top = content.isFlipped ? rect.minY : content.bounds.height - rect.maxY
@@ -98,7 +99,8 @@ enum FolderGridBench {
                           "items": content.kitSubviews(of: SplitTabItemView.self).count, "panes": content.kitSubviews(of: PaneLayersView.self).count,
                           "rows": content.kitSubviews(of: TabRowView.self).count, "windows": NSApp.windows.count,
                           "morphs": content.kitSubviews(of: PinMorphView.self).count]
-        answer(["headings": headings, "rows": rows, "splits": splits, "blocks": SidePageView.benchBlocks, "drop": SidePageView.benchDrop,
+        answer(["headings": headings, "rows": rows, "splits": splits, "scrolled": room.map { Double($0.scroll.contentView.bounds.minY) } ?? 0,
+                "room": room.map { [Double(content.bounds.height - $0.seen.maxY), Double(content.bounds.height - $0.seen.minY)] } ?? [], "blocks": SidePageView.benchBlocks, "drop": SidePageView.benchDrop,
                 "undo": ["level": undo?.groupingLevel ?? -1, "name": undo?.undoActionName ?? "", "can": undo?.canUndo ?? false],
                 "edges": ["top": ColumnEdges.seen["top"] ?? 0, "bottom": ColumnEdges.seen["bottom"] ?? 0],
                 "items": browser.listItems(browser.displayedTabs).map { item -> String in

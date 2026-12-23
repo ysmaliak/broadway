@@ -473,6 +473,14 @@ final class StackedColumnView: NSView {
     @objc private func scrolled() {
         placeHeads(animated: false)
         livePage?.noteBench()
+        livePage?.slidUnderHand()
+    }
+
+    var dragRoom: EdgeScroll.Room {
+        let top = StackedHeaderView.height
+        let held = livePage.flatMap { page in page.heldFloored ? page.heldFrame.map { convert($0, from: page).minY - Metrics.sideGap } : nil }
+        let seen = NSRect(x: 0, y: top, width: bounds.width, height: max(0, min(viewport, held ?? viewport) - top))
+        return EdgeScroll.Room(scroll: scroll, seen: convert(seen, to: nil))
     }
 
     private func scrollTo(_ y: CGFloat, animated: Bool) {
@@ -662,6 +670,7 @@ final class StackedSectionView {
                 guard let column, let made else { return }
                 column.reveal(made.convert(rect, to: column.documentView))
             }
+            made.onDragRoom = { [weak column] in column?.dragRoom }
         }
         body.addSubview(made, positioned: .below, relativeTo: nil)
         return made

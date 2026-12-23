@@ -274,7 +274,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private let strip = ColumnDragStrip()
     private let pinsView = SideDocumentView()
     private let raisedDivider = KitPlate(fill: KitTone(base: Palette.NS.sideRule, kind: .stronger(0.8)))
-    private let listScroll = SideScrollView()
+    let listScroll = SideScrollView()
     private let listClip = SideListClipView()
     private let listMask = CALayer()
     private let listDocument = SideDocumentView()
@@ -326,6 +326,10 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     }
     var onHeight: ((CGFloat) -> Void)?
     var onReveal: ((NSRect) -> Void)?
+    var onDragRoom: (() -> EdgeScroll.Room?)?
+    let edge = EdgeScroll()
+    var handAt: NSPoint?
+    var escapeWatch: Any?
     var outside: ((Tab, CGPoint?, Bool) -> Bool)?
     private(set) var naturalHeight: CGFloat = 0
     private var animateNext = false
@@ -342,7 +346,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     private var settle: KitCurve = Motion.kitSettle
     private var lastActive: UUID?
     fileprivate var givenBack = 0
-    fileprivate var carry: SideCarry?
+    var carry: SideCarry?
     fileprivate var pending: (view: NSView, at: NSPoint)?
     fileprivate var laid: [UUID: SideLaid] = [:]
     fileprivate var laidBefore: [UUID: SideLaid] = [:]
@@ -377,7 +381,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     fileprivate var listTopNow: CGFloat = 0
     fileprivate let landingGround = KitPlate()
     fileprivate let folderLine = KitPlate(radius: 1)
-    fileprivate var looseOrder: [UUID] = []
     var dropOn: GroupDropTarget? { didSet { if dropOn != oldValue { showDrop(); relightCards(animated: false) } } }
     var looseOn: LoosePlace? { didSet { if looseOn != oldValue { showDrop() } } }
     fileprivate var joining: UUID? { didSet { if joining != oldValue { showJoin(); showDrop() } } }
@@ -396,7 +399,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
     var hand = SideHand()
     var gridRect: NSRect?
     var gapRect: NSRect?
-    var looseTop: CGFloat?
     var rowsRect: NSRect = .zero
     var flights = 0
     var frozen: (row: CGRect, tile: CGRect)?
@@ -678,6 +680,7 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
 
     @objc private func scrolled() {
         fill(nearNow)
+        defer { if arrangingScene == nil { slidUnderHand() } }
         guard preview == nil else { return edges() }
         widen()
         guard rested, browser.spaceNext == nil, !browser.makingSpace else { clipList(); return edges() }
@@ -1122,7 +1125,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             if case .tab(let id) = item { runs[id] ?? RowRun.apart } else { RowRun.apart }
         }
         let ghostRow: Int? = nil
-        looseTop = items.isEmpty && ghostRow == nil ? nil : listDocument.convert(NSPoint(x: 0, y: at + flow.lead(.row)), to: self).y
         func gap() {
             lead(.row)
             gapRect = listDocument.convert(NSRect(x: Self.inset, y: at, width: inner, height: rowHeight), to: self)
@@ -1163,7 +1165,6 @@ final class SidePageView: NSView, HoverColumnSpace, TabRowHost {
             }
         }
         if let ghostRow, ghostRow >= loose.count { gap() }
-        looseOrder = loose.map(\.id)
         let rowsEnd = at
         heldLead = flow.last == nil ? Self.gap : flow.lead(.row)
         noteBlocks(blocks)
@@ -1943,6 +1944,7 @@ struct SideCarry {
     var leftHome = false
     var room: CGFloat?
     var many: [Tab] = []
+    var scroll: CGFloat = 0
 }
 
 extension SidePageView {
@@ -1960,7 +1962,7 @@ extension SidePageView {
             guard let pending, pending.view === row, hypot(point.x - pending.at.x, point.y - pending.at.y) >= 5,
                   let tab = Self.tab(of: row), let laid = laid[tab.id] else { return }
             carry = SideCarry(tab: tab, view: row, block: laid.block, from: laid.index, count: laid.count, down: pending.at,
-                              startY: laidY(tab.id))
+                              startY: laidY(tab.id), scroll: listScroll.contentView.bounds.minY)
             switch laid.block {
             case .loose, .folder:
                 let chosen = row is TabRowView ? browser.menuTabs(for: tab) : []
@@ -1968,6 +1970,7 @@ extension SidePageView {
             case .pins, .task: break
             }
             browser.beginGesture()
+            watchEscape()
             switch laid.block {
             case .loose, .folder: pickUp(tab, row: row, at: pending.at)
             case .pins, .task: lift(row, on: true)
@@ -1976,12 +1979,14 @@ extension SidePageView {
         guard var carry else { return }
         carry.travel = CGSize(width: point.x - carry.down.x, height: point.y - carry.down.y)
         self.carry = carry
+        handAt = event.locationInWindow
+        defer { edge.follow(self) }
         let tab = carry.tab
-        if carry.many.count > 1 { return dragMany(tab, point) }
+        let several = carry.many.count > 1
         if carry.block != .pins, let window,
            TearOff.shared.drag(self, tab: tab, at: window.convertPoint(toScreen: event.locationInWindow), moved: Self.moved(event),
-                               whole: carryingPair) {
-            if browser.prefs.splitView, TabDrag.shared.update(browser: browser, tab: tab, translation: carry.travel, event: event),
+                               whole: carryingPair, many: carry.many) {
+            if !several, browser.prefs.splitView, TabDrag.shared.update(browser: browser, tab: tab, translation: carry.travel, event: event),
                TabDrag.shared.cancelledID == tab.id, lifted(tab) {
                 setAway(false)
                 _ = land(tab, nil)
@@ -1996,6 +2001,7 @@ extension SidePageView {
             setAway(true)
             return
         }
+        if several { return dragMany(tab, point) }
         setAway(false)
         follow()
         let tasked: Bool = if case .task = carry.block { true } else { false }
@@ -2042,6 +2048,7 @@ extension SidePageView {
         let tab = carry.tab
         defer { finishCarry() }
         if carry.many.count > 1 {
+            if carry.away, TearOff.shared.letGo(self, tab, many: carry.many) { return true }
             dropMany(carry, at: point)
             return true
         }
@@ -2097,7 +2104,7 @@ extension SidePageView {
         return 0
     }
 
-    fileprivate func follow() {
+    func follow() {
         if let carry, lifted(carry.tab) { return recheckEdges() }
         guard let carry, let view = carry.view, let laid = laid[carry.tab.id] else { return }
         var frame = laid.frame
@@ -2149,7 +2156,7 @@ extension SidePageView {
         }
     }
 
-    private func setAway(_ on: Bool) {
+    func setAway(_ on: Bool) {
         guard var carry, carry.away != on else { return }
         carry.away = on
         self.carry = carry
@@ -2174,7 +2181,7 @@ extension SidePageView {
 
     private var carryingPair: Bool { carry?.view is SplitSignView }
 
-    private func lifted(_ tab: Tab) -> Bool {
+    func lifted(_ tab: Tab) -> Bool {
         guard let carry, carry.tab.id == tab.id, morphCarried == tab.id else { return false }
         return carry.block != .pins
     }
@@ -2246,9 +2253,12 @@ extension SidePageView {
         finishCarry()
     }
 
-    private func finishCarry() {
+    func finishCarry() {
         TearOff.shared.end(self)
         guard let carry else { return }
+        edge.stop()
+        handAt = nil
+        dropEscape()
         dropOn = nil
         looseOn = nil
         joining = nil
@@ -2268,7 +2278,7 @@ extension SidePageView {
         aimShortcut()
     }
 
-    private func move(_ tab: Tab, _ block: SideBlock, to index: Int) {
+    func move(_ tab: Tab, _ block: SideBlock, to index: Int) {
         animateNext = true
         switch block {
         case .loose:
@@ -2279,7 +2289,7 @@ extension SidePageView {
         }
     }
 
-    private func dragRow(_ point: NSPoint) {
+    func dragRow(_ point: NSPoint) {
         guard let carry else { return }
         let tab = carry.tab
         _ = destination(tab, at: point)
@@ -2299,7 +2309,7 @@ extension SidePageView {
         return nil
     }
 
-    private func dragMany(_ tab: Tab, _ point: NSPoint) {
+    func dragMany(_ tab: Tab, _ point: NSPoint) {
         setAway(false)
         follow()
         hold.over(nil) { [weak self] in self?.joining = $0 }
@@ -2318,6 +2328,11 @@ extension SidePageView {
         } else if let loose {
             browser.moveBlock(carry.many, to: .loose(loose))
         }
+    }
+
+    func letGoOfPress() {
+        pending = nil
+        swallowRelease = true
     }
 
     private func dragPin(_ point: NSPoint) {
@@ -2376,7 +2391,7 @@ extension SidePageView {
         var loose: LoosePlace?
         switch place {
         case .folder(let inside)?: target = browser.liveDrop(inside, carrying: tab)
-        case .loose(let out)?: loose = carried || browser.group(of: tab) != nil ? out : nil
+        case .loose(let out)?: loose = carried || browser.group(of: tab) != nil ? landing(out) : nil
         case nil: break
         }
         if let many = carry?.many, many.count > 1 {
@@ -2424,7 +2439,8 @@ extension SidePageView {
                 return true
             }
         }
-        guard point != nil, abs(carry.travel.height) < stepHeight / 2, abs(carry.travel.width) >= 24 else { return false }
+        let slid = listScroll.contentView.bounds.minY - carry.scroll
+        guard point != nil, abs(carry.travel.height + slid) < stepHeight / 2, abs(carry.travel.width) >= 24 else { return false }
         return shifted(carry.tab, carry.travel.width)
     }
 
@@ -2434,26 +2450,19 @@ extension SidePageView {
         return browser.shiftLevel(tab, by: steps)
     }
 
-    fileprivate func showDrop() {
+    func showDrop() {
         defer {
             recheckEdges()
             noteDrop()
         }
-        let greys = ground.greys
         dropOutline.isHidden = true
         dropLine.isHidden = true
         let items = itemsNow
         guard joining == nil else { return }
         if let crossing, carry?.tab.id == crossing.tab {
             switch crossing.target {
-            case .loose(let at):
-                let order = looseOrder.filter { $0 != crossing.tab }
-                let before: Browser.ListItem? = order.indices.contains(at) ? .tab(order[at])
-                    : order.last.flatMap { last in
-                        items.firstIndex { $0.item == .tab(last) }.flatMap { items.indices.contains($0 + 1) ? items[$0 + 1].item : nil }
-                    } ?? (order.isEmpty ? items.first?.item : nil)
-                showLine(before: before, items: items)
-            case .group(let id): showOutline(id)
+            case .list(.loose(let place)): showLine(before: place.before, items: items)
+            case .list(.folder(let target)): showTarget(target)
             case .squares: break
             }
             return
@@ -2462,7 +2471,11 @@ extension SidePageView {
             showLine(before: looseOn.before, items: items)
             return
         }
-        guard let dropOn else { return }
+        if let dropOn { showTarget(dropOn) }
+    }
+
+    private func showTarget(_ dropOn: GroupDropTarget) {
+        let greys = ground.greys
         if let member = dropOn.member, let laid = laid[member], let parent = laid.parent {
             let rect = parent.convert(laid.frame, to: self)
             let y = dropOn.after ? rect.maxY + 3 - 1 : rect.minY - 3 - 1
@@ -2597,20 +2610,12 @@ extension SidePageView {
             return .squares(browser.pinSlot(tab, proposed: slot))
         case .loose:
             guard tab.pin != nil else { return nil }
-            for (id, rect) in cardFrames where rect.contains(point) {
-                guard let group = browser.tabGroups.first(where: { $0.id == id }), !group.live else { continue }
-                return .group(id)
-            }
-            let loose = looseOrder
-            guard !loose.isEmpty, let top = looseTop else { return .loose(0) }
-            let measured = loose.compactMap(itemFrame)
-            if measured.count == loose.count {
-                let held: (Int, CGRect)? = if case .loose(let at)? = crossing?.target, let gapRect { (at, gapRect) } else { nil }
-                return .loose(PinDrop.slot(y: point.y, rows: measured, ghost: held))
-            }
-            let ghost: (Int, CGFloat)? = nil
-            let heights = loose.map { _ in browser.prefs.sideRow }
-            return .loose(PinDrop.rowSlot(y: point.y - top, heights: heights, gap: Metrics.sideGap, ghost: ghost))
+            let items = itemsNow
+            let drop = ListDrop.resolve(point, items: items, below: raisedNow.map(\.maxY).max() ?? -.greatestFiniteMagnitude,
+                                        frames: dropFrames(), groups: browser.tabGroups.filter { !$0.live }, excluding: tab.id, band: 0)
+            if case .folder(let target)? = drop { return .list(.folder(target)) }
+            guard case .loose(let place)? = drop else { return .list(.loose(landing(LoosePlace(before: items.first?.item)))) }
+            return .list(.loose(landing(place)))
         }
     }
 
@@ -2714,8 +2719,7 @@ extension SidePageView {
             switch shown {
             case .squares where many.count > 1: browser.togglePin(many, like: tab)
             case .squares(let at): browser.pinDropped(tab, at: at)
-            case .loose(let at): browser.unpinDropped(tab, at: at)
-            case .group(let id): browser.unpinDropped(tab, at: 0, group: id)
+            case .list(let place): browser.unpinDropped(tab, onto: place)
             }
         }
         guard carried else {

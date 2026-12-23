@@ -66,10 +66,14 @@ final class TearOff {
         return halves.count == pair.tabs.count && halves.allSatisfy { mayLeave($0, in: browser) }
     }
 
-    func drag(_ page: SidePageView, tab: Tab, at point: NSPoint, moved: CGVector?, whole: Bool = false) -> Bool {
+    static func mayLeave(_ tab: Tab, in browser: Browser, whole: Bool, many: [Tab]) -> Bool {
+        many.count > 1 ? browser.wholePairs(many).allSatisfy { mayLeave($0, in: browser) } : mayLeave(tab, in: browser, whole: whole)
+    }
+
+    func drag(_ page: SidePageView, tab: Tab, at point: NSPoint, moved: CGVector?, whole: Bool = false, many: [Tab] = []) -> Bool {
         let browser = page.browser
         if tabID != tab.id || self.page !== page { begin(page, tab) }
-        guard !refused, Self.mayLeave(tab, in: browser, whole: whole), let window = browser.window else { return false }
+        guard !refused, Self.mayLeave(tab, in: browser, whole: whole, many: many), let window = browser.window else { return false }
         let delta = moved ?? last.map { CGVector(dx: point.x - $0.x, dy: point.y - $0.y) } ?? .zero
         let screen = window.screen.map { TearRules.Screen(frame: $0.frame, visible: $0.visibleFrame) }
         state = TearRules.step(state, from: last, point: point, moved: delta, window: window.frame, screen: screen)
@@ -78,7 +82,7 @@ final class TearOff {
         out = state.out
         if out {
             aim(browser, tab, at: point)
-            ghost.show(tab, in: browser, ground: page.ground, at: point)
+            ghost.show(tab, in: browser, ground: page.ground, at: point, count: many.count)
             watch()
         } else {
             unaim()
@@ -87,18 +91,24 @@ final class TearOff {
         return out
     }
 
-    func letGo(_ page: SidePageView, _ tab: Tab, whole: Bool = false) -> Bool {
+    func letGo(_ page: SidePageView, _ tab: Tab, whole: Bool = false, many: [Tab] = []) -> Bool {
         defer { end() }
         let browser = page.browser
-        guard out, !refused, self.page === page, Self.mayLeave(tab, in: browser, whole: whole),
+        guard out, !refused, self.page === page, Self.mayLeave(tab, in: browser, whole: whole, many: many),
               browser.tabs.contains(where: { $0.id == tab.id }) else { return false }
         let over = target
         let place = over == nil ? nil : self.place
         let point = self.point
-        let going = whole ? browser.split(for: tab)?.tabs.count ?? 1 : 1
+        let several = many.count > 1
+        let going = several ? browser.wholePairs(many).count : whole ? browser.split(for: tab)?.tabs.count ?? 1 : 1
         guard over != nil || browser.tabs.count > going else { return true }
         DispatchQueue.main.async { [weak browser, weak over] in
             guard let browser else { return }
+            if several {
+                browser.moveToWindow(many, over, at: point)
+                if let over, let place { over.moveBlock(many, to: place) }
+                return
+            }
             if whole { browser.moveToWindow(pairOf: tab, over, at: point) } else { browser.moveToWindow(tab, over, at: point) }
             if let over, let place, over.tabs.contains(where: { $0.id == tab.id }) { over.placeTorn(tab, place) }
         }
@@ -197,8 +207,9 @@ final class TearGhost {
     var shown: Bool { panel?.isVisible ?? false }
     var moving: [String] { ([plate.layer] + (plate.layer?.sublayers ?? [])).compactMap { $0?.animationKeys() }.flatMap { $0 } }
 
-    func show(_ tab: Tab, in browser: Browser, ground: RowGround, at point: NSPoint) {
+    func show(_ tab: Tab, in browser: Browser, ground: RowGround, at point: NSPoint, count: Int = 0) {
         let panel = self.panel ?? make()
+        plate.count = count
         if shownID != tab.id || !up {
             shownID = tab.id
             let cached = browser.tabSwitcher.preview(for: tab.id, address: tab.address)
@@ -273,6 +284,16 @@ final class TearGhostView: NSView {
     private let icon = CALayer()
     private let iconShape = CALayer()
     private let title = CATextLayer()
+    private let tally = CALayer()
+    private let number = CATextLayer()
+    var count = 0 {
+        didSet {
+            guard count != oldValue else { return }
+            tally.isHidden = count < 2
+            number.string = "\(count)"
+            needsLayout = true
+        }
+    }
     private(set) var size = NSSize(width: TearLook.width, height: TearLook.cardHeight)
     private var ground = NSColor.windowBackgroundColor
     private var ink = NSColor.labelColor
@@ -292,6 +313,12 @@ final class TearGhostView: NSView {
         clip.addSublayer(image)
         clip.addSublayer(icon)
         clip.addSublayer(title)
+        clip.addSublayer(tally)
+        tally.addSublayer(number)
+        tally.isHidden = true
+        number.alignmentMode = .center
+        number.fontSize = 11
+        number.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         image.contentsGravity = .resizeAspectFill
         icon.contentsGravity = .resizeAspect
         iconShape.contentsGravity = .resizeAspect
@@ -354,6 +381,9 @@ final class TearGhostView: NSView {
         clip.borderColor = edge
         clip.borderWidth = 1 / max(1, window?.backingScaleFactor ?? 2)
         title.foregroundColor = text
+        tally.backgroundColor = text
+        number.foregroundColor = fill
+        number.contentsScale = window?.backingScaleFactor ?? 2
         icon.backgroundColor = icon.mask == nil ? nil : text
         title.contentsScale = window?.backingScaleFactor ?? 2
         let shadow = TearLook.shadow
@@ -376,6 +406,10 @@ final class TearGhostView: NSView {
         let pad = TearLook.pad
         icon.frame = CGRect(x: pad, y: pad, width: TearLook.icon, height: TearLook.icon)
         iconShape.frame = icon.bounds
+        let wide = max(20, ceil(number.preferredFrameSize().width) + 12)
+        tally.frame = CGRect(x: card.width - wide - 8, y: 8, width: wide, height: 20)
+        tally.cornerRadius = 10
+        number.frame = CGRect(x: 0, y: 3, width: wide, height: 15)
         title.frame = CGRect(x: pad, y: pad + TearLook.icon + 8, width: card.width - 2 * pad, height: TearLook.titleSize + 4)
         let grab = CGPoint(x: room + TearLook.grab.width, y: room + TearLook.grab.height)
         for part in [shadowLayer, clip] {

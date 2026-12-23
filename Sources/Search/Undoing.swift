@@ -189,6 +189,11 @@ extension Browser {
     }
 
     private func restore(_ before: Arrangement, after: Arrangement) {
+        let made = after.splits.map { Set($0.tabs) }.filter { pair in !before.splits.contains { Set($0.tabs) == pair } }
+            .map { Set($0.map(resolved)) }
+        if splits.contains(where: { made.contains(Set($0.tabs)) }) {
+            replaceSplits(splits.filter { !made.contains(Set($0.tabs)) })
+        }
         restoreGroups(before.groups, after: after.groups)
         let present = Dictionary(tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for (old, was) in before.placings {

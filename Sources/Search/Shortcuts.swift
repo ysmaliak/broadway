@@ -415,6 +415,8 @@ struct Command: Identifiable {
             guard browser.active != nil, browser.active?.bench != true else { return false }
         case "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.swapSplit", "tabs.separateSplit":
             guard browser.activeSplit != nil else { return false }
+        case "tabs.newFolder":
+            guard !browser.isPrivate else { return false }
         case "tabs.pickAll":
             guard !browser.pickableTabs.isEmpty else { return false }
         case "tabs.moveUp", "tabs.moveDown":

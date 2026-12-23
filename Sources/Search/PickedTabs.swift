@@ -128,11 +128,11 @@ extension Browser {
         moveToWindow(pairOf: tab, target)
     }
 
-    func moveToWindow(_ chosen: [Tab], _ target: Browser?) {
+    func moveToWindow(_ chosen: [Tab], _ target: Browser?, at point: NSPoint? = nil) {
         let movers = wholePairs(chosen).filter { $0.pin == nil && !$0.bench }
         guard let first = movers.first else { return }
-        if let pair = split(for: first), movers.allSatisfy({ pair.contains($0.id) }) { return moveToWindow(pairOf: first, target) }
-        guard movers.count > 1 else { return moveToWindow(first, target) }
+        if let pair = split(for: first), movers.allSatisfy({ pair.contains($0.id) }) { return moveToWindow(pairOf: first, target, at: point) }
+        guard movers.count > 1 else { return moveToWindow(first, target, at: point) }
         guard target?.isPopup != true, (target?.isPrivate ?? isPrivate) == isPrivate, target !== self,
               target != nil || tabs.count > movers.count || movers.contains(where: { !$0.isBlank })
         else { return }
@@ -160,8 +160,9 @@ extension Browser {
             }
             last = unit.last
         }
+        handQuestions(of: movers, to: destination)
         if target == nil {
-            Browsers.open(destination, frame: nil)
+            Browsers.open(destination, frame: point.map { TearOff.newWindow(at: $0, leaving: window) })
         } else {
             destination.window?.makeKeyAndOrderFront(nil)
         }

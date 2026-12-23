@@ -14,10 +14,8 @@ enum PinDrop {
     enum Target: Equatable {
         /// Among the squares, at this place.
         case squares(Int)
-        /// Among the tabs in no group.
-        case loose(Int)
-        /// Into a group, over its heading.
-        case group(UUID)
+        /// In the list, where any tab let go there would land.
+        case list(ListDrop)
     }
 
     /// The tab being carried and where it would land: what the column
@@ -48,32 +46,6 @@ enum PinDrop {
     static func gridSlot(_ point: CGPoint, cells: [CGRect]) -> Int {
         func distance(_ cell: CGRect) -> CGFloat { hypot(cell.midX - point.x, cell.midY - point.y) }
         return cells.indices.min { distance(cells[$0]) < distance(cells[$1]) } ?? 0
-    }
-
-    /// The place among rows of `heights` (top to bottom, `gap` between) a
-    /// point `y` down from the first is over: before the first row whose
-    /// middle it is above. `ghost`: the line already opened, at its place
-    /// and of its height — the hand anywhere on it keeps it, and the rows
-    /// after it are measured where they now are, below it.
-    static func rowSlot(y: CGFloat, heights: [CGFloat], gap: CGFloat, ghost: (at: Int, height: CGFloat)?) -> Int {
-        var top: CGFloat = 0
-        for (index, height) in heights.enumerated() {
-            if let ghost, ghost.at == index {
-                if y < top + ghost.height { return index }
-                top += ghost.height + gap
-            }
-            if y < top + height / 2 { return index }
-            top += height + gap
-        }
-        return heights.count
-    }
-
-    static func slot(y: CGFloat, rows: [CGRect], ghost: (at: Int, rect: CGRect)?) -> Int {
-        for (index, row) in rows.enumerated() {
-            if let ghost, ghost.at == index, y < ghost.rect.maxY { return index }
-            if y < row.midY { return index }
-        }
-        return rows.count
     }
 }
 

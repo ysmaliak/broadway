@@ -14,7 +14,7 @@ extension SidePageView {
         var loose: LoosePlace?
         switch place {
         case .folder(let inside)?: target = browser.liveDrop(inside, carrying: tab)
-        case .loose(let out)?: loose = out
+        case .loose(let out)?: loose = landing(out)
         case nil: break
         }
         if dropOn != target { dropOn = target }

@@ -109,22 +109,6 @@ final class FolderAirTests {
         #expect(beforeRow == second.maxY + air / 2)
     }
 
-    @Test func aPinDroppedAmongTabsUsesWhereTheRowsAre() {
-        let rows = [CGRect(x: 0, y: 0, width: 200, height: 32), CGRect(x: 0, y: 132, width: 200, height: 32)]
-        let ghost = (at: 1, rect: CGRect(x: 0, y: 132, width: 200, height: 32))
-        let shifted = [rows[0], rows[1].offsetBy(dx: 0, dy: 34)]
-
-        let overFirst = PinDrop.slot(y: 10, rows: rows, ghost: nil)
-        let inTheMargin = PinDrop.slot(y: 100, rows: rows, ghost: nil)
-        let belowAll = PinDrop.slot(y: 160, rows: rows, ghost: nil)
-        let onGhost = PinDrop.slot(y: 150, rows: shifted, ghost: ghost)
-
-        #expect(overFirst == 0)
-        #expect(inTheMargin == 1)
-        #expect(belowAll == 2)
-        #expect(onGhost == 1)
-    }
-
     @Test func theColumnLaysFoldersOutWithCollapsedMargins() async throws {
         let browser = makeBrowser(count: 7)
         let tabs = browser.tabs

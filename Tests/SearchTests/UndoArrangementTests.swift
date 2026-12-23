@@ -53,6 +53,48 @@ struct UndoArrangementTests {
         }
     }
 
+    @Test func aSplitMadeByADragIsUndoneToTwoRows() throws {
+        try withBrowser { browser, tabs, undo in
+            let split = browser.prefs.splitView
+            browser.prefs.splitView = true
+            defer { browser.prefs.splitView = split }
+            browser.select(tabs[0])
+
+            act(undo) {
+                browser.beginGesture()
+                browser.pair(tabs[3], with: tabs[0], onLeft: false)
+                browser.endGesture()
+            }
+
+            #expect(undo.undoMenuItemTitle == "Undo Split Tabs")
+            #expect(browser.split(for: tabs[0])?.tabs == [tabs[0].id, tabs[3].id])
+
+            undo.undo()
+
+            #expect(browser.splits.isEmpty)
+            #expect(ids(browser) == tabs.map(\.id))
+            #expect(browser.activeID == tabs[0].id)
+        }
+    }
+
+    @Test func aPageDroppedOnHalfOfASplitIsUndoneToTheOldPair() throws {
+        try withBrowser { browser, tabs, undo in
+            let split = browser.prefs.splitView
+            browser.prefs.splitView = true
+            defer { browser.prefs.splitView = split }
+            browser.quietly { browser.pair(tabs[1], with: tabs[0], onLeft: false) }
+
+            act(undo) { browser.replacePage(tabs[1], with: tabs[3]) }
+
+            #expect(browser.split(for: tabs[0])?.tabs == [tabs[0].id, tabs[3].id])
+
+            undo.undo()
+
+            #expect(browser.splits.map(\.tabs) == [[tabs[0].id, tabs[1].id]])
+            #expect(ids(browser) == tabs.map(\.id))
+        }
+    }
+
     @Test func movingAFolderIsUndoneToItsPlace() throws {
         try withBrowser { browser, tabs, undo in
             let folder = browser.quietly { browser.addTabGroup(containing: tabs[2], pinned: false) }
