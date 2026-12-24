@@ -108,7 +108,7 @@ final class NewTabPageView: KitFlippedView {
         let width = min(widest, max(260, size.width - KitPlatePage.side * 2))
         let fieldTop = max(24, (size.height * 0.42 - fieldHeight / 2).rounded())
         return Layout(fieldWidth: width, fieldTop: fieldTop,
-                      room: max(0, size.height - fieldTop - fieldHeight - gap - 24))
+                      room: max(0, size.height - fieldTop - fieldHeight - gap))
     }
 
     let browser: Browser

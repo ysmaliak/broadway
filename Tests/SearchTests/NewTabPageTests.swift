@@ -299,6 +299,36 @@ final class NewTabPageTests {
         }
     }
 
+    @Test func longResultsReachTheBottomAndRevealTheLastRowAfterResizing() throws {
+        browser.prefs.newTabStyle = .page
+        browser.newTab()
+        let tab = try #require(browser.active)
+        let page = NewTabPageView(browser: browser, tab: tab, corner: 10)
+        let window = placed(page, NSSize(width: 1000, height: 900))
+        defer { window.close() }
+
+        browser.offers = (1...24).map { index in
+            Suggestion(key: "result\(index).example", title: "Result \(index)", url: URL(string: "https://result\(index).example/")!, kind: .visited)
+        }
+        page.needsLayout = true
+        window.layoutIfNeeded()
+        let list = try #require(page.kitSubviews(of: FieldListView.self).first)
+        let scroll = try #require(list.kitSubviews(of: NSScrollView.self).first)
+        let document = try #require(scroll.documentView)
+        #expect(scroll.convert(scroll.bounds, to: page).maxY == page.bounds.maxY)
+
+        window.setContentSize(NSSize(width: 720, height: 520))
+        window.layoutIfNeeded()
+        #expect(scroll.convert(scroll.bounds, to: page).maxY == page.bounds.maxY)
+        #expect(document.bounds.height > scroll.bounds.height)
+
+        browser.picked = browser.offers.count - 1
+        window.layoutIfNeeded()
+
+        #expect(scroll.documentVisibleRect.maxY == document.bounds.maxY)
+        #expect(scroll.documentVisibleRect.minY <= document.bounds.maxY - NewTabPageView.rowHeight)
+    }
+
     @Test func thePageDrawsNoMarkAboveTheField() throws {
         browser.prefs.newTabStyle = .page
         browser.newTab()
