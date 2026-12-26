@@ -12,10 +12,14 @@ final class FloatSpeedView: FloatPiece {
 
     override func arrange() {
         let words = FloatRate.label(chrome.rate)
-        key.label?.text = words
+        if let label = key.label {
+            let changed = label.text != words
+            label.roll(words, for: ObjectIdentifier(chrome))
+            if changed { label.superview?.needsLayout = true }
+        }
         key.setAccessibilityValue(words)
         key.enabled = chrome.controllable
-        center(key, in: bounds, size: NSSize(width: 54, height: FloatLayout.circle))
+        key.frame = bounds
     }
 }
 

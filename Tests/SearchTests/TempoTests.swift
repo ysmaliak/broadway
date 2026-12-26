@@ -46,7 +46,7 @@ struct TempoSpeedTests {
         #expect(faster)
         #expect(!tooFast)
         #expect(rate.value == 1.1)
-        #expect(FloatRate.label(rate.value) == "1.1×")
+        #expect(FloatRate.label(rate.value) == "1.10×")
         #expect(Isolate.rate(1.1).contains("video.playbackRate = 1.1;"))
         #expect(Isolate.rate(3.5) == "null")
     }

@@ -56,7 +56,7 @@ struct FloatRateTests {
         #expect(up == 1.25)
         #expect(down == 1)
         #expect(rate.value == 1)
-        #expect(FloatRate.label(rate.value) == "1.0×")
+        #expect(FloatRate.label(rate.value) == "1.00×")
     }
 
     @Test func missingVideoClearsPendingPickAndUnsupportedChoiceIsIgnored() {

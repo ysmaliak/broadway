@@ -69,7 +69,7 @@ struct FloatRate: Equatable {
     }
 
     static func label(_ rate: Double) -> String {
-        "\(normalized(rate).formatted(.number.precision(.fractionLength(1...2))))×"
+        "\(normalized(rate).formatted(.number.precision(.fractionLength(2))))×"
     }
 }
 

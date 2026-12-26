@@ -52,6 +52,40 @@ final class LabelRollTests {
         return from.y - to.y
     }
 
+    @Test func floatingSpeedKeepsItsDigitsCentredAndRollsInRateOrder() throws {
+        let chrome = FloatChrome()
+        chrome.shown = true
+        chrome.controllable = true
+        let speed = FloatSpeedView(chrome: chrome, action: {})
+        speed.frame = FloatLayout.speed(in: NSRect(x: 0, y: 0, width: 260, height: 150))
+        let window = FloatKeyBench.host(speed)
+        defer { window.contentView = nil }
+        let word = try #require(speed.key.label)
+        let frame = word.frame
+        #expect(pieces(word).isEmpty)
+        #expect(word.font == NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold))
+
+        for rate in [1.25, 1.5, 1.75, 2, 0.5, 0.75, 1, 1.1, 3, 2.9] {
+            let previous = chrome.rate
+            chrome.rate = rate
+            FloatKeyBench.settle(speed)
+
+            #expect(word.text == FloatRate.label(rate))
+            #expect(speed.key.accessibilityValue() as? String == word.text)
+            #expect(word.frame == frame)
+            #expect(word.pixelWidth <= word.bounds.width)
+            #expect(abs(word.frame.midX - speed.bounds.midX) <= 0.5)
+            let travel = try #require(coming(word).first.flatMap(rise))
+            #expect(rate > previous ? travel > 0 : travel < 0)
+        }
+
+        Store.settings.set(true, forKey: "motion.testReduced")
+        chrome.rate = 1.25
+        FloatKeyBench.settle(speed)
+        #expect(word.text == "1.25×")
+        #expect(pieces(word).isEmpty)
+    }
+
     @Test func aGrowingNumberBringsItsNewDigitsUpFromBelow() {
         #expect(tick("9m ago", "10m ago") == .roll(down: true))
         #expect(tick("10", "100") == .roll(down: true))
