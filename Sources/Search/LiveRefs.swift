@@ -222,7 +222,9 @@ enum LiveRefs {
             if again.contains(LiveIdentity.of(item.key)) {
                 hard.append(index)
             } else if let known = known[at(item.key)] {
-                if current(known, for: item, at: now), !due(known, at: now) {
+                let changed = known.headed == true && (known.state == .open || known.state == .draft)
+                    && known.state != LiveFolders.shows(item)
+                if !changed, current(known, for: item, at: now), !due(known, at: now) {
                     held[index] = Held(branch: known.branch, signs: known.signs, read: known.read, kept: false)
                 } else {
                     hard.append(index)

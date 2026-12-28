@@ -1091,7 +1091,7 @@ final class MergedTurnTests {
         browser.select(page)
         settle(column)
         let turned = try #require(row(11, in: column))
-        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .draft)
+        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .open)
 
         browser.livePullState(page, at: try #require(URL(string: key(11))), said: .merged)
         settle(column)
@@ -1106,8 +1106,8 @@ final class MergedTurnTests {
         CATransaction.flush()
 
         let after = try #require(row(11, in: column))
-        #expect(order(made) == ["1", "12", "11"])
-        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .draft)
+        #expect(order(made) == ["1", "11", "12"])
+        #expect(PullGroups.groups(browser.tabs(in: made.id))[page.id] == .open)
         #expect(after === turned)
         #expect(after.mergedForm == .full)
         #expect(after.plays == 1)

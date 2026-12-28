@@ -43,19 +43,14 @@ struct LiveStay: Equatable {
 @MainActor
 enum PullGroups {
     static func arranged(_ items: [LiveItem]) -> [LiveItem] {
-        let blocks = LiveOrder.blocks(items)
-        return PullGroup.allCases.flatMap { group in
-            blocks.filter { $0.first.map(PullGroup.of) == group }.flatMap { $0 }
-        }
+        PullGroup.allCases.flatMap { group in items.filter { PullGroup.of($0) == group } }
     }
 
     static func groups(_ tabs: [Tab]) -> [Tab.ID: PullGroup] {
-        let runs = LiveStackRuns.tops(tabs.map(\.liveItem))
         var out: [Tab.ID: PullGroup] = [:]
         var last = PullGroup.open
-        for (index, tab) in tabs.enumerated() {
-            let lead = runs[index].map { tabs[$0] } ?? tab
-            let group = held(tab) ?? held(lead) ?? (lead.liveItem ?? tab.liveItem).map(PullGroup.of) ?? last
+        for tab in tabs {
+            let group = held(tab) ?? tab.liveItem.map(PullGroup.of) ?? last
             out[tab.id] = group
             last = group
         }

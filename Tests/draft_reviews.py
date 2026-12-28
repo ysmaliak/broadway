@@ -51,7 +51,7 @@ PR = {
     4: dict(title="Move settings to the sidebar", draft=True, review=True, assigned=True),
     11: dict(title="Rail - Add the model", created=True, stack=1),
     12: dict(title="Rail - Keep rails in the store", draft=True, review=True, stack=2),
-    13: dict(title="Rail - Show the rail", created=True, stack=3),
+    13: dict(title="Rail - Show the rail", draft=True, created=True, stack=3),
 }
 ASKED = []
 OPEN = '<svg aria-label="Open pull request" class="octicon octicon-git-pull-request fgColor-open" width="16" height="16"></svg>'
@@ -78,7 +78,7 @@ def list_page(search):
     numbers = matching(search)
     rows = "".join(
         f'<li class="listItem"><h3><a href="{url(n)}" data-testid="listitem-title-link"><span>{PR[n]["title"]}</span></a></h3>'
-        f'<div><div class="leadingElement">{DRAFT if PR[n].get("draft") else OPEN}</div><span>#{n}</span>'
+        f'<div><div class="leadingElement">{DRAFT if n == 11 or PR[n].get("draft") else OPEN}</div><span>#{n}</span>'
         f'<a data-testid="author-filter-link" href="/acme/rocket/pulls?q=author%3Aocto-sam">octo-sam</a></div></li>' for n in numbers)
     if not numbers:
         rows = "</ul><h3>No results matched your search.</h3><ul>"
@@ -198,6 +198,12 @@ def lists_folder():
     t.ok("switch off: every pull request shows", sorted(found) == [1, 2, 3, 4, 11, 12, 13], sorted(found))
     t.ok("switch off: the stack counts three", [found[n]["byline"].split(" ")[1] if " " in found[n]["byline"] else "" for n in (13, 12, 11)]
          == ["3/3", "2/3", "1/3"], {n: found[n]["byline"] for n in (11, 12, 13)})
+
+    # Search still says draft for #11, whose own header says open.
+    prs = folder("PRs")
+    states = {int(tab["key"].rsplit("/", 1)[1]): state for tab, state in zip(prs["tabs"], prs["groups"]["states"])}
+    t.ok("each stacked PR follows its own state even when the list is stale",
+         [states.get(n) for n in (13, 12, 11)] == ["draft", "review", "open"] and not found[11]["draft"], states)
 
     items = menu("PRs")
     titles = [i["title"] for i in items]

@@ -2384,12 +2384,13 @@ final class Browser: NSObject {
     /// return to it, as Search's own window lands.
     @ObservationIgnored private(set) var pictured: Tab.ID?
 
-    @ObservationIgnored private var leftAs: (tab: Tab.ID, picture: NSImage)?
-    @ObservationIgnored private var floatPicture: CGRect?
+    @ObservationIgnored private var lifting = Set<Tab.ID>()
+    private typealias FloatHome = (tab: Tab.ID, picture: NSImage, box: CGRect?)
+    @ObservationIgnored private var leftAs: FloatHome?
     @ObservationIgnored private var floatFrame: WKFrameInfo?
 
     /// The tab covered now, and with what, until its page has settled.
-    @ObservationIgnored private var landed: (tab: Tab.ID, picture: NSImage)?
+    @ObservationIgnored private var landed: FloatHome?
     private let landing = Settling()
 
     let snippetField = SnippetField()
@@ -2690,12 +2691,11 @@ extension Browser {
             self.land()
             if let came {
                 if let space = self.space(holding: came.id) { self.enter(space) }
-                if let tab = self.tabs.first(where: { $0.id == came.id }) { self.select(tab) }
+                if let tab = self.tabs.first(where: { $0.id == came.id }) { self.select(tab, floatPrevious: false) }
             }
             // Never a test run's: a probe started hidden stays off every screen.
             guard !Store.testing else { return }
-            NSApp.activate(ignoringOtherApps: true)
-            NSApp.windows.first { $0.contentView != nil }?.makeKeyAndOrderFront(nil)
+            Browsers.show(self)
         }
         floater.onSkip = { [weak self] seconds in
             guard let self, let tab = self.floatingTab
@@ -5163,9 +5163,14 @@ extension Browser {
         Self.stackTops(drawnTabs(in: group), in: group)
     }
 
+    static func stackRuns(_ tabs: [Tab], in group: TabGroup) -> [Int?] {
+        let sections = groupsByStatus(group) ? PullGroups.groups(tabs) : nil
+        return LiveStackRuns.tops(tabs.map(\.liveItem)) { sections?[tabs[$0].id] == sections?[tabs[$1].id] }
+    }
+
     static func stackTops(_ drawn: [Tab], in group: TabGroup) -> [Tab.ID: Bool] {
         guard group.live else { return [:] }
-        let runs = LiveStackRuns.tops(drawn.map(\.liveItem))
+        let runs = stackRuns(drawn, in: group)
         let folded = foldedRuns(drawn, runs: runs, in: group)
         var out: [Tab.ID: Bool] = [:]
         for (index, top) in runs.enumerated() where top == index { out[drawn[index].id] = folded.contains(index) }
@@ -5188,14 +5193,14 @@ extension Browser {
 
     static func stacksOpened(_ drawn: [Tab], in group: TabGroup, for id: Tab.ID) -> [String]? {
         guard group.live, !group.foldedStacks.isEmpty else { return nil }
-        let runs = LiveStackRuns.tops(drawn.map(\.liveItem))
+        let runs = stackRuns(drawn, in: group)
         guard let at = drawn.firstIndex(where: { $0.id == id }), let top = runs[at], top != at,
               foldedRuns(drawn, runs: runs, in: group).contains(top) else { return nil }
         return toggledStacks(drawn, in: group, top: drawn[top].id)
     }
 
     static func toggledStacks(_ drawn: [Tab], in group: TabGroup, top: Tab.ID) -> [String]? {
-        let runs = LiveStackRuns.tops(drawn.map(\.liveItem))
+        let runs = stackRuns(drawn, in: group)
         guard let start = drawn.firstIndex(where: { $0.id == top }), runs[start] == start else { return nil }
         let members = Set(drawn.indices.filter { runs[$0] == start }.compactMap { drawn[$0].liveItem?.key })
         let present = Set(drawn.compactMap(\.liveItem?.key))
@@ -5215,7 +5220,7 @@ extension Browser {
 
     static func unfoldedStacks(_ tabs: [Tab], in group: TabGroup, front: Tab.ID?) -> [Tab] {
         guard group.live, !group.foldedStacks.isEmpty else { return tabs }
-        let runs = LiveStackRuns.tops(tabs.map(\.liveItem))
+        let runs = stackRuns(tabs, in: group)
         let folded = foldedRuns(tabs, runs: runs, in: group)
         guard !folded.isEmpty else { return tabs }
         return tabs.indices.filter { index in
@@ -6243,7 +6248,7 @@ extension Browser {
             guard let stage = stages(in: root).filter({ !$0.isHiddenOrHasHiddenAncestor && $0.bounds.width > 0 })
                 .max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return nil }
             let box = window.convertToScreen(stage.convert(stage.bounds, to: nil))
-            guard let part = floatPicture, part.width > 0, part.height > 0 else { return box }
+            guard let part = leftAs?.box, part.width > 0, part.height > 0 else { return box }
             return NSRect(
                 x: box.minX + part.minX * box.width,
                 y: box.maxY - part.maxY * box.height,
@@ -6443,8 +6448,10 @@ extension Browser {
         // second (YouTube, 1412×728 points: 480 ms; 110 ms at one pixel a
         // point). The video's frame is cut from it at about the little
         // window's size anyway, and the tab's picture is up for a moment.
-        let shape = tab.web.bounds.size
-        let fine = tab.web.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        guard lifting.insert(tab.id).inserted else { return }
+        let web = tab.web
+        let shape = web.bounds.size
+        let fine = web.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let most = (1_200_000 * shape.width / max(shape.height, 1)).squareRoot()
         let picture = WKSnapshotConfiguration()
         picture.afterScreenUpdates = false
@@ -6453,14 +6460,25 @@ extension Browser {
         var found: (answer: Any?, frame: WKFrameInfo?)?
         // Going to another tab, the stage holds on to this page, unseen,
         // until it is in the little window or has nothing to float.
-        let stage = tab.web.superview as? StageView
-        stage?.keep(tab.web)
+        let stage = web.superview as? StageView
+        stage?.keep(web)
         func both() {
             guard let shot, let found else { return }
+            lifting.remove(tab.id)
+            defer { stage?.letGo(web) }
+            // The tab, its visibility and the shared panel may all change
+            // while WebKit takes the snapshot and looks through frames.
+            guard !shut, tab.built === web, (tabs + parkedTabs).contains(where: { $0 === tab }),
+                  !floater.showing, !CallFloat.shared.showing, web.fullscreenState == .notInFullscreen,
+                  !quietly || outOfSight || !visibleTabIDs.contains(tab.id) else {
+                if (found.answer as? [String: Any])?["floating"] as? Bool == true, !tab.floating {
+                    restoreVideo(web, frame: found.frame)
+                }
+                return
+            }
             lifted(tab, shot: shot, found: found.answer, frame: found.frame, quietly: quietly, otherwise: otherwise)
-            stage?.letGo(tab.web)
         }
-        tab.web.takeSnapshot(with: picture) { image, _ in
+        web.takeSnapshot(with: picture) { image, _ in
             MainActor.assumeIsolated {
                 shot = .some(image)
                 both()
@@ -6541,17 +6559,17 @@ extension Browser {
         endWait()
         // Out again before it had settled in its tab: the page isn't as it
         // was left yet, and the picture from the first time still is.
-        var left = shot
-        if landed?.tab == tab.id {
-            left = landed?.picture
+        if let landed, landed.tab == tab.id {
+            leftAs = landed
             landing.end()
+        } else {
+            let box = (found["picture"] as? [NSNumber] ?? []).map(\.doubleValue)
+            let page = (found["page"] as? [NSNumber] ?? []).map(\.doubleValue)
+            let part = box.count == 4 && page.count == 2 && page[0] > 0 && page[1] > 0
+                ? CGRect(x: box[0] / page[0], y: box[1] / page[1], width: box[2] / page[0], height: box[3] / page[1])
+                : nil
+            leftAs = shot.map { (tab.id, $0, part) }
         }
-        leftAs = left.map { (tab.id, $0) }
-        let box = (found["picture"] as? [NSNumber] ?? []).map(\.doubleValue)
-        let page = (found["page"] as? [NSNumber] ?? []).map(\.doubleValue)
-        floatPicture = box.count == 4 && page.count == 2 && page[0] > 0 && page[1] > 0
-            ? CGRect(x: box[0] / page[0], y: box[1] / page[1], width: box[2] / page[0], height: box[3] / page[1])
-            : nil
         floating = tab.id
         floatFrame = frame
         tab.floating = true
@@ -6594,13 +6612,18 @@ extension Browser {
             return nil
         }
         let box = window.convertToScreen(place.convert(place.bounds, to: nil))
-        guard let part = floatPicture, part.width > 0, part.height > 0 else { return box }
+        guard let part = landed?.box, part.width > 0, part.height > 0 else { return box }
         return NSRect(
             x: box.minX + part.minX * box.width,
             y: box.maxY - part.maxY * box.height,
             width: part.width * box.width,
             height: part.height * box.height
         ).intersection(box)
+    }
+
+    private func restoreVideo(_ web: WKWebView, frame: WKFrameInfo?) {
+        web.evaluateInSearch(Isolate.off)
+        if let frame { web.evaluateJavaScript(Isolate.off, in: frame, in: Web.world) { _ in } }
     }
 
     /// Back into its tab. The stage takes the page again on its next layout,
@@ -6639,11 +6662,11 @@ extension Browser {
             landed = left
         }
         tab.floating = false
-        tab.web.evaluateInSearch(Isolate.off)
-        if let frame = floatFrame { tab.web.evaluateJavaScript(Isolate.off, in: frame, in: Web.world) { _ in } }
+        let frame = floatFrame
+        restoreVideo(tab.web, frame: frame)
         floatFrame = nil
         guard landed != nil else { return }
-        landing.watch(tab.web, within: 1.5) { [weak self, weak tab] in
+        landing.watch(tab.web, frame: frame, within: 1.5) { [weak self, weak tab] in
             guard let self, let landed = self.landed else { return }
             self.landed = nil
             tab?.uncover(landed.picture)

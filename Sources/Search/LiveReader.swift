@@ -106,7 +106,7 @@ enum LiveLabels {
         if closed { return PullState.closed }
         if text.contains("merge conflict") || text.contains("conflicting") { return PullState.conflict }
         if text.contains("changes requested") { return PullState.changes }
-        if draft || text.contains("draft") { return PullState.draft }
+        if draft || text.split(whereSeparator: \.isWhitespace).contains("draft") { return PullState.draft }
         if text.contains("approved") { return PullState.approved }
         return nil
     }
@@ -281,6 +281,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         let known = LiveFolders.shared.explained(folder)
         let paged = folder.source.kind == .pullRequests || folder.source.kind == .repository
         let pages = paged ? await pageFetch(folder, asked: asked, store: store) : nil
+        let started = Date()
         let judging = folder.source.pullLists?.contains(.changed) == true
         let again = LiveFolders.shared.rereads
         let keep = LiveFolders.shared.keep(folder)
@@ -297,15 +298,28 @@ final class LiveReader: NSObject, WKNavigationDelegate {
             : await LiveRefs.filled(items, previous: folder.items, space: folder.space, host: pages.host, also: pages.also,
                                     again: again, keep: keep, fetch: pages.fetch)
         LiveFolders.shared.pagesRead()
+        let rows = branched.compactMap { item in
+            let current = confirmed(item, space: folder.space, since: started)
+            return folder.source.shownWithoutDraftReviews(current)
+        }
         switch answer {
         case .read(var read):
-            read.items = LiveStacks.arranged(branched)
+            read.items = LiveStacks.arranged(rows)
             return .read(read)
         case .items(_, let moved):
-            return .items(LiveStacks.arranged(branched), moved)
+            return .items(LiveStacks.arranged(rows), moved)
         default:
             return answer
         }
+    }
+
+    // A GitHub search result can lag the PR header. Only use a header read
+    // during this refresh. The embedded OPEN field includes drafts.
+    static func confirmed(_ item: LiveItem, space: UUID, since start: Date) -> LiveItem {
+        guard LiveRefs.open(item), let page = LiveRefs.known[LiveRefs.slot(item.key, space: space)],
+              page.headed == true, page.read >= start, page.read == item.pageRead,
+              let state = page.state, state == .open || state == .draft else { return item }
+        return LiveFolders.told(item, state)
     }
 
     struct PageFetch {

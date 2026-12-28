@@ -64,6 +64,28 @@ struct FloatShapeTests {
         #expect(nowhere == 1360)
     }
 
+    @Test func aTemporaryScreenLimitDoesNotShrinkTheReturningVideo() {
+        let area = NSRect(x: 0, y: 0, width: 1440, height: 800)
+        let wide = NSRect(x: 616, y: 24, width: 800, height: 450)
+        let tall = Float.shaped(wide, to: NSSize(width: 9, height: 16), in: area)
+        let back = Float.shaped(tall, to: wide.size, in: area, preferredArea: wide.width * wide.height)
+
+        #expect(tall.height <= area.height * 0.85)
+        #expect(abs(back.width - wide.width) < 0.01)
+        #expect(abs(back.height - wide.height) < 0.01)
+        #expect(back.maxX == wide.maxX)
+    }
+
+    @Test func aPinchFitsBothAxesOfTheCurrentScreen() {
+        let area = NSRect(x: -1600, y: 200, width: 1600, height: 800)
+        for shape in [NSSize(width: 9, height: 16), NSSize(width: 21, height: 9), NSSize(width: 1, height: 1)] {
+            let limit = Float.largest(for: shape, in: area)
+            #expect(limit.width <= area.width * 0.85 + 0.001)
+            #expect(limit.height <= area.height * 0.85 + 0.001)
+            #expect(abs(limit.width / limit.height - shape.width / shape.height) < 0.001)
+        }
+    }
+
     @Test func anExtremeShapeIsHeldToAWindowThatStillMakesSense() {
         let wide = Float.usable(NSSize(width: 10000, height: 100))
         let tall = Float.usable(NSSize(width: 100, height: 10000))

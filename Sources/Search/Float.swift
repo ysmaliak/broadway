@@ -40,6 +40,8 @@ final class Float {
     var home: (() -> NSRect?)?
 
     private var ticker: Timer?
+    private var poll = 0
+    private var lastReply = 0
     private var arriving: FloatTween?
     private var leaving: Leaving = .home
     private var picture: CGImage?
@@ -146,7 +148,9 @@ final class Float {
         panel.isMovableByWindowBackground = true
         panel.acceptsMouseMovedEvents = true
         panel.aspectRatio = wanted
+        panel.maxSize = Float.largest(for: wanted, in: Float.benchAway == nil ? area : nil)
         self.shape = wanted
+        lastFit = nil
         // Kept once a move or a resize is over, not on each step of one: at
         // the end of a resize by its edges, as it closes (see drop), and as
         // the app quits with it open, which closes nothing.
@@ -181,7 +185,10 @@ final class Float {
         // recogniser is consulted before the responder chain is. With it left
         // on, every pinch aimed at this window went into zooming the page
         // inside it instead of sizing the window. It comes back on landing.
-        (page as? WKWebView)?.allowsMagnification = false
+        if let web = page as? WKWebView {
+            allowedMagnification = web.allowsMagnification
+            web.allowsMagnification = false
+        }
 
         page.removeFromSuperview()
         page.frame = ground.bounds
@@ -218,9 +225,9 @@ final class Float {
             self?.leaving = .home
             self?.onReturn?()
         }
-        controls.onPlayPause = { [weak self] in
+        controls.onPlayPause = { [weak self, weak controls] in
             self?.onPlayPause? { playing in
-                self?.controls?.answered(playing)
+                controls?.answered(playing)
             }
         }
         controls.onSkip = { [weak self] seconds in self?.onSkip?(seconds) }
@@ -276,24 +283,40 @@ final class Float {
         guard let controls else { return }
         controls.returnDestination(onReturnLabel?() ?? "Back to Tab")
         let read = controls.rateRead()
+        poll += 1
+        let sent = poll
         onProgress? { [weak self, weak controls] state in
-            controls?.polled(state, read: read)
-            self?.fit(state.shape)
+            guard let self, let controls, self.controls === controls, sent > self.lastReply else { return }
+            self.lastReply = sent
+            controls.polled(state, read: read)
+            self.fit(state.shape)
         }
     }
 
+    private var allowedMagnification = false
     private var shape: NSSize?
+    private var lastFit: (size: NSSize, area: CGFloat)?
 
     private func fit(_ wanted: NSSize?) {
         guard let wanted = Float.usable(wanted), let panel, let shape, !panel.inLiveResize,
-              controls?.docked == nil, arriving?.moving != true,
-              abs(wanted.width * shape.height / (wanted.height * shape.width) - 1) > 0.01
-        else { return }
-        self.shape = wanted
-        panel.aspectRatio = wanted
-        panel.minSize = Float.least(for: wanted)
+              controls?.docked == nil, arriving?.moving != true else { return }
         let area = Float.benchAway == nil ? (panel.screen ?? NSScreen.main)?.visibleFrame : nil
-        panel.setFrame(Float.shaped(panel.frame, to: wanted, in: area), display: true)
+        let changed = abs(wanted.width * shape.height / (wanted.height * shape.width) - 1) > 0.01
+        let next = changed ? wanted : shape
+        let limit = Float.largest(for: next, in: area)
+        guard changed || panel.maxSize != limit else { return }
+        // Preserve the user's area across automatic fits. A portrait video
+        // may hit the screen height limit, then go back to landscape.
+        let frame = panel.frame
+        let preferred = lastFit.flatMap { $0.size == frame.size ? $0.area : nil } ?? frame.width * frame.height
+        let target = Float.shaped(frame, to: next, in: area, preferredArea: preferred)
+        self.shape = next
+        panel.minSize = .zero
+        panel.aspectRatio = next
+        panel.maxSize = limit
+        panel.minSize = Float.least(for: next)
+        panel.setFrame(target, display: true)
+        lastFit = (panel.frame.size, preferred)
     }
 
     nonisolated static func usable(_ shape: NSSize?) -> NSSize? {
@@ -311,12 +334,18 @@ final class Float {
         return ratio >= 1 ? NSSize(width: 260, height: 260 / ratio) : NSSize(width: 260 * ratio, height: 260)
     }
 
-    nonisolated static func shaped(_ frame: NSRect, to shape: NSSize, in area: NSRect?) -> NSRect {
+    nonisolated static func largest(for shape: NSSize, in area: NSRect?) -> NSSize {
+        let ratio = shape.width / shape.height
+        let width = max(least(for: shape).width, min(widest(in: area), (area?.height ?? 1600) * 0.85 * ratio))
+        return NSSize(width: width, height: width / ratio)
+    }
+
+    nonisolated static func shaped(_ frame: NSRect, to shape: NSSize, in area: NSRect?, preferredArea: CGFloat? = nil) -> NSRect {
         guard frame.width > 0, frame.height > 0, shape.width > 0, shape.height > 0 else { return frame }
         let ratio = shape.width / shape.height
         let least = least(for: shape)
-        var width = max((frame.width * frame.height * ratio).squareRoot(), least.width)
-        if let area { width = max(least.width, min(width, area.width, area.height * ratio)) }
+        var width = max(((preferredArea ?? frame.width * frame.height) * ratio).squareRoot(), least.width)
+        if let area { width = min(width, largest(for: shape, in: area).width) }
         let height = width / ratio
         guard let area else { return NSRect(x: frame.minX, y: frame.maxY - height, width: width, height: height) }
         let x = frame.midX >= area.midX ? frame.maxX - width : frame.minX
@@ -334,9 +363,9 @@ final class Float {
         let shot = WKSnapshotConfiguration()
         shot.afterScreenUpdates = false
         shot.snapshotWidth = NSNumber(value: Double(web.bounds.width))
-        web.takeSnapshot(with: shot) { [weak self] image, _ in
+        web.takeSnapshot(with: shot) { [weak self, weak panel] image, _ in
             MainActor.assumeIsolated {
-                guard let self, let image, self.page === web else { return }
+                guard let self, let image, self.page === web, self.panel === panel else { return }
                 self.picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 self.controls?.shade = self.picture.flatMap(FloatShade.init)
             }
@@ -383,7 +412,7 @@ final class Float {
             let home = leaving == .home ? self.home : nil
             FloatMotion.leave(from: panel.frame, picture: picture, shadow: panel.hasShadow) { home?() }
         }
-        (page as? WKWebView)?.allowsMagnification = true
+        (page as? WKWebView)?.allowsMagnification = allowedMagnification
         page?.removeFromSuperview()
         page = nil
         controls = nil
@@ -1180,8 +1209,11 @@ final class Float {
             guard let window, was.width > 0 else { return }
             // Keeps the shape: a video window that can be squashed is a video
             // window showing bars.
-            let wide = min(max(window.minSize.width, width), Float.widest(in: area))
-            let tall = wide * was.height / was.width
+            let shape = window.aspectRatio
+            guard shape.width > 0, shape.height > 0 else { return }
+            let screen = area
+            let wide = min(max(window.minSize.width, width), Float.largest(for: shape, in: screen).width)
+            let tall = wide * shape.height / shape.width
 
             let spot: NSPoint
             if let anchor {
@@ -1193,13 +1225,15 @@ final class Float {
             } else {
                 spot = NSPoint(x: was.minX, y: was.maxY - tall)
             }
+            var frame = NSRect(x: spot.x, y: spot.y, width: wide, height: tall)
+            if let screen {
+                frame.origin.x = min(max(spot.x, screen.minX), screen.maxX - wide)
+                frame.origin.y = min(max(spot.y, screen.minY), screen.maxY - tall)
+            }
             // Not display: true — asking for an immediate redraw on every step
             // is what makes a live resize stutter. The next frame is soon
             // enough.
-            window.setFrame(
-                NSRect(x: spot.x, y: spot.y, width: wide, height: tall),
-                display: false
-            )
+            window.setFrame(frame, display: false)
         }
 
         func perform(_ command: FloatCommand) -> Bool {
@@ -1429,7 +1463,7 @@ final class Settling {
     private var asking = false
     private var drawn = false
 
-    func watch(_ web: WKWebView, within limit: TimeInterval, then: @escaping () -> Void) {
+    func watch(_ web: WKWebView, frame: WKFrameInfo? = nil, within limit: TimeInterval, then: @escaping () -> Void) {
         stop()
         self.then = then
         let began = CACurrentMediaTime()
@@ -1445,20 +1479,25 @@ final class Settling {
                 }
                 guard !self.asking else { return }
                 self.asking = true
+                @MainActor func checked(_ settled: Bool) {
+                    guard self.clock === timer else { return }
+                    guard settled else {
+                        self.asking = false
+                        return
+                    }
+                    Settling.afterDrawing(web) {
+                        guard self.clock === timer else { return }
+                        self.drawn = true
+                        if Settling.picturesFit(web) { self.end() }
+                    }
+                }
                 web.evaluateInSearch(Isolate.settled) { answer in
                     MainActor.assumeIsolated {
                         guard self.clock === timer else { return }
-                        guard (answer as? Bool) == true else {
-                            self.asking = false
-                            return
-                        }
-                        // Laid out as it will stay, and drawn so by the page;
-                        // over once that frame is on screen too, video and
-                        // all. Nothing more is asked meanwhile.
-                        Settling.afterDrawing(web) {
-                            guard self.clock === timer else { return }
-                            self.drawn = true
-                            if Settling.picturesFit(web) { self.end() }
+                        guard (answer as? Bool) == true else { return checked(false) }
+                        guard let frame else { return checked(true) }
+                        web.evaluateJavaScript(Isolate.settled, in: frame, in: Web.world) { result in
+                            MainActor.assumeIsolated { checked((try? result.get()) as? Bool == true) }
                         }
                     }
                 }
@@ -1570,7 +1609,9 @@ enum Isolate {
           chat: !!document.querySelector('.right-column:not(.right-column--collapsed) [data-a-target="right-column__toggle-collapse-btn"]')
         };
       }
-      var size = window.__officeFloatHome.size;
+      // An iframe has to lay out at the panel's ratio. Scaling its old box
+      // would letterbox the video twice when the two shapes differ.
+      var size = best.tagName === 'VIDEO' ? window.__officeFloatHome.size : [0, 0];
       // And the picture in it, as `contain` fits it. Twitch's player, in its
       // Studio mode, gives the video the page's whole height and draws the
       // picture in the middle of it, between black bars: scaled whole, the
@@ -1621,7 +1662,7 @@ enum Isolate {
         // Players such as Netflix center the element with a translation.
         // With our top/left at zero, that moves it out of the floating window.
         'transform:none !important; translate:none !important; rotate:none !important; scale:none !important;',
-        'opacity:1 !important; object-fit:contain !important; z-index:2147483647 !important}',
+        'opacity:1 !important; object-fit:contain !important; object-position:center !important; z-index:2147483647 !important}',
         // Better, where WebKit can divide one length by another: the video
         // keeps the size it had in its tab, and is only scaled to the
         // window, its picture as large as it goes whole and in the middle,
@@ -1852,9 +1893,10 @@ enum Isolate {
       // second later. So: settled once the video is back where it was, at
       // the size it was, in a page of the size it was, looked at as each
       // frame is drawn. A window resized meanwhile has no such place to go
-      // back to, and settles once the video has kept still for 0.3 s.
+      // back to. Give debounced players a chance to lay out, then wait
+      // for both the viewport and the video to stop changing.
       function settle(video) {
-        var home = window.__officeFloatHome, began = Date.now(), last = null, still = 0;
+        var home = window.__officeFloatHome, began = Date.now(), resized = began, last = null, still = 0;
         function near(a, b) {
           for (var i = 0; i < 4; i++) if (Math.abs(a[i] - b[i]) > 2) return false;
           return true;
@@ -1868,9 +1910,11 @@ enum Isolate {
           if (innerWidth === home.wide && innerHeight === home.high) {
             if (near(box, home.box)) return done();
           } else {
-            still = last && near(box, last) ? still || Date.now() : 0;
-            last = box;
-            if (still && Date.now() - still >= 300) return done();
+            var now = Date.now();
+            if (!last || last.width !== innerWidth || last.height !== innerHeight) resized = now;
+            if (!last || !near(box, last.box)) still = now;
+            last = { width: innerWidth, height: innerHeight, box: box };
+            if (r.width && r.height && now - resized >= 550 && now - still >= 120) return done();
           }
           requestAnimationFrame(frame);
         })();

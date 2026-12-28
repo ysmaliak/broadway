@@ -89,6 +89,35 @@ final class FloatRateCallbackTests {
         #expect((float.bench("chrome", nil)["rate"] as? Double) == 2)
     }
 
+    @Test func aReplyFromTheLastVideoCannotReshapeANewPlayer() async throws {
+        let late = try await read(after: reads.count)
+        float.drop()
+        let page = NSView()
+        float.lift(page, shape: NSSize(width: 4, height: 3))
+        let panel = try #require(page.window)
+        let before = panel.frame
+
+        late(FloatMediaState(["shape": [9.0, 16.0]]))
+
+        #expect(panel.frame == before)
+        #expect(abs(panel.frame.width / panel.frame.height - 4.0 / 3) < 0.02)
+    }
+
+    @Test func aRotationAndAnOlderReplyKeepTheNewShapeAndArea() async throws {
+        let number = try #require(float.bench("chrome", nil)["window"] as? Int)
+        let panel = try #require(NSApp.window(withWindowNumber: number))
+        let older = try await read(after: reads.count)
+        let newer = try await read(after: reads.count)
+        let area = panel.frame.width * panel.frame.height
+        newer(FloatMediaState(["shape": [9.0, 16.0]]))
+        let tall = panel.frame
+        older(FloatMediaState(["shape": [16.0, 9.0]]))
+
+        #expect(abs(tall.width / tall.height - 9.0 / 16) < 0.01)
+        #expect(abs(tall.width * tall.height / area - 1) < 0.02)
+        #expect(panel.frame == tall)
+    }
+
     @Test func progressRepliesFollowDispatchOrder() async throws {
         let older = try await read(after: 1)
         let newer = try await read(after: reads.count)

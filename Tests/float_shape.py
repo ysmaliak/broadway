@@ -30,7 +30,7 @@ SHAPES = {"wide": (320, 180), "classic": (320, 240), "tall": (180, 320), "cinema
 PICTURE = """(function(){var v=document.querySelector('video'),b=v.getBoundingClientRect();
 var f=v.videoWidth&&v.videoHeight?Math.min(b.width/v.videoWidth,b.height/v.videoHeight):0;
 var w=f?v.videoWidth*f:b.width,h=f?v.videoHeight*f:b.height;
-return JSON.stringify({x:b.left+(b.width-w)/2,y:b.top+(b.height-h)/2,w:w,h:h,iw:innerWidth,ih:innerHeight,vw:v.videoWidth,vh:v.videoHeight,
+return JSON.stringify({box:[b.left,b.top,b.width,b.height],marked:v.hasAttribute("data-office-float"),x:b.left+(b.width-w)/2,y:b.top+(b.height-h)/2,w:w,h:h,iw:innerWidth,ih:innerHeight,vw:v.videoWidth,vh:v.videoHeight,
 floating:document.documentElement.classList.contains('office-floating')});})()"""
 
 AREA = 440 * 247
@@ -91,6 +91,7 @@ def main():
             tab = sv.sp("open", url=f"{base}/{name}.html")["resultID"]
             sv.cmd({"do": "select", "id": tab})
             wait_for("the video to play", lambda: json.loads(sv.cmd({"do": "eval", "id": tab, "js": PICTURE})["value"])["vw"] == width)
+            before = json.loads(sv.ev(tab, PICTURE))
             went = sv.cmd({"do": "floataway"})
             t.ok(f"{name}: the video floats", went.get("floating") is True, went)
             f = wait_for("the window to take the shape", shaped(tab, ratio))
@@ -105,11 +106,16 @@ def main():
                 t.ok("wide: the window follows a video that turns tall", f is not None, view(tab))
                 p = wait_for("the tall picture to fill the window", filled(tab))
                 t.ok("wide: the tall picture fills the window", p is not None, sv.cmd({"do": "eval", "id": tab, "js": PICTURE}).get("value"))
+                t.ok("rotation preserves the area", f and abs(f[0] * f[1] - AREA) < AREA * 0.02, f)
+                sv.ev(tab, "c.width=320;c.height=180;'ok'")
+                f = wait_for("the window to rotate back", shaped(tab, ratio))
+                t.ok("rotating back restores the original size", f and abs(f[0] - 440) <= 3 and abs(f[1] - 247) <= 3, f)
             back = sv.cmd({"do": "floataway"})
             t.ok(f"{name}: the video lands", back.get("floating") is False, back)
             time.sleep(1.2)
             landed = json.loads(sv.cmd({"do": "eval", "id": tab, "js": PICTURE})["value"])
-            t.ok(f"{name}: back in its tab the page is as it was", landed["floating"] is False, landed)
+            t.ok(f"{name}: back in its tab the page is as it was", not landed["floating"] and not landed["marked"]
+                 and landed["box"] == before["box"] and (landed["iw"], landed["ih"]) == (before["iw"], before["ih"]), landed)
             sv.sp("close", id=tab)
     finally:
         t.done(); sv.finish()

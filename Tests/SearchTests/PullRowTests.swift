@@ -56,6 +56,24 @@ struct PullRowTests {
         #expect(items.first?.label == "Merged")
     }
 
+    @Test func anOpenRefreshCannotInheritDraftFromAnOldListOrAuthorName() throws {
+        var old = LiveItem(key: "pr", title: "Work", label: PullState.draft, draft: true)
+        old.list = .drafts
+        let fresh = LiveItem(key: old.key, title: old.title, label: PullState.approved)
+        let item = LiveTouch.patched(old, with: fresh, in: .pullRequests)
+        #expect(PullGroup.of(item) == .open)
+        #expect(item.label == PullState.approved)
+        #expect(LiveLabels.pullRequest(row: "#3 · draft-tools opened today · Approved") == PullState.approved)
+    }
+
+    @Test func adjacentRowsOfDifferentStacksNeverShareAChevron() {
+        let rows = [2, 1].map { number in
+            LiveItem(key: "pr-\(number)", title: "Work", stack: LiveStack(position: number, count: 2),
+                     branch: LiveBranch(repository: "garden/shed", base: "b", head: "h", stack: number, position: number))
+        }
+        #expect(LiveStackRuns.tops(rows) == [nil, nil])
+    }
+
     @Test func aStackRunHoldsOnlyNeighboursOfOneStack() {
         func item(_ position: Int?, of count: Int = 3, in repository: String = "acme/rocket") -> LiveItem {
             LiveItem(key: UUID().uuidString, title: "PR", stack: position.map { LiveStack(position: $0, count: count) },

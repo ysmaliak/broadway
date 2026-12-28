@@ -56,13 +56,14 @@ struct PullGroupsTests {
         #expect(PullGroup.of(row(6, .needsAction)) == .open)
     }
 
-    @Test func aStackGoesWholeWithItsFirstRow() {
+    @Test func eachMemberOfAStackGoesUnderItsOwnHeading() {
         let items = [row(1, .created), row(2, .reviewRequests, stack: 3), row(3, .created, stack: 2), row(4, .drafts, draft: true, stack: 1),
                      row(5, .reviewRequests)]
 
         let arranged = PullGroups.arranged(items)
 
-        #expect(numbers(arranged) == [2, 3, 4, 5, 1])
+        #expect(numbers(arranged) == [2, 5, 1, 3, 4])
+        #expect(arranged.compactMap { $0.stack?.said } == ["3/3", "2/3", "1/3"])
     }
 
     @Test func aBylineDropsOnlyItsGroupsOwnWord() {
@@ -175,6 +176,36 @@ final class PullGroupsFolderTests {
         let made = filled()
 
         #expect(keys(made.id) == ["2", "5", "1", "4", "3"])
+    }
+
+    @Test func foldingDraftsNeverHidesTheOpenBaseOfAStack() throws {
+        let live = LiveFolders.shared
+        let made = live.add(name: "PRs", source: .pullRequests, space: browser.spaceID)
+        var items = (1...4).map { number in
+            var item = row(number, .created, draft: number > 1)
+            item.branch = LiveBranch(repository: "garden/shed", base: "b", head: "h", stack: 42, position: number)
+            return item
+        }
+        items[0].label = PullState.approved
+        live.apply(.items(LiveStacks.arranged(items), nil), to: made.id)
+        browser.syncLive()
+        let index = try #require(browser.tabGroups.firstIndex { $0.id == made.id })
+        browser.tabGroups[index].collapsed = false
+        let tabs = browser.tabs(in: made.id)
+        #expect(keys(made.id) == ["1", "4", "3", "2"])
+        #expect(PullGroups.sections(tabs).map { $0.tabs.count } == [1, 3])
+        #expect(tabs.first?.liveItem?.stack?.said == "1/4")
+        #expect(tabs.first?.liveItem?.label == PullState.approved)
+        browser.toggleStack(tabs[1].id, in: made.id)
+        #expect(browser.visibleTabs(in: browser.tabGroups[index]).map(\.id) == [tabs[0].id, tabs[1].id])
+        browser.toggleState(.draft, in: made.id)
+        #expect(browser.visibleTabs(in: browser.tabGroups[index]).map(\.id) == [tabs[0].id])
+
+        live.pageSays(.open, at: try #require(URL(string: items[1].key)), space: browser.spaceID)
+        browser.syncLive()
+        #expect(keys(made.id) == ["2", "1", "4", "3"])
+        #expect(browser.visibleTabs(in: browser.tabGroups[index]).map(\.id) == [tabs[3].id, tabs[0].id])
+        #expect(PullGroups.groups(browser.tabs(in: made.id))[tabs[3].id] == .open)
     }
 
     @Test func turnedOffTheFolderListsItsRowsAsBefore() throws {

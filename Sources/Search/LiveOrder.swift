@@ -111,7 +111,7 @@ extension Browser {
             guard of[member] == of[tab.id] else { return nil }
         }
         let drawn = Self.unfoldedStacks(drawnTabs(in: group), in: group, front: activeSplit?.left ?? activeID)
-        let runs = LiveStackRuns.tops(drawn.map(\.liveItem))
+        let runs = Self.stackRuns(drawn, in: group)
         guard let at = drawn.firstIndex(where: { $0.id == member }), let top = runs[at] else { return target }
         if let mine = drawn.firstIndex(where: { $0.id == tab.id }), runs[mine] == top { return nil }
         var end = at

@@ -133,6 +133,8 @@ def round_trip(t, out, via, tab):
 
     # Back: the page as it was left over the tab, until the player has been
     # sized again, late, at the tab's size.
+    if via == "switch":
+        sv.cmd({"do": "resize", "width": 950, "height": 640, "steps": 2})
     came = film("land", f"{out}/{via}-land", 2.5, via)
     shift, view = came["shift"], came["view"]
     frames = [dict(f, t=f["t"] + shift) for f in came["frames"]]

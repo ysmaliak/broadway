@@ -220,6 +220,26 @@ final class LiveCatchUpTests {
         #expect(chips(made) == [1: "1/2", 2: "2/2"])
     }
 
+    @Test func aFreshHeaderCorrectsLaggingSearchResultsInBothDirections() async throws {
+        drafts = [1]
+        await hub.set(1, base: "main", head: "one")
+        await hub.set(2, base: "main", head: "two", draft: true)
+        let now = Date()
+        let hub = hub
+        let rows = await LiveRefs.filled([pull(1), pull(2)], previous: [], space: space, at: now, fetch: { await hub.answer($0) })
+        let confirmed = rows.map { LiveReader.confirmed($0, space: space, since: now) }
+        #expect(confirmed.map(PullGroup.of) == [.open, .draft])
+        #expect(confirmed.map(\.draft) == [nil, true])
+        #expect(rows.map { LiveReader.confirmed($0, space: space, since: now.addingTimeInterval(1)) } == rows)
+
+        await hub.heading(false)
+        let next = now.addingTimeInterval(2)
+        let unheaded = await LiveRefs.filled([pull(1)], previous: rows, space: space, at: next, fetch: { await hub.answer($0) })
+        #expect(await hub.count(1) == 2)
+        let row = try #require(unheaded.first)
+        #expect(LiveReader.confirmed(row, space: space, since: next).draft == true)
+    }
+
     @Test func aReadThatDisagreesWithThePageWins() async throws {
         await hub.set(1, base: "main", head: "wing")
         let made = await folder([1])

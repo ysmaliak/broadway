@@ -52,12 +52,12 @@ var v = document.querySelector('video');
 setInterval(function () {{
   parent.postMessage({{player: 1, playing: !v.paused, muted: v.muted, time: v.currentTime,
     isolated: document.documentElement.classList.contains('office-floating'),
-    marked: v.hasAttribute('data-office-float')}}, '*');
+    width: innerWidth, height: innerHeight, marked: v.hasAttribute('data-office-float')}}, '*');
 }}, 100);
 </script>"""
 
 CASES = {
-    "film": {"video": "film", "muted": "", "w": 800, "h": 450},
+    "film": {"video": "film", "muted": "", "w": 800, "h": 600},
     "muted": {"video": "film", "muted": "muted", "w": 800, "h": 450},
     "ad": {"video": "ad", "muted": "", "w": 800, "h": 450},
     "tiny": {"video": "film", "muted": "", "w": 240, "h": 135},
@@ -175,6 +175,8 @@ def check_film(t, out, tab, via):
     t.ok(f"film, {name}: the page shows only the player's iframe", bool(page) and page["isolated"], outer(tab))
     frame = until(lambda: (inner(tab) or {}).get("marked") and inner(tab))
     t.ok(f"film, {name}: the frame shows only its video", bool(frame) and frame["isolated"], inner(tab))
+    t.ok(f"film, {name}: the wide film fills the window even from a 4:3 embed",
+         bool(frame) and abs(frame["width"] / frame["height"] - 16 / 9) < 0.02, frame)
     if via == "switch":
         sv.cmd({"do": "float", "action": "press", "value": "pause"})
         paused = until(lambda: (inner(tab) or {}).get("playing") is False)
@@ -187,6 +189,8 @@ def check_film(t, out, tab, via):
     back = until(lambda: not outer(tab).get("isolated") and not (inner(tab) or {}).get("isolated") and inner(tab))
     t.ok(f"film, {name}: the page and the frame are as they were", bool(back) and not outer(tab).get("framed")
          and not back["marked"], (outer(tab), inner(tab)))
+    t.ok(f"film, {name}: the player returns to its original 4:3 box",
+         bool(back) and (back["width"], back["height"]) == (800, 600), back)
     t.ok(f"film, {name}: and the film still plays", until(lambda: (inner(tab) or {}).get("playing")), inner(tab))
     sv.cmd({"do": "select", "id": tab})
     time.sleep(0.5)

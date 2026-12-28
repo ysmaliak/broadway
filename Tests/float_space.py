@@ -180,6 +180,17 @@ def ways(t, base):
     start()
     tab, other = two_spaces(t, base)
 
+    measure = "JSON.stringify([innerWidth,innerHeight,v.offsetWidth,v.offsetHeight])"
+    measure = "(() => {const v=document.querySelector('video');return " + measure + "})()"
+    before = sv.ev(tab, measure)
+    for _ in range(3):
+        sv.cmd({"do": "select", "id": other})
+        sv.cmd({"do": "select", "id": tab})
+    time.sleep(1.5)
+    t.ok("a quick round trip leaves the video in its tab at the original size",
+         landed() and not isolated(tab) and playing(tab) and sv.ev(tab, measure) == before,
+         (float_state(), before, sv.ev(tab, measure)))
+
     space(action="key", index=2)
     t.ok("the space's key: on the second space", until(lambda: current() == "Two"), space())
     t.ok("the space's key: the video floats", until(lambda: floating(tab), 8), float_state())

@@ -285,16 +285,18 @@ struct LiveStack: Codable, Equatable {
 }
 
 enum LiveStackRuns {
-    static func tops(_ items: [LiveItem?]) -> [Int?] {
+    static func tops(_ items: [LiveItem?], sameSection: (Int, Int) -> Bool = { _, _ in true }) -> [Int?] {
         func joined(_ a: LiveItem?, _ b: LiveItem?) -> Bool {
             guard let low = a?.stack, let high = b?.stack else { return false }
-            return high.count == low.count && high.position == low.position - 1 && a?.branch?.repository == b?.branch?.repository
+            return high.count == low.count && high.position == low.position - 1
+                && a?.branch?.repository.lowercased() == b?.branch?.repository.lowercased()
+                && a?.branch?.stack == b?.branch?.stack
         }
         var out = [Int?](repeating: nil, count: items.count)
         var start = 0
         while start < items.count {
             var end = start
-            while end + 1 < items.count, joined(items[end], items[end + 1]) { end += 1 }
+            while end + 1 < items.count, sameSection(end, end + 1), joined(items[end], items[end + 1]) { end += 1 }
             if end > start { for index in start...end { out[index] = start } }
             start = end + 1
         }
@@ -2377,6 +2379,11 @@ extension Browser {
                         tab.stay = LiveStay(group: groupsBefore[tab.id])
                     }
                     if tab.liveItem != item {
+                        if folder.groupsByStatus, let old = tab.liveItem, PullGroup.of(old) != PullGroup.of(item),
+                           let index = tabGroups.firstIndex(where: { $0.id == folder.id }), tabGroups[index].foldedStacks.contains(old.key) {
+                            tabGroups[index].foldedStacks.removeAll { $0 == old.key }
+                            changed = true
+                        }
                         if item.label == PullState.merged, tab.liveItem?.label != PullState.merged, live.turning(item.key), !Motion.reduced {
                             tab.leads = live.leads(item.key)
                             tab.arrives = windowSeen

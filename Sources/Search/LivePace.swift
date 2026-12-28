@@ -157,7 +157,7 @@ enum LiveTouch {
             return item
         }
         var label = fresh.label
-        if let named = row.list?.label, PullState.rank(named) < PullState.rank(label) { label = named }
+        if let named = row.list?.label, named != PullState.draft, PullState.rank(named) < PullState.rank(label) { label = named }
         item.label = label
         item.checks = fresh.checks
         item.draft = fresh.draft
