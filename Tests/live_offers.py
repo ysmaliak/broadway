@@ -369,7 +369,8 @@ def run(api, hub, line):
         now = offer()
         t.ok("visits made in another space do not count here", not shown(now) and now["visits"] == 1 and now["reason"] == "", now)
         visit(GH, "acme/rocket/pulls", "acme/rocket/issues")
-        now = until(lambda s: shown(s) and s.get("view"), within=6)
+        # A new space reads all four PR lists before it can offer the folder.
+        now = until(lambda s: shown(s) and s.get("view"))
         t.ok("another space is asked for itself, after its own three visits",
              shown(now).get("id") == "github" and shown(now).get("space") == "Work" and now["visits"] == 3, now)
         sv.cmd({"do": "space", "action": "go", "index": 1})
