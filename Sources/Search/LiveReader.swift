@@ -107,7 +107,7 @@ enum LiveLabels {
         if text.contains("merge conflict") || text.contains("conflicting") { return PullState.conflict }
         if text.contains("changes requested") { return PullState.changes }
         if draft || text.split(whereSeparator: \.isWhitespace).contains("draft") { return PullState.draft }
-        if text.contains("approved") { return PullState.approved }
+        if text.split(whereSeparator: \.isWhitespace).contains("approved") { return PullState.approved }
         return nil
     }
 
@@ -182,7 +182,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
     }
 
     static let script = #"""
-    (function (pattern, marker) {
+    (function (pattern, marker, pulls) {
       const re = pattern ? new RegExp(pattern) : null;
       const here = location.host, seen = {}, links = [], stamps = {};
       let pending = 0;
@@ -209,20 +209,33 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         seen[key] = true;
         const row = a.closest('li, tr, article, [role=row], [role=listitem], .js-issue-row, ytd-rich-item-renderer, ytd-video-renderer');
         const has = (selector) => !!(row && row.querySelector(selector));
-        const said = row ? (a.innerText.trim() ? row.innerText.split(a.innerText).join(' ') : row.innerText).slice(0, 400) : '';
-        if (row && row.querySelector('[data-testid^="deferred-"][data-testid$="-skeleton"]')) pending++;
+        if (has('[data-testid^="deferred-"][data-testid$="-skeleton"]')) pending++;
         const by = row && row.querySelector('[data-testid=author-filter-link], .opened-by a, a[data-hovercard-type=user], ytd-channel-name a, [data-testid=author]');
+        let said = '';
+        if (pulls && row) {
+          const words = [], walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (a.contains(node) || (by && by.contains(node)) ||
+                node.parentElement.closest('script, style, [hidden], [role=tooltip], [aria-label^="Filter by" i], [data-testid=labels]')) continue;
+            const word = node.nodeValue.trim();
+            if (word) words.push(word);
+          }
+          said = words.join(' ');
+        }
+        const check = (icon, word) => has(icon + ', [aria-label*="' + word + '" i]:not([aria-label^="Filter by" i]):not(a)');
+        const failing = check('.octicon-x', 'fail');
         const stamp = row && row.querySelector('relative-time[datetime]');
         links.push({ url: key, title, row: row ? row.innerText.slice(0, 400) : '', said,
-                     failing: has('.octicon-x, [aria-label*="fail" i]'),
+                     failing,
                      author: by ? by.textContent.trim() : '',
                      updated: stamps[u.pathname] || (stamp ? stamp.getAttribute('datetime') : null),
                      draft: has('.octicon-git-pull-request-draft, svg[aria-label^="Draft" i]'),
                      merged: has('.octicon-git-merge, svg[aria-label^="Merged" i]'),
                      closed: has('.octicon-git-pull-request-closed, svg[aria-label^="Closed" i]'),
-                     checks: !row ? null : has('.octicon-x, [aria-label*="fail" i]') ? 'failing'
-                       : has('.octicon-dot-fill, [aria-label*="pending" i]') ? 'pending'
-                       : has('.octicon-check, [aria-label*="success" i]') ? 'passing' : null });
+                     checks: !row ? null : failing ? 'failing'
+                       : check('.octicon-dot-fill', 'pending') ? 'pending'
+                       : check('.octicon-check', 'success') ? 'passing' : null });
       }
       let sso = null;
       for (const el of document.querySelectorAll('a[href*="/sso"], form[action*="/sso"]')) {
@@ -523,7 +536,10 @@ final class LiveReader: NSObject, WKNavigationDelegate {
     private func load(_ url: URL, source: LiveSource, store: WKWebsiteDataStore) async -> Answer {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
-        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 900), configuration: configuration)
+        // GitHub defers review and check cells until their row enters the viewport.
+        // Fit a full results page in the hidden reader, including the search header.
+        let height: CGFloat = LiveFolders.follows(source) ? 4096 : 900
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: height), configuration: configuration)
         web.navigationDelegate = self
         view = web
         defer {
@@ -611,7 +627,7 @@ final class LiveReader: NSObject, WKNavigationDelegate {
 
     private func scan(_ web: WKWebView, source: LiveSource) async -> Scan? {
         let pattern = source.pattern.map { #"'\#($0.replacingOccurrences(of: #"\"#, with: #"\\"#))'"#} ?? "null"
-        let call = "\(LiveReader.script)(\(pattern), \(LiveEmptyMarker.json(for: source)))"
+        let call = "\(LiveReader.script)(\(pattern), \(LiveEmptyMarker.json(for: source)), \(LiveFolders.follows(source)))"
         guard let text = try? await web.evaluateJavaScript(call, contentWorld: .defaultClient) as? String else { return nil }
         return try? JSONDecoder().decode(Scan.self, from: Data(text.utf8))
     }

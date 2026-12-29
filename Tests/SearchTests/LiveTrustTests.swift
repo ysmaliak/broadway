@@ -205,6 +205,18 @@ struct LiveTrustTests {
         #expect(Set(numbers(LiveTrust.after(folder(before), answer, now: now))) == [1, 2])
     }
 
+    @Test func aLaterListCanSupplyMissingReviewAndChecksWithoutChangingMembership() {
+        var complete = pull(1)
+        complete.label = PullState.approved
+        complete.checks = .passing
+        let merged = PullList.merged([(.created, [pull(1)]), (.assigned, [complete])], keepsState: true)
+        #expect(merged.count == 1)
+        #expect(merged.first?.list == .created)
+        #expect(merged.first?.on == [.created, .assigned])
+        #expect(merged.first?.label == PullState.approved)
+        #expect(merged.first?.checks == .passing)
+    }
+
     @Test func listMembershipIsKeptForEveryListARowIsOn() {
         let merged = PullList.merged([(.reviewRequests, [pull(1)]), (.created, [pull(1), pull(2)])], keepsState: true)
 

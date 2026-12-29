@@ -137,6 +137,12 @@ enum PullList: String, Codable, CaseIterable, Identifiable {
             for var item in found {
                 if let at = seen[LiveIdentity.of(item.key)] {
                     if items[at].on?.contains(list) == false { items[at].on?.append(list) }
+                    if keepsState {
+                        if items[at].checks == nil { items[at].checks = item.checks }
+                        if items[at].author == nil { items[at].author = item.author }
+                        if items[at].label == nil, items[at].draft != true,
+                           item.label == PullState.approved || item.label == PullState.changes { items[at].label = item.label }
+                    }
                     continue
                 }
                 if let label = list.label {

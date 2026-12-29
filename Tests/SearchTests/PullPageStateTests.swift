@@ -116,6 +116,60 @@ final class PullPageStateTests {
         #expect(item(made, 1)?.checks == .failing)
     }
 
+    @Test func aReviewCorrectsOnlyItsRowAndSurvivesAConcurrentListRead() async throws {
+        let live = LiveFolders.shared
+        let made = folder([pull(1, checks: .passing, stack: LiveStack(position: 1, count: 14)), pull(2)])
+        let other = live.add(name: "Other", source: .pullRequests, space: UUID())
+        live.apply(.items([pull(1)], nil), to: other.id)
+        let now = Date()
+        live.pageSays(.open, at: url(1), space: browser.spaceID, review: .approved, now: now)
+        browser.syncLive()
+        #expect(tab(made, 1)?.liveItem?.byline == "dana 1/14 • Approved")
+        #expect(item(made, 1)?.checks == .passing)
+        #expect(item(made, 2)?.label == nil)
+        #expect(item(other, 1)?.label == nil)
+        try await settle()
+
+        live.pageSays(.open, at: url(1), space: other.space, review: .changes, now: now)
+        live.apply(.items([pull(1), pull(2)], nil), to: made.id, now: now.addingTimeInterval(1))
+        #expect(item(made, 1)?.label == PullState.approved)
+        #expect(item(other, 1)?.label == PullState.changes)
+        live.apply(.items([pull(1), pull(2)], nil), to: made.id, now: now.addingTimeInterval(live.saidHold + 1))
+        #expect(item(made, 1)?.label == nil)
+        try await settle()
+    }
+
+    @Test func aRemovedOrPausedFolderCannotSupplyAnOldApproval() async throws {
+        let live = LiveFolders.shared
+        let made = folder([pull(1)])
+        live.pageSays(.open, at: url(1), space: browser.spaceID, review: .approved)
+        try await settle()
+        live.pause(made.id, true)
+        live.pause(made.id, false)
+        live.apply(.items([pull(1)], nil), to: made.id)
+        #expect(item(made, 1)?.label == nil)
+        live.pageSays(.open, at: url(1), space: browser.spaceID, review: .approved)
+        live.remove(made.id)
+        let replacement = folder([pull(1, label: PullState.draft, draft: true)])
+        live.pageSays(.open, at: url(1), space: browser.spaceID)
+        try await settle()
+        #expect(item(replacement, 1)?.label == nil)
+    }
+
+    @Test func reviewsRespectConflictsReviewRequestsAndPausedFolders() {
+        let live = LiveFolders.shared
+        var asked = pull(2, label: "To review")
+        asked.list = .reviewRequests
+        let made = folder([pull(1, label: PullState.conflict), asked, pull(3)])
+        live.pageSays(.open, at: url(1), space: browser.spaceID, review: .approved)
+        live.pageSays(.open, at: url(2), space: browser.spaceID, review: .approved)
+        live.pause(made.id, true)
+        live.pageSays(.open, at: url(3), space: browser.spaceID, review: .approved)
+        #expect(item(made, 1)?.label == PullState.conflict)
+        #expect(item(made, 2)?.label == "To review")
+        #expect(item(made, 3)?.label == nil)
+    }
+
     @Test func aReadWithinTheHoldDoesNotPutDraftBackAndALaterOneCan() async throws {
         LiveFolders.shared.saidHold = 1.6
         let made = folder([pull(1, label: "Draft", draft: true)])
@@ -270,10 +324,13 @@ final class PullPageStateTests {
         "<div data-component=\"PageHeader.Description\"><span data-component=\"StateLabel\" data-status=\"\(status)\"><svg></svg>\(word)</span></div>"
     }
 
-    private func page(_ body: String, number: Int = 1) async throws -> (Tab, () -> [PullPageState]) {
+    private func page(_ body: String, number: Int = 1, report: ((URL, PullPageState, PullReview?) -> Void)? = nil) async throws -> (Tab, () -> [PullPageState]) {
         let page = browser.open(try #require(URL(string: "about:blank")), foreground: true)
         var said: [PullPageState] = []
-        page.onPullState = { _, _, state in said.append(state) }
+        page.onPullState = { _, url, state, review in
+            said.append(state)
+            report?(url, state, review)
+        }
         let html = "<html><head><title>Fix it · Pull Request #\(number) · acme/rocket · GitHub</title></head><body>\(body)</body></html>"
         page.web.loadHTMLString(html, baseURL: URL(string: "https://github.com/acme/rocket/pull/1"))
         let deadline = Date().addingTimeInterval(15)
@@ -302,6 +359,25 @@ final class PullPageStateTests {
         #expect(merged == [.merged])
     }
 
+    @Test func onlyTheCurrentReviewSummaryCanApproveRequestChangesOrWithdrawApproval() async throws {
+        let made = folder([pull(1)])
+        let body = header("pullOpened", "Open") + """
+        <div class="markdown-body"><h3>Changes approved</h3></div>
+        <div class="js-timeline-item">lee approved these changes</div>
+        <section aria-label="Reviews"><h3 id="decision">Review required</h3></section>
+        """
+        let (shown, _) = try await page(body) { [unowned self] url, state, review in
+            LiveFolders.shared.pageSays(state, at: url, space: browser.spaceID, review: review)
+        }
+        #expect(item(made, 1)?.label == nil)
+        try await run(shown, "document.getElementById('decision').textContent = 'Changes approved'")
+        #expect(item(made, 1)?.label == PullState.approved)
+        try await run(shown, "document.getElementById('decision').textContent = 'Changes requested'")
+        #expect(item(made, 1)?.label == PullState.changes)
+        try await run(shown, "document.getElementById('decision').textContent = 'Review required'")
+        #expect(item(made, 1)?.label == nil)
+    }
+
     @Test func aChangeOnThePageIsSaidOnceItSettles() async throws {
         let (shown, said) = try await page(header("pullOpened", "Open"))
 
@@ -321,6 +397,8 @@ final class PullPageStateTests {
         let said = try await page(header("pullOpened", "Open"), number: 2).1()
 
         #expect(said.isEmpty)
+        let longer = try await page(header("pullOpened", "Open"), number: 10).1()
+        #expect(longer.isEmpty)
     }
 
     @Test func aSoftNavigationInsideThePullRequestSaysItAgain() async throws {

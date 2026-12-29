@@ -6725,7 +6725,7 @@ extension Browser {
             self.open(url, foreground: true, from: tab)
         }
         tab.onStoreAdd = { [weak self] tab in self?.addFromStore(tab) }
-        tab.onPullState = { [weak self] tab, url, state in self?.livePullState(tab, at: url, said: state) }
+        tab.onPullState = { [weak self] tab, url, state, review in self?.livePullState(tab, at: url, said: state, review: review) }
         tab.onPageActed = { [weak self] tab, url in self?.liveTouch(tab, at: url, .acted) }
         tab.onAddress = { [weak self] tab, url in self?.liveMoved(tab, at: url) }
         // The middle button on a link opens it beside the tab you are on, as

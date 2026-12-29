@@ -313,7 +313,7 @@ final class MergedPullTests {
     private func told(_ body: String, number: Int = 1, then change: String? = nil) async throws -> Int {
         let page = browser.open(try #require(URL(string: "about:blank")), foreground: true)
         var count = 0
-        page.onPullState = { _, _, state in if state == .merged { count += 1 } }
+        page.onPullState = { _, _, state, _ in if state == .merged { count += 1 } }
         let html = "<html><head><title>Fix it · Pull Request #\(number) · acme/rocket · GitHub</title></head><body>\(body)</body></html>"
         page.web.loadHTMLString(html, baseURL: URL(string: "https://github.com/acme/rocket/pull/1"))
         let deadline = Date().addingTimeInterval(15)

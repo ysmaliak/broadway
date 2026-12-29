@@ -740,7 +740,13 @@ final class LiveFolders {
     @ObservationIgnored private var trail: [String: [String]] = [:]
     @ObservationIgnored private var trailed: [String: CFTimeInterval] = [:]
     @ObservationIgnored private var departed: [UUID: Set<String>] = [:]
-    @ObservationIgnored private var said: [String: (state: PullPageState, until: Date, folders: Set<UUID>)] = [:]
+    private struct PageUpdate {
+        var state: PullPageState?
+        var review: PullReview?
+        var until: Date
+    }
+
+    @ObservationIgnored private var said: [UUID: [String: PageUpdate]] = [:]
     @ObservationIgnored private var early: Set<UUID> = []
     @ObservationIgnored var reader: @MainActor (LiveFolder) async -> LiveReader.Answer = { await LiveReader.read($0) } {
         didSet { shared.forget() }
@@ -910,6 +916,7 @@ final class LiveFolders {
         edit(&folder)
         LiveOrder.keep(&folder)
         guard folder != folders[index] else { return }
+        if folder.paused || folder.source != folders[index].source { said[id] = nil }
         folders[index] = folder
         save()
     }
@@ -928,6 +935,7 @@ final class LiveFolders {
     func remove(_ id: UUID) {
         folders.removeAll { $0.id == id }
         departed[id] = nil
+        said[id] = nil
         held[id] = nil
         began[id] = nil
         signOns[id] = nil
@@ -1401,7 +1409,6 @@ final class LiveFolders {
             if let state = LiveRefs.known[LiveRefs.slot(item.key, space: folder.space)]?.state, state == .merged || state == .closed {
                 out.insert(identity)
             }
-            if let word = said[identity], word.state == .merged || word.state == .closed { out.insert(identity) }
         }
         return out
     }
@@ -1552,7 +1559,7 @@ final class LiveFolders {
         follow(identity, space: space, now: now)
     }
 
-    func pageSays(_ state: PullPageState, at url: URL, space: UUID, now: Date = Date()) {
+    func pageSays(_ state: PullPageState, at url: URL, space: UUID, review: PullReview? = nil, now: Date = Date()) {
         guard state != .merged else { return pageMerged(url, space: space, now: now) }
         let identity = LiveIdentity.of(url.absoluteString)
         if claims[identity] != nil { refute(identity, state) }
@@ -1560,19 +1567,23 @@ final class LiveFolders {
         if state == .closed { return pageClosed(identity, space: space) }
         if let turn = turned[identity], turn.closed { reopen(identity, turn.folders) }
         guard turned[identity] == nil else { return }
-        said = said.filter { $0.value.until > now }
-        let ids = folders.filter { folder in
-            folder.space == space && LiveFolders.follows(folder.source)
-                && folder.items.contains { LiveIdentity.of($0.key) == identity && $0.label != PullState.merged && LiveFolders.shows($0) != state }
-        }.map(\.id)
-        guard !ids.isEmpty else { return }
-        for id in ids {
-            change(id) { folder in
-                folder.items = folder.items.map { LiveIdentity.of($0.key) == identity ? LiveFolders.told($0, state) : $0 }
-            }
+        var ids: [UUID] = []
+        for folder in folders where folder.space == space && !folder.paused && LiveFolders.follows(folder.source) {
+            guard let index = folder.items.firstIndex(where: { LiveIdentity.of($0.key) == identity }),
+                  folder.items[index].label != PullState.merged else { continue }
+            let row = folder.items[index]
+            let changed = LiveFolders.shows(row) != state
+            guard changed || review != nil else { continue }
+            let decision = state == .open ? review : nil
+            let next = LiveFolders.told(row, state, review: decision)
+            var held = said[folder.id, default: [:]].filter { $0.value.until > now }
+            held[identity] = PageUpdate(state: changed ? state : held[identity]?.state, review: decision,
+                                        until: now.addingTimeInterval(saidHold))
+            said[folder.id] = held
+            guard next != row else { continue }
+            change(folder.id) { $0.items[index] = next }
+            ids.append(folder.id)
         }
-        let kept = said[identity].flatMap { $0.state == state ? $0.folders : nil } ?? []
-        said[identity] = (state, now.addingTimeInterval(saidHold), kept.union(ids))
         for id in ids { recheck(id, early: true) }
     }
 
@@ -1616,7 +1627,7 @@ final class LiveFolders {
         return .open
     }
 
-    static func told(_ item: LiveItem, _ state: PullPageState) -> LiveItem {
+    static func told(_ item: LiveItem, _ state: PullPageState, review: PullReview? = nil) -> LiveItem {
         var item = item
         switch state {
         case .merged:
@@ -1628,6 +1639,7 @@ final class LiveFolders {
         case .open:
             item.draft = nil
             if [PullState.draft, PullState.closed, PullState.merged].contains(item.label) { item.label = nil }
+            if let review { item = review.applying(to: item) }
         case .draft:
             item.draft = true
             if item.label == PullState.closed || PullState.rank(item.label) > PullState.rank(PullState.draft) { item.label = PullState.draft }
@@ -1636,12 +1648,11 @@ final class LiveFolders {
     }
 
     private func keeping(_ items: [LiveItem], in id: UUID, now: Date) -> [LiveItem] {
-        let words = said.filter { $0.value.folders.contains(id) && $0.value.until > now && turned[$0.key] == nil }
-        guard !words.isEmpty else { return items }
+        guard let words = said[id] else { return items }
         return items.map { item in
-            guard let word = words[LiveIdentity.of(item.key)], item.label != PullState.merged,
-                  LiveFolders.shows(item) != word.state else { return item }
-            return LiveFolders.told(item, word.state)
+            let identity = LiveIdentity.of(item.key)
+            guard let word = words[identity], word.until > now, turned[identity] == nil, LiveRefs.open(item) else { return item }
+            return LiveFolders.told(item, word.state ?? LiveFolders.shows(item), review: word.review)
         }
     }
 
@@ -1954,7 +1965,7 @@ final class LiveFolders {
                         pageMerged(url, space: ask.space, now: now)
                         continue
                     }
-                    if said[identity].map({ $0.until <= now || $0.folders.intersection(ids).isEmpty }) ?? true {
+                    if !ids.contains(where: { id in said[id]?[identity].map { $0.state != nil && $0.until > now } ?? false }) {
                         pageSays(state, at: url, space: ask.space, now: now)
                     }
                 }
@@ -2223,9 +2234,9 @@ extension Browser {
         return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
     }
 
-    func livePullState(_ tab: Tab, at url: URL, said state: PullPageState) {
+    func livePullState(_ tab: Tab, at url: URL, said state: PullPageState, review: PullReview? = nil) {
         guard prefs.liveFolders, !tab.shy, !isPopup else { return }
-        LiveFolders.shared.pageSays(state, at: url, space: spaceID)
+        LiveFolders.shared.pageSays(state, at: url, space: spaceID, review: review)
     }
 
     func livePullShown(_ tab: Tab) {

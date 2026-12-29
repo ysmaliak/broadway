@@ -20,6 +20,26 @@ final class LiveReplayTests {
         }
         func html(_ body: String) -> LocalPageServer.Page { .init(type: "text/html", body: head + body) }
         server = try LocalPageServer([
+            "/deferred": html("""
+                <ul style="padding-top:1800px">
+                  <li><a href="/acme/rocket/pull/1">Approved</a>
+                    <span data-testid="author-filter-link">lee</span>
+                    <span data-testid="deferred-review-skeleton"></span>
+                    <span data-testid="deferred-status-skeleton"></span>
+                  </li>
+                  <li><a href="/acme/rocket/pull/2">Fix a pending failure</a>
+                    <span data-testid="author-filter-link">approved-tools</span>
+                    <span>Review required</span><svg class="octicon-check"></svg>
+                  </li>
+                </ul>
+                <script>
+                  new IntersectionObserver(entries => {
+                    if (!entries[0].isIntersecting) return;
+                    document.querySelector('[data-testid=deferred-review-skeleton]').outerHTML = '<span>Approved</span>';
+                    document.querySelector('[data-testid=deferred-status-skeleton]').outerHTML = '<svg class="octicon-x"></svg>';
+                  }).observe(document.querySelector('li'));
+                </script>
+                """),
             "/list": html(rows([1, 2, 3])),
             "/empty": html("<main><h3>No results matched your search.</h3></main>"),
             "/cut": html(rows([1])),
@@ -59,6 +79,13 @@ final class LiveReplayTests {
         made.state = .fine
         made.noticing = true
         return made
+    }
+
+    @Test func reviewsAndChecksLoadBelowTheFirstScreen() async throws {
+        let answer = await read("/deferred")
+        let rows = try #require(answer.found)
+        #expect(rows.map(\.label) == [PullState.approved, nil])
+        #expect(rows.map(\.checks) == [.failing, .passing])
     }
 
     @Test func aGoodListReadsWhole() async {

@@ -638,7 +638,7 @@ final class Tab: Identifiable {
     @ObservationIgnored var searchName: (() -> String?)?
     @ObservationIgnored var onSearch: ((Tab, String) -> Void)?
     @ObservationIgnored var onStoreAdd: ((Tab) -> Void)?
-    @ObservationIgnored var onPullState: ((Tab, URL, PullPageState) -> Void)?
+    @ObservationIgnored var onPullState: ((Tab, URL, PullPageState, PullReview?) -> Void)?
     @ObservationIgnored var onPageActed: ((Tab, URL) -> Void)?
     @ObservationIgnored var onAddress: ((Tab, URL) -> Void)?
     @ObservationIgnored var leads = false
