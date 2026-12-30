@@ -4,7 +4,8 @@
 Build first (`./build.sh`), then `python3 Tests/live_long_list.py`. A hidden
 test copy in a world of its own reads a fake signed-in list on 127.0.0.1:
 twelve pages of 25 invented pull requests in acme/widgets, each page linking
-the next with rel="next", the last with none. Nothing reaches github.com.
+the next with GitHub's numbered fragments or ordinary page links, the last
+with none. Nothing reaches github.com.
 
 The folder must hold all 300 rows with no row saying there is more, each page
 must be asked for, and none past the last. Unfolded, the column scrolls to the
@@ -45,12 +46,14 @@ class Site(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/long/pulls":
-            number = int(parse_qs(url.query).get("page", ["1"])[0])
+        query = parse_qs(url.query)
+        if url.path == "/pulls/search" and query.get("q") == ["is:open author:@me"]:
+            number = int(query.get("page", ["1"])[0])
             ASKED.append(number)
             body = pr.page(rows(number), BASE, late=False)
             if number < PAGES:
-                body += f'<nav><a rel="next" class="next_page" href="/long/pulls?page={number + 1}">Next</a></nav>'.encode()
+                href = f"#{number + 1}" if number < 3 else f"?q=is%3Aopen+author%3A%40me&page={number + 1}"
+                body += f'<nav><a rel="next" aria-label="Next Page" href="{href}">Next</a></nav>'.encode()
         else:
             body = f"<!doctype html><title>{url.path.strip('/')}</title>".encode()
         self.send_response(200)
@@ -104,7 +107,7 @@ def main():
         sv.setup(**{"sidebar": True, "layout.cards": True, "live.on": True, "start.fresh": False})
         sv.launch()
         sv.cmd({"do": "window"})
-        live("add-page", "Widgets", "pullRequests", f"{BASE}/long/pulls")
+        live("add-page", "Widgets", "pullRequests", f"{BASE}/pulls/search?q=is%3Aopen+author%3A%40me")
         live("update", "Widgets")
         got = None
         for _ in range(240):

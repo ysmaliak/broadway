@@ -25,17 +25,17 @@ final class LiveSSOTests {
             .appendingPathComponent("IntegrationFixtures/github-sso-banner.html"), encoding: .utf8)
     }
 
-    private func scanned(_ html: String) async throws -> String {
+    private func scanned(_ html: String, at url: URL? = nil) async throws -> String {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 900), configuration: configuration)
         let loaded = Loaded()
         holding += [loaded, web]
         web.navigationDelegate = loaded
-        web.loadHTMLString(html, baseURL: asked)
+        web.loadHTMLString(html, baseURL: url ?? asked)
         try await loaded.wait()
         let pattern = try #require(source.pattern).replacingOccurrences(of: #"\"#, with: #"\\"#)
-        let json = try await web.evaluateJavaScript("\(LiveReader.script)('\(pattern)')", contentWorld: .defaultClient) as? String
+        let json = try await web.evaluateJavaScript("\(LiveReader.script)('\(pattern)', null, true)", contentWorld: .defaultClient) as? String
         return try #require(json)
     }
 
@@ -46,6 +46,23 @@ final class LiveSSOTests {
 
     private func pull(_ number: Int, _ title: String) -> LiveItem {
         LiveItem(key: "https://github.com/octocorp/ios/pull/\(number)", title: title)
+    }
+
+    @Test func gitHubSearchPageNumbersPreserveTheQueryAndReplaceThePage() async throws {
+        let search = "https://github.com/pulls/search?q=is%3Aopen+author%3A%40me+sort%3Aupdated-desc"
+        for (suffix, number) in [("", 2), ("&page=2", 3)] {
+            let url = try #require(URL(string: search + suffix))
+            let html = """
+            <meta name="user-login" content="sam">\(row)
+            <nav><a rel="next" aria-label="Next Page" href="#\(number)">Next</a></nav>
+            """
+            let json = try await scanned(html, at: url)
+            guard case .read(let read) = LiveReader.answer(scanned: json, asked: url, source: source) else {
+                Issue.record("Expected a signed-in search page")
+                return
+            }
+            #expect(read.next == "\(search)&page=\(number)")
+        }
     }
 
     @Test func theBannerOnAnEmptyListAsksForSingleSignOnWithItsLink() async throws {

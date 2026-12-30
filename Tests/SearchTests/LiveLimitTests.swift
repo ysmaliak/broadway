@@ -59,7 +59,7 @@ struct LiveLimitTests {
         #expect(asked.count == 3)
     }
 
-    @Test func aPageThatComesBackOrAddsNothingEndsTheList() async {
+    @Test func aRepeatedPageStopsTheReadWithoutDroppingLaterRows() async {
         let (looped, loopAsked) = await followed([
             "https://github.com/pulls?page=1": page(1...25, next: "https://github.com/pulls?page=2"),
             "https://github.com/pulls?page=2": page(26...50, next: "https://github.com/pulls?page=1"),
@@ -72,6 +72,10 @@ struct LiveLimitTests {
 
         #expect(looped.found?.count == 50 && loopAsked.count == 2)
         #expect(same.found?.count == 25 && sameAsked.count == 2)
+        #expect(!looped.whole && !same.whole)
+        var folder = LiveFolder(space: UUID(), name: "PRs", source: .pullRequests)
+        folder.items = pulls(1...43, list: .created)
+        #expect(LiveTrust.after(folder, same, now: now).items.map(\.key) == folder.items.map(\.key))
     }
 
     @Test func aNextPageOnAnotherSiteIsNotRead() async {

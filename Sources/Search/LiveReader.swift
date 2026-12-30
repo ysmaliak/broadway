@@ -267,7 +267,17 @@ final class LiveReader: NSObject, WKNavigationDelegate {
       for (const a of document.querySelectorAll('a[rel="next"], a.next_page, a[aria-label="Next Page" i], a[aria-label="Next" i][href*="page="]')) {
         const href = a.getAttribute('href');
         if (!href || a.getAttribute('aria-disabled') === 'true') continue;
-        try { next = new URL(href, location.href).href; break; } catch (e) {}
+        try {
+          const target = new URL(href, location.href);
+          // GitHub's search pager uses #2 for a click that navigates to page=2.
+          // Loading the fragment in a fresh web view repeats the current page.
+          if (pulls && location.pathname === '/pulls/search' && /^#[1-9]\d*$/.test(href)) {
+            target.searchParams.set('page', href.slice(1));
+            target.hash = '';
+          }
+          next = target.href;
+          break;
+        } catch (e) {}
       }
       const login = document.querySelector('meta[name="user-login"]');
       const signInLink = !!document.querySelector('a[href*="ServiceLogin"], a[href*="/login"], a[href*="/signin"], a[href*="/sign_in"]');
@@ -513,12 +523,19 @@ final class LiveReader: NSObject, WKNavigationDelegate {
         var seen = Set(read.items.map { LiveIdentity.of($0.key) })
         var next = read.next
         read.next = nil
-        while let address = next, let url = URL(string: address), url.host()?.lowercased() == first.host()?.lowercased(),
-              asked.insert(url.absoluteString).inserted {
+        while let address = next {
+            guard let url = URL(string: address), url.host()?.lowercased() == first.host()?.lowercased(),
+                  asked.insert(url.absoluteString).inserted else {
+                read.whole = false
+                break
+            }
             let later = await page(url)
             guard case .read(let more) = later else { return later }
             let fresh = more.items.filter { seen.insert(LiveIdentity.of($0.key)).inserted }
-            guard !fresh.isEmpty else { break }
+            guard !fresh.isEmpty else {
+                read.whole = false
+                break
+            }
             read.items += fresh
             read.whole = read.whole && more.whole
             next = more.next
