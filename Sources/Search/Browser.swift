@@ -8121,11 +8121,23 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // WebKit could show. Gmail's download button loads the attachment
         // into a hidden frame and counts on exactly that: a PDF shown there
         // instead was the button doing nothing at all.
-        if let http = response.response as? HTTPURLResponse,
-           let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
-           disposition.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") {
+        if FileAnswer.attachment(response.response) {
             DownloadTrace.note("response-attachment", ["url": response.response.url?.absoluteString ?? ""], private: tracesPrivately(webView))
             decisionHandler(.download)
+            return
+        }
+        // YouTube sometimes answers a home page navigation with a type WebKit
+        // cannot display. Retry the page once instead of saving it as a file.
+        if response.isForMainFrame, !response.canShowMIMEType,
+           let url = response.response.url, url.path().isEmpty || url.path() == "/",
+           let host = url.host()?.lowercased(), YouTubeAds.hostsThisRun.contains(host),
+           let tab = anyTab(for: webView) {
+            decisionHandler(.cancel)
+            if let request = tab.retry.unreadableYouTubePage(url) {
+                tab.loadAgain(request)
+            } else {
+                tab.showFailure(TroubleKind.other.message, at: url)
+            }
             return
         }
         // A text file already on this Mac that WebKit has no type for — a

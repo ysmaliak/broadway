@@ -194,6 +194,24 @@ struct NetworkReturnTests {
         #expect(retry.network.began == 1)
     }
 
+    @Test func anUnreadableYouTubePageRetriesOnlyItsOwnGetOncePerNavigation() throws {
+        let home = try #require(URL(string: "https://www.youtube.com/?hl=en"))
+        var retry = LoadRetry()
+        retry.heads(request(home, method: "POST"), redirect: false, returns: 0)
+        #expect(retry.unreadableYouTubePage(home) == nil)
+        retry.heads(request(home), redirect: false, returns: 0)
+        #expect(retry.unreadableYouTubePage(page) == nil)
+        let fresh = try #require(retry.unreadableYouTubePage(home))
+        #expect(fresh.url == home)
+        #expect(fresh.cachePolicy == .reloadIgnoringLocalCacheData)
+
+        retry.loadsOwn()
+        retry.heads(fresh, redirect: false, returns: 0)
+        #expect(retry.unreadableYouTubePage(home) == nil)
+        retry.heads(request(home), redirect: false, returns: 0)
+        #expect(retry.unreadableYouTubePage(home) != nil)
+    }
+
     @Test func aRedirectKeepsTheWaitAndTakesTheNewRequest() {
         var retry = LoadRetry()
         retry.heads(request(), redirect: false, returns: 0)

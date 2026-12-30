@@ -73,6 +73,7 @@ struct LoadRetry {
     private(set) var tryAgainAt: URL?
     private(set) var typed: SentAddress?
     private var ours = false
+    private var retriedYouTube = false
 
     mutating func heads(_ request: URLRequest, redirect: Bool, returns: Int, sent: SentAddress? = nil) {
         if redirect {
@@ -84,6 +85,7 @@ struct LoadRetry {
             typed = nil
         } else {
             network.end()
+            retriedYouTube = false
             detour = nil
             tryAgainAt = nil
             typed = sent
@@ -99,6 +101,13 @@ struct LoadRetry {
 
     mutating func loadsOwn() {
         ours = true
+    }
+
+    mutating func unreadableYouTubePage(_ url: URL) -> URLRequest? {
+        guard !retriedYouTube, let request = network.request,
+              request.url == url else { return nil }
+        retriedYouTube = true
+        return URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     mutating func failed(_ fault: LoadFault, at failing: URL?, failure: String?, agent: Bool,
