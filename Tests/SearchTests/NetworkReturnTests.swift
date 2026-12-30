@@ -201,7 +201,8 @@ struct NetworkReturnTests {
         #expect(retry.unreadableYouTubePage(home) == nil)
         retry.heads(request(home), redirect: false, returns: 0)
         #expect(retry.unreadableYouTubePage(page) == nil)
-        let fresh = try #require(retry.unreadableYouTubePage(home))
+        let next = retry.unreadableYouTubePage(home)
+        let fresh = try #require(next)
         #expect(fresh.url == home)
         #expect(fresh.cachePolicy == .reloadIgnoringLocalCacheData)
 
